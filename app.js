@@ -1468,7 +1468,7 @@ else window.addEventListener("resize", function () { setSizes(); refreshPanels()
      3. POST /api/surveys/<id>/confirm/ → { status: "confirmed" }
 */
 
-var API_BASE_SURVEYS = "https://your-app.onrender.com";   // ← same URL as auth.js
+var API_BASE_SURVEYS = "https://coast-line-simulator-backend.onrender.com";  // ← same URL as auth.js
 
 /**
  * saveSurvey(elevFile, tidFile, meta)
