@@ -1,0 +1,1876 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MBES Survey Planner</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: pan/zoom map fills the window. Left column: settings + reading. Right column: layers/legend on top,
+   large cross-track and route-profile widgets below. Readout bar underneath. */
+:root {
+  --bg: #0e1521; --surface: rgba(14,21,33,0.93); --surface2: #111c2d; --border: #1f2f45;
+  --fg: #dde6f0; --fg2: #8aa0b4; --accent: #2a9fd6; --accent2: #00d4aa;
+  --danger: #ee6a4a; --warn: #e8b04a; --measured: #f0a04b; color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #e8edf2; --surface: rgba(255,255,255,0.94); --surface2: #f4f7fa; --border: #ccd5de;
+    --fg: #0e1521; --fg2: #4a6070; --accent: #0b6f9c; --accent2: #00897a;
+    --danger: #c0391a; --warn: #9a6a08; --measured: #c46f12; color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #e8edf2; --surface: rgba(255,255,255,0.94); --surface2: #f4f7fa; --border: #ccd5de;
+  --fg: #0e1521; --fg2: #4a6070; --accent: #0b6f9c; --accent2: #00897a;
+  --danger: #c0391a; --warn: #9a6a08; --measured: #c46f12; color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0e1521; --surface: rgba(14,21,33,0.93); --surface2: #111c2d; --border: #1f2f45;
+  --fg: #dde6f0; --fg2: #8aa0b4; --accent: #2a9fd6; --accent2: #00d4aa;
+  --danger: #ee6a4a; --warn: #e8b04a; --measured: #f0a04b; color-scheme: dark;
+}
+
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 13px/1.35 'Space Grotesk', system-ui, sans-serif;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+
+#map-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #060d16; touch-action: none; }
+#map-wrap canvas.layer { position: absolute; inset: 0; display: block; }
+#cv-base { z-index: 1; }
+#cv-cov  { z-index: 2; pointer-events: none; opacity: 0.9; }
+#cv-ui   { z-index: 3; cursor: crosshair; }
+#cv-ui.dragging { cursor: grabbing; }
+
+.col { position: absolute; z-index: 10; top: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
+.col > * { pointer-events: auto; }
+#left  { left: 10px; width: 272px; overflow-y: auto; }
+#right { right: 10px; width: min(540px, 46vw); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 8px; flex: none; }
+.card > * { flex: none; }
+#layers { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+h2, h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ctrl { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.ctrl label { font-size: 10px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--fg2); }
+input[type=number] {
+  width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+  background: var(--surface2); color: var(--fg); font: 12px 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums;
+}
+input[type=number]:focus { border-color: var(--accent); }
+.btn { flex: 1; padding: 6px 8px; border: 0; border-radius: 7px; cursor: pointer; font: 500 12px 'Space Grotesk', system-ui, sans-serif; background: var(--border); color: var(--fg); }
+.btn:hover { opacity: .85; }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.danger { background: var(--danger); color: #fff; }
+.hint { margin: 0; font-size: 11px; color: var(--fg2); }
+.hint b { color: var(--accent); font-weight: 600; }
+#wp-list { max-height: 56px; overflow-y: auto; font: 10px/1.5 'JetBrains Mono', monospace; color: var(--fg2); }
+
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { font: 500 11px 'Space Grotesk', system-ui, sans-serif; color: var(--fg2); background: transparent; border: 0; padding: 5px 9px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--fg2); cursor: pointer; }
+.check input { accent-color: var(--accent); margin: 0; }
+
+.lg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
+.leg { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sw { width: 13px; height: 9px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,.15); }
+.lg-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
+#cbar { height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
+.cbar-lab { display: flex; justify-content: space-between; font: 10px 'JetBrains Mono', monospace; color: var(--fg2); }
+
+#readout .depth { font: 600 30px/1 'Space Grotesk', sans-serif; }
+#readout .depth small { font-size: 13px; font-weight: 500; color: var(--fg2); margin-left: 4px; }
+#readout .where { font-size: 11px; color: var(--fg2); }
+#readout .srcline { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+#readout .coastline { font-size: 12px; color: var(--fg2); }
+#readout .coastline b { font-size: 15px; color: var(--fg); }
+
+#sv-panel { gap: 5px; }
+#sv-panel canvas { display: block; width: 100%; border-radius: 5px; background: #060d16; }
+#sv-cross { height: clamp(140px, 24vh, 230px); }
+#sv-prof  { height: clamp(110px, 19vh, 180px); cursor: ew-resize; touch-action: none; }
+.lab { font: 11px 'JetBrains Mono', monospace; color: var(--fg2); font-variant-numeric: tabular-nums; min-height: 15px; }
+
+#coastcard { gap: 5px; }
+#coastcard canvas { display: block; width: 100%; border-radius: 5px; background: #060d16; }
+#sv-coast { height: 150px; }
+
+#v3d { position: absolute; z-index: 12; left: 292px; right: calc(min(540px, 46vw) + 20px); bottom: 10px; height: 46%; min-height: 230px; padding: 8px 10px; gap: 6px; }
+#v3d.big { top: 10px; height: auto; }
+#v3d .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#v3d .head h3 { margin-right: auto; }
+#v3d .mini { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--fg2); text-transform: uppercase; letter-spacing: .04em; }
+#v3d .mini input { width: 64px; padding: 3px 5px; }
+#v3d .head { gap: 6px; }
+#v3d .seg button { padding: 4px 8px; }
+#v3d .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
+#cv-3d { flex: 1 1 0 !important; min-height: 0; width: 100%; display: block; border-radius: 5px; background: #060d16; cursor: grab; touch-action: none; }
+#cv-3d:active { cursor: grabbing; }
+
+#stats { flex: none; display: flex; flex-wrap: wrap; background: var(--surface2); border-top: 1px solid var(--border); }
+.stat { flex: 1 1 108px; padding: 6px 12px; border-right: 1px solid var(--border); min-width: 0; }
+.stat:last-child { border-right: 0; }
+.stat-label { font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); white-space: nowrap; }
+.stat-val { font: 500 13px 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-val.warn { color: var(--warn); }
+.stat-val.danger { color: var(--danger); }
+
+#loading { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--bg); color: var(--fg2); text-align: center; padding: 24px; }
+.spinner { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+#drawer { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(6,13,22,.62); padding: 16px; }
+.drawer-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; width: min(860px, 100%); max-height: 100%; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.drawer-head .btn { flex: none; }
+.drawer-card section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.drawer-card h3 { font-size: 13px; color: var(--fg); letter-spacing: .02em; text-transform: none; }
+.drawer-card p { margin: 0; font-size: 12.5px; color: var(--fg2); max-width: 80ch; }
+.drawer-card a { color: var(--accent); }
+.tablewrap { overflow-x: auto; border-top: 1px solid var(--border); }
+table { border-collapse: collapse; width: 100%; min-width: 440px; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 7px 9px; text-align: right; border-bottom: 1px solid var(--border); vertical-align: top; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+th { font-weight: 500; color: var(--fg2); font-size: 11px; white-space: nowrap; }
+td .v { display: block; font-weight: 600; font-size: 14px; }
+td .r { display: block; color: var(--fg2); font-size: 11px; white-space: nowrap; }
+td.na .v { color: var(--fg2); font-weight: 500; }
+td.pct { background: color-mix(in srgb, var(--measured) calc(var(--p) * 0.42%), transparent); }
+td.rowname { font-weight: 500; white-space: nowrap; }
+.foot { font-size: 12px; }
+ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); display: flex; flex-direction: column; gap: 4px; }
+
+@media (max-width: 900px) { #right { width: 330px; } .lg-grid { display: none; } #v3d { right: 350px; } }
+@media (max-width: 640px) { #left { width: 190px; } #right { width: 260px; } #v3d { left: 210px; right: 280px; } }
+
+.btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
+#setup { position: absolute; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 16px; }
+.setup-card { width: min(760px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.setup-card h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.setup-card .sub { margin: 4px 0 0; color: var(--fg2); font-size: 13px; }
+.setup-card section { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.setup-card label.lbl { font-size: 11px; color: var(--fg2); text-transform: uppercase; letter-spacing: .05em; display: block; margin-bottom: 3px; }
+.setup-card input[type=text] { width: 100%; }
+.drop { display: block; border: 1.5px dashed var(--border); border-radius: 8px; padding: 16px; text-align: center; cursor: pointer; color: var(--fg2); }
+.drop b { color: var(--fg); }
+.drop.over, .drop:hover { border-color: var(--accent); }
+.drop span { font-size: 12px; }
+.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
+.files li.ok::before { content: "✓ "; color: var(--accent2); }
+.files li.bad::before { content: "✕ "; color: var(--danger); }
+.files li.bad { color: var(--danger); }
+.params { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 640px) { .params { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.params input { width: 100%; }
+.setup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.err { color: var(--danger); font-size: 12.5px; margin: 0; min-height: 16px; }
+#loading { z-index: 70; }
+select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface2); color: var(--fg); font: 12px 'Space Grotesk', system-ui, sans-serif; }
+#mission .seg { display: flex; } #mission .seg button { flex: 1; }
+#ms-body { display: flex; flex-direction: column; gap: 8px; }
+#ms-res { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 11.5px; }
+#ms-res .k { color: var(--fg2); } #ms-res .v { font: 11.5px 'JetBrains Mono', monospace; text-align: right; font-variant-numeric: tabular-nums; }
+#ms-res .hd { grid-column: 1 / -1; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
+#ms-res .big .k { color: var(--fg); font-weight: 600; } #ms-res .big .v { font-size: 14px; color: var(--accent2); }
+.ms-warn { color: var(--warn); font-size: 11px; line-height: 1.35; }
+#ms-cmp table { width: 100%; border-collapse: collapse; font-size: 11px; }
+#ms-cmp th { text-align: right; font-weight: 500; color: var(--fg2); font-size: 10px; padding: 2px 3px; } #ms-cmp th:first-child, #ms-cmp td:first-child { text-align: left; }
+#ms-cmp td { padding: 4px 3px; text-align: right; font: 11px 'JetBrains Mono', monospace; border-top: 1px solid var(--border); }
+#ms-cmp td:first-child { font: 500 11px 'Space Grotesk', system-ui, sans-serif; }
+#ms-cmp tr.pick td { background: color-mix(in srgb, var(--accent) 18%, transparent); } #ms-cmp tbody tr { cursor: pointer; }
+#ms-summary { position: absolute; z-index: 11; left: 292px; top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
+#ms-sbody { display: flex; flex-direction: column; gap: 8px; }
+#ms-res .tiles { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#ms-res .tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+#ms-res .tl { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg2); }
+#ms-res .tv { font: 600 14px 'JetBrains Mono', monospace; color: var(--accent2); white-space: nowrap; }
+#ms-res .ts { font: 10px 'JetBrains Mono', monospace; color: var(--fg2); }
+@media (max-width: 640px) { #ms-summary { left: 210px; width: 250px; } }
+</style>
+</head>
+<body>
+
+<div id="map-wrap">
+  <canvas id="cv-base" class="layer"></canvas>
+  <canvas id="cv-cov" class="layer"></canvas>
+  <canvas id="cv-ui" class="layer"></canvas>
+
+  <div id="ms-summary" class="card" hidden>
+    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>Mission summary</h2><button class="btn sm" id="btn-ms-min" type="button" aria-expanded="true" title="Collapse or expand">–</button></div>
+    <div id="ms-sbody"><div id="ms-res"></div><div id="ms-cmp"></div></div>
+  </div>
+
+  <div id="left" class="col">
+    <div id="panel" class="card">
+      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>MBES Survey Planner</h2><button class="btn sm" id="btn-setup" type="button" title="Change region, echosounder or places">⚙ Setup</button></div>
+      <div class="hint" id="region-name"></div>
+      <div class="row">
+        <div class="ctrl"><label for="inp-depth">Depth (m)</label><input type="number" id="inp-depth" min="1" max="300" step="1" value="15"></div>
+        <div class="ctrl"><label for="inp-speed">Speed (m/s)</label><input type="number" id="inp-speed" min="0.1" max="10" step="0.1" value="0.5"></div>
+      </div>
+      <div class="row">
+        <div class="ctrl"><label for="inp-simspeed" title="Simulation speed as a multiple of real time">Playback (×)</label><input type="number" id="inp-simspeed" min="1" max="1000" step="10" value="200"></div>
+        <div class="ctrl"><label for="inp-stripx" title="Display only: widens the drawn strips so they stay visible when zoomed out. Stats stay true to scale.">Strip display (×)</label><input type="number" id="inp-stripx" min="1" max="200" step="1" value="1"></div>
+      </div>
+      <p class="hint" id="msg"></p>
+      <div class="row">
+        <button class="btn primary" id="btn-sim" type="button">▶ Simulate</button>
+        <button class="btn" id="btn-inst" type="button">⏭ Instant</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-undo" type="button">↩ Undo</button>
+        <button class="btn danger" id="btn-clear" type="button">Clear</button>
+      </div>
+      <div class="row">
+        <button class="btn" id="btn-zin" type="button" aria-label="Zoom in">＋</button>
+        <button class="btn" id="btn-zout" type="button" aria-label="Zoom out">－</button>
+        <button class="btn" id="btn-fit" type="button">Fit grid</button>
+      </div>
+      <button class="btn" id="btn-data" type="button">Region data &amp; notes</button>
+      <button class="btn" id="btn-3d" type="button">3D patch view</button>
+      <div id="wp-list"></div>
+    </div>
+
+    <div id="mission" class="card">
+      <h2>Mission planner</h2>
+      <div class="seg" role="group" aria-label="Planning mode"><button type="button" id="btn-mode-wp" aria-pressed="true">Waypoints</button><button type="button" id="btn-mode-zone" aria-pressed="false">Survey zone</button></div>
+      <div id="ms-body" hidden>
+        <p class="hint" id="ms-hint"></p>
+        <div class="row"><button class="btn primary" id="btn-zone-close" type="button">Close zone</button><button class="btn" id="btn-zone-clear" type="button">Clear zone</button></div>
+        <div class="ctrl"><label for="ms-pattern">Survey pattern</label><select class="sel" id="ms-pattern"><option value="lawn">Lawnmower</option><option value="cross">Lawnmower + cross-lines</option><option value="spiral">Spiral inward</option><option value="perim">Perimeter only</option></select></div>
+        <div class="row">
+          <div class="ctrl"><label for="ms-hdg">Line heading</label><select class="sel" id="ms-hdg"><option value="auto">Fewest lines</option><option value="contour">Along depth contours</option><option value="manual">Manual</option></select></div>
+          <div class="ctrl" id="ms-hdg-wrap" hidden><label for="ms-hdg-deg">Bearing (°)</label><input type="number" id="ms-hdg-deg" min="0" max="179" step="1" value="0"></div>
+        </div>
+        <div class="row">
+          <div class="ctrl"><label for="ms-space">Line spacing from</label><select class="sel" id="ms-space"><option value="med">Median swath</option><option value="p10">Narrow swath (P10)</option><option value="manual">Manual spacing</option></select></div>
+          <div class="ctrl" id="ms-space-wrap" hidden><label for="ms-space-m">Spacing (m)</label><input type="number" id="ms-space-m" min="2" max="2000" step="1" value="30"></div>
+        </div>
+        <div class="row">
+          <div class="ctrl"><label for="ms-overlap" title="Share of each swath that overlaps its neighbour">Overlap (%)</label><input type="number" id="ms-overlap" min="0" max="80" step="5" value="20"></div>
+          <div class="ctrl"><label for="ms-turn" title="Vehicle turning rate, used for turn time">Turn rate (°/s)</label><input type="number" id="ms-turn" min="1" max="180" step="1" value="15"></div>
+          <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross" title="Cross-line spacing as a multiple of the main line spacing">Cross-line (×)</label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
+        </div>
+      </div>
+    </div>
+
+
+    <div id="readout" class="card" aria-live="polite">
+      <h2>Reading at <span id="ro-who">pointer</span></h2>
+      <div class="where"><span id="ro-name">Mumbai High oil field</span> · <span class="mono" id="ro-coord"></span></div>
+      <div class="depth"><span id="ro-depth">–</span><small id="ro-unit">m</small></div>
+      <div class="srcline"><span class="sw" id="ro-sw"></span><span id="ro-src"></span></div>
+      <div class="coastline" id="ro-coast"></div>
+    </div>
+
+    <div id="coastcard" class="card">
+      <h3>Side view · coast → <span id="coast-who">cursor</span></h3>
+      <canvas id="sv-coast"></canvas>
+      <div class="lab" id="lab-coast"></div>
+    </div>
+  </div>
+
+  <div id="right" class="col">
+    <div id="layers" class="card">
+      <div class="row">
+        <div class="seg" role="group" aria-label="Map layer">
+          <button type="button" id="btn-depth" aria-pressed="true">Depth</button>
+          <button type="button" id="btn-source" aria-pressed="false">Measured vs predicted</button>
+        </div>
+        <label class="check"><input type="checkbox" id="chk-contours" checked> Contours</label>
+        <label class="check"><input type="checkbox" id="chk-labels" checked> Labels</label>
+      </div>
+      <div class="lg-grid" id="lg-base"></div>
+      <div class="row" style="justify-content:space-between">
+        <h3 id="cbar-title">Heat map: seabed depth</h3>
+        <div class="seg" role="group" aria-label="Heat map metric">
+          <button type="button" id="btn-heat-depth" aria-pressed="true">Seabed depth</button>
+          <button type="button" id="btn-heat-alt" aria-pressed="false">Altitude</button>
+        </div>
+      </div>
+      <div id="cbar"></div>
+      <div class="cbar-lab"><span id="cbar-min">—</span><span id="cbar-mid">shallow → deep</span><span id="cbar-max">—</span></div>
+      <div class="lg-list">
+        <div class="leg"><span class="sw" style="background:#e5482e"></span>Vehicle below seabed (no data)</div>
+        <div class="leg"><span class="sw" style="background:#f0a82c"></span>Seabed &gt; 100 m below vehicle (out of range)</div>
+        <div class="leg"><span class="sw" style="background:linear-gradient(90deg,#b8624e,#6f9fc4)"></span>Red tint on map: shallower than vehicle</div>
+        <div class="leg"><span class="sw" style="background:linear-gradient(90deg,#c4a060,#4f7fb4)"></span>Amber tint on map: beyond sonar range</div>
+      </div>
+    </div>
+
+    <div style="flex:1;min-height:0;pointer-events:none"></div>
+
+    <div id="sv-panel" class="card">
+      <h3>Cross-track at <span id="sv-where">route start</span></h3>
+      <canvas id="sv-cross"></canvas>
+      <div class="lab" id="lab-cross">Add 2+ waypoints.</div>
+      <h3>Along route (click or drag to inspect)</h3>
+      <canvas id="sv-prof"></canvas>
+      <div class="lab" id="lab-prof"></div>
+    </div>
+  </div>
+
+  <div id="v3d" class="card" hidden>
+    <div class="head">
+      <h3>3D survey patch</h3>
+      <div class="seg" role="group" aria-label="3D extent">
+        <button type="button" id="btn-3d-follow" aria-pressed="true">Follow</button>
+        <button type="button" id="btn-3d-whole" aria-pressed="false">Whole route</button>
+      </div>
+      <label class="mini" title="Width of the 3D window while following the vehicle">Span km <input type="number" id="inp-span" min="0.2" max="200" step="0.5" value="3"></label>
+      <label class="mini" title="Vertical exaggeration. Leave empty for automatic.">Vert × <input type="number" id="inp-ve" min="1" max="500" step="1" placeholder="auto"></label>
+      <button class="btn sm" id="btn-3d-big" type="button" title="Make the 3D panel fill the map area">⤢</button>
+      <button class="btn sm" id="btn-3d-close" type="button" aria-label="Close 3D view">✕</button>
+    </div>
+    <canvas id="cv-3d"></canvas>
+    <div class="lab" id="lab-3d">Drag to rotate · scroll to zoom · double-click to reset</div>
+  </div>
+
+  <div id="drawer" hidden>
+    <div class="drawer-card" role="dialog" aria-modal="true" aria-label="Region data and notes">
+      <div class="drawer-head"><h2 id="dr-title">Region data &amp; notes</h2><button class="btn" id="btn-dr-close" type="button">Close</button></div>
+      <section>
+        <h3>How far offshore each depth is</h3>
+        <p>Distance from the nearest land, in km, of seabed cells at each depth, split into latitude bands. Large number is the median, small numbers are the 10th and 90th percentile. Computed from the grid cells, not along profile lines.</p>
+        <div class="tablewrap"><table id="tbl-km"></table></div>
+        <p class="foot">Dashes mean too few cells at that depth in the band, usually because the band runs out of the data box first.</p>
+      </section>
+      <section>
+        <h3>Depth at a fixed distance from shore</h3>
+        <p>Median depth in metres of the cells at that distance from land, with the 10th to 90th percentile below it.</p>
+        <div class="tablewrap"><table id="tbl-depth"></table></div>
+      </section>
+      <section>
+        <h3>How much of it is measured</h3>
+        <p id="tid-intro"></p>
+        <div class="tablewrap"><table id="tbl-tid"></table></div>
+        <p class="foot" id="tid-foot"></p>
+      </section>
+      <section>
+        <h3>Source codes in this region</h3>
+        <div class="tablewrap"><table id="tbl-codes"></table></div>
+      </section>
+      <section>
+        <h3>Where the numbers come from</h3>
+        <p id="src-text"></p>
+      </section>
+      <section>
+        <h3>How far to trust it</h3>
+        <p>Depths under about 20 m are indicative. They are often satellite optical estimates, and water clarity limits those. Strips in this planner are coloured from this grid, so they show depth change along the track at the grid's resolution, not metre-scale terrain. GEBCO states that the grid must not be used for navigation or anything safety-related. For dives, anchoring or vehicle operations, use official nautical charts and local soundings.</p>
+        <p><a href="https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid" target="_blank" rel="noopener">GEBCO_2026 Grid</a> · <a href="https://www.gebco.net/disclaimer" target="_blank" rel="noopener">GEBCO disclaimer</a></p>
+      </section>
+    </div>
+  </div>
+
+  <div id="loading" hidden>
+    <div class="spinner" id="spinner"></div>
+    <div id="loading-text">Loading…</div>
+  </div>
+
+  <div id="setup">
+    <div class="setup-card">
+      <div>
+        <h1>MBES Survey Planner</h1>
+        <p class="sub">Load a GEBCO region, set your echosounder, open the dashboard. Everything is read in your browser; no files are uploaded.</p>
+      </div>
+
+      <section>
+        <h3>1 · Seabed data (GEBCO .nc files)</h3>
+        <label class="drop" id="drop">
+          <input type="file" id="in-files" accept=".nc,.nc4,.cdf" multiple hidden>
+          <b>Choose both files</b> or drop them here<br>
+          <span>The elevation grid and the TID (source identifier) grid from the GEBCO download page. Order does not matter.</span>
+        </label>
+        <ul class="files" id="file-status"></ul>
+        <div><label class="lbl" for="in-region">Region name (optional)</label><input type="text" id="in-region" placeholder="e.g. Maharashtra west coast"></div>
+      </section>
+
+      <section>
+        <h3>2 · Echosounder</h3>
+        <div class="params">
+          <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
+          <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
+          <div class="ctrl"><label for="p-cross">Across-track swath (°)</label><input type="number" id="p-cross" value="80" min="5" max="170" step="1"></div>
+          <div class="ctrl"><label for="p-beams">RX beams / elements</label><input type="number" id="p-beams" value="16" min="2" max="512" step="1"></div>
+          <div class="ctrl"><label for="p-range">Max range (m)</label><input type="number" id="p-range" value="100" min="1" step="1"></div>
+          <div class="ctrl"><label for="p-rating">Vehicle depth rating (m)</label><input type="number" id="p-rating" value="300" min="1" step="1"></div>
+          <div class="ctrl"><label for="p-ping" title="Upper limit on ping rate. The physical limit 1500 / (2 × slant range) is applied as well.">Ping-rate cap (Hz)</label><input type="number" id="p-ping" value="10" min="0.1" step="0.5"></div>
+          <div class="ctrl"><label for="p-sound">Sound speed (m/s)</label><input type="number" id="p-sound" value="1500" min="1400" max="1600" step="1"></div>
+        </div>
+        <div class="setup-actions"><button class="btn sm" id="btn-reset-sonar" type="button">Reset to 240 kHz default</button></div>
+      </section>
+
+      <section>
+        <h3>3 · Place labels (optional)</h3>
+        <label class="check"><input type="checkbox" id="chk-builtin" checked> Use the built-in list of ports and towns (<span id="n-builtin">0</span> places worldwide)</label>
+        <label class="drop" id="drop-places">
+          <input type="file" id="in-places" accept=".json,application/json" hidden>
+          <b>Add your own places.json</b> <span>(optional)</span>
+        </label>
+        <div class="lab" id="places-status"></div>
+      </section>
+
+      <div class="setup-actions">
+        <button class="btn primary" id="btn-open" type="button" disabled>Open dashboard</button>
+        <button class="btn" id="btn-setup-cancel" type="button" hidden>Back to dashboard</button>
+      </div>
+      <p class="err" id="setup-err" role="alert"></p>
+    </div>
+  </div>
+
+</div>
+
+<div id="stats">
+  <div class="stat"><div class="stat-label">Readout at</div><div class="stat-val" id="st-mode">cursor</div></div>
+  <div class="stat"><div class="stat-label">Seabed depth</div><div class="stat-val" id="st-seabed">—</div></div>
+  <div class="stat"><div class="stat-label">Altitude</div><div class="stat-val" id="st-alt">—</div></div>
+  <div class="stat"><div class="stat-label">Swath width</div><div class="stat-val" id="st-swath">—</div></div>
+  <div class="stat"><div class="stat-label">Step / footprint</div><div class="stat-val" id="st-along">—</div></div>
+  <div class="stat"><div class="stat-label">Track length</div><div class="stat-val" id="st-track">—</div></div>
+  <div class="stat"><div class="stat-label">Time at speed</div><div class="stat-val" id="st-time">—</div></div>
+  <div class="stat"><div class="stat-label" id="st-area-lab">Swept area</div><div class="stat-val" id="st-area">—</div></div>
+  <div class="stat"><div class="stat-label">Track with data</div><div class="stat-val" id="st-usable">—</div></div>
+</div>
+
+<script>
+(function () {
+"use strict";
+
+/* ---------- Sonar spec (Blue Robotics 240 kHz MBES) ---------- */
+var CROSS_DEG = 80, ALONG_DEG = 4, NUM_BEAMS = 16, MAX_RANGE = 100, V_SOUND = 1500;
+var PING_MAX = 10;       // Hz, assumed cap (not in the spec sheet)
+var VEH_MAX_DEPTH = 300; // m, depth rating
+
+/* ---------- Map constants ---------- */
+var SCALE = 330, MPP = 110570 / SCALE;   // map px per degree of latitude (set per region), metres per map px
+var MAX_SAMPLES = 20000, MAX_ZOOM = 1200;
+var BREAKS = [10, 20, 50, 100, 200, 500, 1000, 2000];
+var BAND_LABELS = ["0–10 m","10–20 m","20–50 m","50–100 m","100–200 m","200–500 m","500–1000 m","1000–2000 m","deeper than 2000 m"];
+var SEA = { light: ["#e2f3f8","#c2e4ef","#97d0e4","#69b6d7","#3f95c5","#2a74ae","#1f5791","#173e6f","#102b51"],
+            dark:  ["#d6edf5","#b3dbe9","#86c4dc","#5aa9cf","#3688ba","#256ba2","#1b5088","#143a68","#0d2848"] };
+var LAND = { light: [200,195,185], dark: [44,51,56] };
+var PAL_SRC = { light: { measured: "#c46f12", multi: "#12897f", predicted: "#b9c7d1", land: "#efede8" },
+                dark:  { measured: "#f0a04b", multi: "#4fbdb2", predicted: "#2f3e49", land: "#161d22" } };
+/* GEBCO Type Identifier (TID) codes. kind: measured = direct soundings, multi = combined or chart-derived, predicted = gravity or interpolated */
+var SRC = {
+  10: ["Single-beam sonar", "measured"], 11: ["Multibeam sonar", "measured"], 12: ["Seismic data", "measured"], 13: ["Isolated soundings", "measured"],
+  14: ["Chart soundings (ENC)", "measured"], 15: ["Lidar", "measured"], 16: ["Satellite optical depth", "measured"], 17: ["Combined direct measurements", "measured"],
+  40: ["Predicted from satellite gravity", "predicted"], 41: ["Interpolated by algorithm", "predicted"], 42: ["Chart contours (digitised)", "multi"],
+  43: ["Other pre-generated grid", "predicted"], 44: ["Multiple sources", "multi"]
+};
+function srcInfo(code) { var s = SRC[code]; return s ? { name: s[0], kind: s[1], code: code } : { name: "Other source (code " + code + ")", kind: "predicted", code: code }; }
+var CL_LEVELS = [0, 10, 20, 50, 100, 200, 500, 1000, 2000], CT_LABEL_LEVELS = [20, 50, 100, 200, 500, 1000, 2000];
+var CL_ORDER = ["2000", "1000", "500", "200", "100", "50", "20", "10", "0"];
+var COL_BELOW = "#e5482e", COL_RANGE = "#f0a82c";
+var PLASMA = [[13,8,135],[84,2,163],[139,10,165],[185,50,137],[219,92,104],[244,136,73],[254,188,43],[240,249,33]];
+var PML = 40, PMR = 8;   // route-profile plot margins (shared with click mapping)
+
+/* ---------- DOM ---------- */
+function $(id) { return document.getElementById(id); }
+var wrap = $("map-wrap"), cvBase = $("cv-base"), cvCov = $("cv-cov"), cvUi = $("cv-ui");
+var cBase = cvBase.getContext("2d"), cCov = cvCov.getContext("2d"), cUi = cvUi.getContext("2d");
+var svCross = $("sv-cross"), svProf = $("sv-prof"), svCoast = $("sv-coast");
+var baseCv = document.createElement("canvas");
+
+/* ---------- State ---------- */
+var grid, D, T, hasT = false, PLACES = [], contMP = {}, ctLabels = [], SEG = null, region = { name: "", files: "" }, stats = null;
+var GEO, KX = 1, MW = 1, MH = 1, cssW = 1, cssH = 1, dpr = 1;
+var view = { cx: 0, cy: 0, z: 1 }, zFit = 1, touched = false;
+var layer = "depth", showContours = true, showLabels = true, heatMode = "depth";
+var waypoints = [], route = null, nDone = 0, curS = 0;
+var simRunning = false, animId = 0, readoutMode = "cursor", hover = null, uiQueued = false;
+var drawQueued = false, paramTimer = 0, msgTimer = 0;
+var DEFAULT_MSG = "<b>Click</b> the sea to add waypoints. <b>Drag</b> to pan, <b>scroll</b> to zoom. The yellow line runs from the nearest coast to the cursor. Strip display × only widens strips on screen.";
+
+/* ---------- Helpers ---------- */
+function num(id, def, lo, hi) { var v = parseFloat($(id).value); if (!isFinite(v)) v = def; return Math.min(hi, Math.max(lo, v)); }
+function vehicleDepth() { return num("inp-depth", 15, 1, VEH_MAX_DEPTH); }
+function vehicleSpeed() { return num("inp-speed", 0.5, 0.1, 10); }
+function simMult()      { return num("inp-simspeed", 200, 1, 1000); }
+function stripX()       { return num("inp-stripx", 1, 1, 200); }
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+function hex(c) { return [parseInt(c.slice(1,3),16), parseInt(c.slice(3,5),16), parseInt(c.slice(5,7),16)]; }
+function pack(rgb) { return (255 << 24) | (rgb[2] << 16) | (rgb[1] << 8) | rgb[0]; }
+function mix(a, b, t) { return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t, a[2]+(b[2]-a[2])*t].map(Math.round); }
+function isDark() {
+  var a = document.documentElement.getAttribute("data-theme");
+  if (a === "dark") return true; if (a === "light") return false;
+  return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+}
+function th() { return isDark() ? "dark" : "light"; }
+function fmtDist(m) { return m < 1000 ? m.toFixed(0) + " m" : (m / 1000).toFixed(2) + " km"; }
+function fmtArea(m2) { return m2 < 1e5 ? m2.toFixed(0) + " m²" : (m2 / 1e6).toFixed(3) + " km²"; }
+function fmtTime(s) {
+  if (s < 60) return s.toFixed(0) + " s";
+  if (s < 3600) return Math.floor(s / 60) + " m " + Math.round(s % 60) + " s";
+  return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " m";
+}
+function kmf(v) { return v < 10 ? v.toFixed(1) : String(Math.round(v)); }
+function niceNum(m) {
+  var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
+  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+}
+function flash(text) {
+  $("msg").innerHTML = text; clearTimeout(msgTimer);
+  msgTimer = setTimeout(function () { $("msg").innerHTML = DEFAULT_MSG; }, 3000);
+}
+function plasma(u) {
+  u = clamp(u, 0, 1); var f = u * (PLASMA.length - 1), i = Math.min(PLASMA.length - 2, f | 0), t = f - i;
+  return mix(PLASMA[i], PLASMA[i + 1], t);
+}
+function heatCss(v, lo, hi) { var t = hi > lo ? (v - lo) / (hi - lo) : 0.5, c = plasma(1 - clamp(t, 0, 1)); return "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")"; }
+
+/* ---------- Projection (map px: x east, y south) ---------- */
+function initGeo(g) {
+  GEO = { latTop: g.lat_top, latBot: g.lat_top - (g.rows - 1) * g.step, lonL: g.lon_left, lonR: g.lon_left + (g.cols - 1) * g.step };
+  KX = Math.cos(((GEO.latTop + GEO.latBot) / 2) * Math.PI / 180);
+  var latSpan = GEO.latTop - GEO.latBot, lonSpan = (GEO.lonR - GEO.lonL) * KX;
+  SCALE = clamp(2000 / Math.max(latSpan, lonSpan, 0.05), 40, 1500); MPP = 110570 / SCALE;
+  MW = Math.max(2, Math.round((GEO.lonR - GEO.lonL) * KX * SCALE)); MH = Math.max(2, Math.round((GEO.latTop - GEO.latBot) * SCALE));
+}
+function mp(lon, lat) { return [(lon - GEO.lonL) * KX * SCALE, (GEO.latTop - lat) * SCALE]; }
+function unmp(x, y)   { return [GEO.lonL + x / (KX * SCALE), GEO.latTop - y / SCALE]; }
+function toScr(mx, my) { return [(mx - view.cx) * view.z + cssW / 2, (my - view.cy) * view.z + cssH / 2]; }
+function fromScr(sx, sy) { return [(sx - cssW / 2) / view.z + view.cx, (sy - cssH / 2) / view.z + view.cy]; }
+function fitView() {
+  // fit the grid into the free area between the left and right columns
+  var wr = wrap.getBoundingClientRect(), lr = $("left").getBoundingClientRect(), rr = $("right").getBoundingClientRect();
+  var padL = Math.max(0, lr.right - wr.left + 12), padR = Math.max(0, wr.right - rr.left + 12), availW = cssW - padL - padR;
+  if (availW < 300) { padL = 0; padR = 0; availW = cssW; }
+  zFit = Math.min(availW / MW, (cssH - 24) / MH) * 0.95;
+  view.z = zFit; view.cy = MH / 2; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z;
+}
+function clampView() { view.z = clamp(view.z, zFit * 0.8, MAX_ZOOM); view.cx = clamp(view.cx, 0, MW); view.cy = clamp(view.cy, 0, MH); }
+
+/* ---------- Grid sampling ---------- */
+function elevAt(lon, lat) {
+  var fc = clamp((lon - grid.lon_left) / grid.step, 0, grid.cols - 1.001), fr = clamp((grid.lat_top - lat) / grid.step, 0, grid.rows - 1.001);
+  var c0 = fc | 0, r0 = fr | 0, dx = fc - c0, dy = fr - r0, n = grid.cols, i = r0 * n + c0;
+  return (D[i] * (1 - dx) + D[i + 1] * dx) * (1 - dy) + (D[i + n] * (1 - dx) + D[i + n + 1] * dx) * dy;
+}
+function seabedAt(lon, lat) { var e = elevAt(lon, lat); return e > 0 ? 0 : -e; }
+function srcAt(lon, lat) {
+  var fc = clamp((lon - grid.lon_left) / grid.step, 0, grid.cols - 1.001), fr = clamp((grid.lat_top - lat) / grid.step, 0, grid.rows - 1.001);
+  return T[Math.round(fr) * grid.cols + Math.round(fc)];
+}
+function nearestCoast(lon, lat) {
+  var kx = 111.32 * Math.cos(lat * Math.PI / 180), ky = 110.57, best = 1e18, qx0 = 0, qy0 = 0;
+  for (var i = 0; i < SEG.length; i += 4) {
+    var ax = (SEG[i] - lon) * kx, ay = (SEG[i + 1] - lat) * ky, dx = (SEG[i + 2] - SEG[i]) * kx, dy = (SEG[i + 3] - SEG[i + 1]) * ky;
+    var l2 = dx * dx + dy * dy, t = l2 ? -(ax * dx + ay * dy) / l2 : 0; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    var qx = ax + t * dx, qy = ay + t * dy, d2 = qx * qx + qy * qy;
+    if (d2 < best) { best = d2; qx0 = qx; qy0 = qy; }
+  }
+  return { d: Math.sqrt(best), lon: lon + qx0 / kx, lat: lat + qy0 / ky };
+}
+
+/* ---------- Sonar model ---------- */
+function sonar(seabedM, vd, speed) {
+  var alt = seabedM - vd;
+  if (alt <= 0.3) return { kind: "below", alt: alt, swathHalf: 0, swathTotal: 0 };
+  if (alt >= MAX_RANGE) return { kind: "range", alt: alt, swathHalf: 0, swathTotal: 0 };
+  var swathHalf = Math.min(alt * Math.tan(CROSS_DEG / 2 * Math.PI / 180), Math.sqrt(MAX_RANGE * MAX_RANGE - alt * alt));
+  var slant = Math.sqrt(alt * alt + swathHalf * swathHalf), pingRate = Math.min(PING_MAX, V_SOUND / (2 * slant));
+  var spacing = speed / pingRate, foot = 2 * alt * Math.tan(ALONG_DEG / 2 * Math.PI / 180);
+  return { kind: "ok", alt: alt, swathHalf: swathHalf, swathTotal: swathHalf * 2, spacing: spacing, foot: foot, gap: spacing > foot };
+}
+
+/* ---------- Base (bathymetry / source) layer ---------- */
+function buildBase() {
+  if (!grid) return;
+  var t = th(), vd = vehicleDepth(), sea = SEA[t].map(hex), ps = PAL_SRC[t];
+  var plain = [], red = [], amb = [];
+  sea.forEach(function (c) { plain.push(pack(c)); red.push(pack(mix(c, [214, 58, 40], 0.55))); amb.push(pack(mix(c, [236, 170, 40], 0.45))); });
+  var landP = pack(layer === "depth" ? LAND[t] : hex(ps.land));
+  var kc = { measured: pack(hex(ps.measured)), multi: pack(hex(ps.multi)), predicted: pack(hex(ps.predicted)) }, srcLut = new Uint32Array(256);
+  for (var q = 0; q < 256; q++) srcLut[q] = kc[srcInfo(q).kind];
+  baseCv.width = MW; baseCv.height = MH;
+  var ctx = baseCv.getContext("2d"), img = ctx.createImageData(MW, MH), out = new Uint32Array(img.data.buffer);
+  var n = grid.cols, c0a = new Int32Array(MW), dxa = new Float32Array(MW), x, y;
+  for (x = 0; x < MW; x++) {
+    var lon = GEO.lonL + (x + 0.5) / (KX * SCALE), fc = clamp((lon - grid.lon_left) / grid.step, 0, n - 1.001);
+    c0a[x] = fc | 0; dxa[x] = fc - (fc | 0);
+  }
+  for (y = 0; y < MH; y++) {
+    var lat = GEO.latTop - (y + 0.5) / SCALE, fr = clamp((grid.lat_top - lat) / grid.step, 0, grid.rows - 1.001);
+    var r0 = fr | 0, dy = fr - r0, ra = r0 * n, rb = ra + n, ry = Math.round(fr) * n;
+    for (x = 0; x < MW; x++) {
+      var c = c0a[x], dx = dxa[x];
+      var e = (D[ra + c] * (1 - dx) + D[ra + c + 1] * dx) * (1 - dy) + (D[rb + c] * (1 - dx) + D[rb + c + 1] * dx) * dy, col;
+      if (e > 0) col = landP;
+      else if (layer === "source") col = hasT ? srcLut[T[ry + c + (dx > 0.5 ? 1 : 0)]] : kc.predicted;
+      else {
+        var d = -e, b = 0; while (b < BREAKS.length && d >= BREAKS[b]) b++;
+        col = d < vd + 0.3 ? red[b] : (d - vd >= MAX_RANGE ? amb[b] : plain[b]);
+      }
+      out[y * MW + x] = col;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+/* ---------- Route, samples, heat ---------- */
+function posAt(s) {
+  var segs = route.segs, i = segs.length - 1;
+  while (i > 0 && s < segs[i].cum) i--;
+  var g = segs[i], t = clamp((s - g.cum) / g.len, 0, 1);
+  var lon = g.lon1 + (g.lon2 - g.lon1) * t, lat = g.lat1 + (g.lat2 - g.lat1) * t, m = mp(lon, lat);
+  return { lon: lon, lat: lat, mx: m[0], my: m[1], ux: g.fe, uy: -g.fn, nE: g.fn, nN: -g.fe };
+}
+function recolor() {
+  if (!route) { updateCbar(); return; }
+  var lo = route.hr.lo[heatMode], hi = route.hr.hi[heatMode];
+  route.samples.forEach(function (s) { if (s.sp.kind === "ok") s.col = heatCss(heatMode === "depth" ? s.seabed : s.sp.alt, lo, hi); });
+  updateCbar();
+}
+function computeHeat() {
+  var lo = { depth: 1e9, alt: 1e9 }, hi = { depth: -1e9, alt: -1e9 };
+  route.samples.forEach(function (s) {
+    if (s.sp.kind !== "ok") return;
+    lo.depth = Math.min(lo.depth, s.seabed); hi.depth = Math.max(hi.depth, s.seabed);
+    lo.alt = Math.min(lo.alt, s.sp.alt); hi.alt = Math.max(hi.alt, s.sp.alt);
+  });
+  ["depth", "alt"].forEach(function (k) { if (lo[k] > hi[k]) { lo[k] = 0; hi[k] = 1; } if (hi[k] - lo[k] < 1) hi[k] = lo[k] + 1; });
+  route.hr = { lo: lo, hi: hi };
+}
+function buildRoute() {
+  route = null; nDone = 0; curS = 0;
+  if (grid && waypoints.length >= 2) {
+    var segs = [], cum = 0, i;
+    for (i = 0; i < waypoints.length - 1; i++) {
+      var a = waypoints[i], b = waypoints[i + 1];
+      var kx = 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), ky = 110570;
+      var e = (b.lon - a.lon) * kx, nn = (b.lat - a.lat) * ky, len = Math.sqrt(e * e + nn * nn);
+      if (len < 1) continue;
+      segs.push({ lon1: a.lon, lat1: a.lat, lon2: b.lon, lat2: b.lat, len: len, cum: cum, fe: e / len, fn: nn / len }); cum += len;
+    }
+    if (segs.length) {
+      var total = cum, step = Math.max(5, total / MAX_SAMPLES), n = Math.ceil(total / step), vd = vehicleDepth(), speed = vehicleSpeed();
+      route = { segs: segs, total: total, step: step, n: n, samples: [], cumArea: new Float64Array(n + 1), okLen: 0, belowLen: 0, rangeLen: 0, maxSeabed: 0 };
+      for (i = 0; i < n; i++) {
+        var s0 = i * step, s1 = Math.min(total, (i + 1) * step), p0 = posAt(s0), p1 = posAt(s1), pm = posAt((s0 + s1) / 2);
+        var seabed = seabedAt(pm.lon, pm.lat), sp = sonar(seabed, vd, speed), L = s1 - s0;
+        route.samples.push({ s0: s0, s1: s1, x1: p0.mx, y1: p0.my, x2: p1.mx, y2: p1.my, nx: -pm.uy, ny: pm.ux, hw: sp.swathHalf / MPP, seabed: seabed, sp: sp, col: null });
+        route.cumArea[i + 1] = route.cumArea[i] + (sp.kind === "ok" ? sp.swathTotal * L : 0);
+        if (sp.kind === "ok") route.okLen += L; else if (sp.kind === "below") route.belowLen += L; else route.rangeLen += L;
+        if (seabed > route.maxSeabed) route.maxSeabed = seabed;
+      }
+      computeHeat(); recolor();
+    }
+  }
+  if (!route) updateCbar();
+  refreshAll();
+}
+
+/* ---------- Drawing: map layers ---------- */
+function setupCtx(ctx) { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+function clStyle(lv, dark) {
+  var src = layer === "source";
+  if (lv === "0") return { c: dark ? "rgba(230,241,247,0.8)" : "rgba(14,29,41,0.85)", w: 1.2 };
+  if (lv === "10" || lv === "20" || lv === "50") return { c: src ? (dark ? "rgba(255,255,255,0.45)" : "rgba(10,40,70,0.5)") : (dark ? "rgba(10,40,70,0.6)" : "rgba(10,40,70,0.55)"), w: 0.9 };
+  if (lv === "200") return { c: src ? (dark ? "rgba(255,255,255,0.45)" : "rgba(10,40,70,0.5)") : (dark ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.72)"), w: 1.6 };
+  return { c: src ? (dark ? "rgba(255,255,255,0.45)" : "rgba(10,40,70,0.5)") : (dark ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.72)"), w: 0.9 };
+}
+function drawBase() {
+  setupCtx(cBase); cBase.fillStyle = "#060d16"; cBase.fillRect(0, 0, cssW, cssH);
+  if (!grid) return;
+  var z = view.z, x0 = Math.max(0, view.cx - cssW / 2 / z), y0 = Math.max(0, view.cy - cssH / 2 / z);
+  var x1 = Math.min(MW, view.cx + cssW / 2 / z), y1 = Math.min(MH, view.cy + cssH / 2 / z);
+  if (x1 > x0 && y1 > y0) {
+    var d = toScr(x0, y0); cBase.imageSmoothingEnabled = true; cBase.imageSmoothingQuality = "high";
+    cBase.drawImage(baseCv, x0, y0, x1 - x0, y1 - y0, d[0], d[1], (x1 - x0) * z, (y1 - y0) * z);
+  }
+  if (!showContours) return;
+  var ox = cssW / 2 - view.cx * z, oy = cssH / 2 - view.cy * z, dark = isDark();
+  cBase.lineJoin = "round"; cBase.lineCap = "round";
+  CL_ORDER.forEach(function (lv) {
+    var lines = contMP[lv]; if (!lines) return;
+    var st = clStyle(lv, dark); cBase.strokeStyle = st.c; cBase.lineWidth = st.w; cBase.beginPath();
+    lines.forEach(function (a) { for (var i = 0; i < a.length; i += 2) { var x = a[i] * z + ox, y = a[i + 1] * z + oy; if (i) cBase.lineTo(x, y); else cBase.moveTo(x, y); } });
+    cBase.stroke();
+  });
+}
+function drawCov() {
+  setupCtx(cCov); cCov.clearRect(0, 0, cssW, cssH);
+  if (!route || !nDone) return;
+  var z = view.z, ox = cssW / 2 - view.cx * z, oy = cssH / 2 - view.cy * z, S = route.samples, sx = stripX();
+  for (var i = 0; i < nDone; i++) {
+    var q = S[i], hw = q.hw * z * sx, x1 = q.x1 * z + ox, y1 = q.y1 * z + oy, x2 = q.x2 * z + ox, y2 = q.y2 * z + oy, pad = hw + 30;
+    if ((x1 < -pad && x2 < -pad) || (x1 > cssW + pad && x2 > cssW + pad) || (y1 < -pad && y2 < -pad) || (y1 > cssH + pad && y2 > cssH + pad)) continue;
+    var w = Math.max(hw, 2.5), nx = q.nx * w, ny = q.ny * w, k = q.sp.kind;
+    cCov.fillStyle = k === "ok" ? q.col : (k === "below" ? COL_BELOW : COL_RANGE);
+    cCov.beginPath(); cCov.moveTo(x1 + nx, y1 + ny); cCov.lineTo(x2 + nx, y2 + ny); cCov.lineTo(x2 - nx, y2 - ny); cCov.lineTo(x1 - nx, y1 - ny); cCov.closePath(); cCov.fill();
+  }
+}
+function drawUi() {
+  var c = cUi, p; setupCtx(c); c.clearRect(0, 0, cssW, cssH);
+  if (!grid) return;
+  var dark = isDark(), ink = dark ? "#e6f1f7" : "#0b1c2c", halo = dark ? "rgba(8,14,18,0.88)" : "rgba(255,255,255,0.88)";
+  function ht(text, x, y, align, font) { c.font = font; c.textAlign = align; c.lineWidth = 3.5; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(text, x, y); c.fillStyle = ink; c.fillText(text, x, y); }
+  function onScr(x, y, m) { return x > -m && y > -m && x < cssW + m && y < cssH + m; }
+  if (showLabels) {
+    var placed = [], gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
+    function freeBox(x0, y0, x1, y1) { for (var k = 0; k < placed.length; k++) { var r = placed[k]; if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; } placed.push([x0, y0, x1, y1]); return true; }
+    PLACES.forEach(function (t) {
+      var rk = t.rank || 2;
+      if (gate && ((rk === 2 && zr < 1.3) || (rk >= 3 && zr < 2.6))) return;
+      var m = mp(t.lon, t.lat); p = toScr(m[0], m[1]); if (!onScr(p[0], p[1], 90)) return;
+      var font = "600 " + (rk === 1 ? 13 : 12) + "px 'Space Grotesk', sans-serif"; c.font = font;
+      var wd = c.measureText(t.n).width, side = t.side;
+      if (side < 0 && p[0] - 8 - wd < eL) side = 1; else if (side > 0 && p[0] + 8 + wd > eR) side = -1;
+      var x0 = side < 0 ? p[0] - 8 - wd : p[0] + 8;
+      if (!freeBox(x0, p[1] - 9, x0 + wd, p[1] + 7)) return;
+      var field = t.type === "field" || t.type === "island";
+      c.fillStyle = field ? halo : ink; c.strokeStyle = field ? ink : halo; c.lineWidth = field ? 2.2 : 2; c.beginPath(); c.arc(p[0], p[1], field ? 5 : 4, 0, Math.PI * 2); c.fill(); c.stroke();
+      ht(t.n, side < 0 ? p[0] - 8 : p[0] + 8, p[1] + 4.5, side < 0 ? "right" : "left", font);
+    });
+    if (showContours) ctLabels.forEach(function (l) {
+      var s = toScr(l.x, l.y); if (!onScr(s[0], s[1], 20)) return;
+      c.font = "500 10.5px 'JetBrains Mono', monospace"; var wd = c.measureText(l.t).width;
+      if (!freeBox(s[0], s[1] - 8, s[0] + 8 + wd, s[1] + 8)) return;
+      ht(l.t, s[0] + 4, s[1] + 4, "left", "500 10.5px 'JetBrains Mono', monospace");
+    });
+  }
+  if (zone.length) {
+    c.save(); c.lineWidth = 1.8; c.strokeStyle = "#00d4aa"; c.fillStyle = "rgba(0,212,170,0.12)"; c.beginPath();
+    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
+    if (zoneClosed) { c.closePath(); c.fill(); } else if (mode === "zone" && hover) { var hm = mp(hover.lon, hover.lat), hq = toScr(hm[0], hm[1]); c.lineTo(hq[0], hq[1]); }
+    c.setLineDash(zoneClosed ? [] : [5, 4]); c.stroke(); c.setLineDash([]);
+    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], k === 0 ? 6 : 5, 0, 6.2832); c.fill(); c.stroke(); });
+    c.restore();
+  }
+  if (waypoints.length) {
+    var mapped = route && nDone > 0;
+    var dense = waypoints.length > 30; c.lineWidth = mapped || dense ? 1 : 1.6; c.strokeStyle = mapped ? "rgba(245,197,66,0.5)" : (dense ? "rgba(245,197,66,0.6)" : "rgba(245,197,66,0.95)"); c.setLineDash([6, 4]); c.beginPath();
+    waypoints.forEach(function (w, k) { p = toScr(w.mx, w.my); if (k) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
+    c.stroke(); c.setLineDash([]);
+    waypoints.forEach(function (w, k) {
+      if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
+      p = toScr(w.mx, w.my); c.fillStyle = "#f5c542"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2;
+      c.beginPath(); c.arc(p[0], p[1], 4.5, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.font = "600 10px 'JetBrains Mono', monospace"; c.textAlign = "left"; c.lineWidth = 3; c.strokeStyle = "rgba(6,13,22,0.85)"; c.strokeText("WP" + (k + 1), p[0] + 8, p[1] + 4); c.fillStyle = "#f5c542"; c.fillText("WP" + (k + 1), p[0] + 8, p[1] + 4);
+    });
+  }
+  if (route) {
+    var v = posAt(curS); p = toScr(v.mx, v.my);
+    c.fillStyle = "#ffffff"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[0] + v.ux * 14, p[1] + v.uy * 14); c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.stroke();
+  }
+  var ct = coastTarget();
+  if (ct && ct.d > 0.05) {
+    var ca = mp(ct.clon, ct.clat), cb = mp(ct.lon, ct.lat), pa = toScr(ca[0], ca[1]), pb = toScr(cb[0], cb[1]);
+    c.lineCap = "round"; c.lineWidth = 4.5; c.strokeStyle = "rgba(6,13,22,0.75)"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
+    c.lineWidth = 2.2; c.strokeStyle = "#ffe14a"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke(); c.lineCap = "butt";
+    c.fillStyle = "#ffe14a"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 1.5; c.beginPath(); c.arc(pa[0], pa[1], 3.8, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
+    if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 46) ht(kmf(ct.d) + " km", (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 - 7, "center", "600 11px 'JetBrains Mono', monospace");
+  }
+  var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
+  c.fillStyle = "rgba(6,13,22,0.7)"; c.fillRect(bx - 6, by - 20, len + 12, 28);
+  c.strokeStyle = "#e6f1f7"; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 4); c.lineTo(bx, by); c.lineTo(bx + len, by); c.lineTo(bx + len, by - 4); c.stroke();
+  c.fillStyle = "#e6f1f7"; c.font = "10px 'JetBrains Mono', monospace"; c.textAlign = "left"; c.fillText(nice >= 1000 ? (nice / 1000) + " km" : nice + " m", bx, by - 8);
+}
+function drawAll() { drawQueued = false; drawBase(); drawCov(); drawUi(); }
+function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawAll); } }
+function requestUi() { if (!uiQueued) { uiQueued = true; requestAnimationFrame(function () { uiQueued = false; drawUi(); drawCoast(); }); } }
+/* target of the yellow coast line + side view: the pointer if it is on the map, otherwise the vehicle */
+function coastTarget() {
+  var t = hover;
+  if (!t && route) { var p = posAt(curS); t = { lon: p.lon, lat: p.lat, veh: true }; }
+  if (!t || !SEG) return null;
+  var c = nearestCoast(t.lon, t.lat);
+  return { lon: t.lon, lat: t.lat, clon: c.lon, clat: c.lat, d: c.d, veh: !!t.veh };
+}
+function setSizes() {
+  var r = wrap.getBoundingClientRect(); cssW = Math.max(1, r.width); cssH = Math.max(1, r.height); dpr = Math.min(window.devicePixelRatio || 1, 2);
+  [cvBase, cvCov, cvUi].forEach(function (c) { c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr); c.style.width = cssW + "px"; c.style.height = cssH + "px"; });
+  if (grid) { if (!touched) fitView(); else clampView(); requestDraw(); }
+}
+
+/* ---------- Side views ---------- */
+function prepCanvas(cv) {
+  var w = Math.max(240, cv.clientWidth || 400), h = Math.max(100, cv.clientHeight || 150), ctx = cv.getContext("2d");
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
+  return { ctx: ctx, w: w, h: h };
+}
+function centreText(ctx, w, h, text) { ctx.fillStyle = "#7f96a8"; ctx.font = "12px 'Space Grotesk', sans-serif"; ctx.textAlign = "center"; ctx.fillText(text, w / 2, h / 2 + 4); }
+var AX = "#7f96a8", GRID = "rgba(255,255,255,0.08)";
+
+function drawCross() {
+  var P = prepCanvas(svCross), ctx = P.ctx, w = P.w, h = P.h;
+  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints to see the beam fan"); $("lab-cross").textContent = ""; $("sv-where").textContent = "route start"; return; }
+  var vd = vehicleDepth(), speed = vehicleSpeed(), p = posAt(curS);
+  $("sv-where").textContent = fmtDist(curS) + " along route";
+  var sp = sonar(seabedAt(p.lon, p.lat), vd, speed), tmax = sp.kind === "ok" ? clamp(sp.swathHalf * 1.5, 10, 300) : 40;
+  var N = 120, prof = [], maxD = 0, i, kx = 111320 * Math.cos(p.lat * Math.PI / 180), ky = 110570;
+  for (i = 0; i <= N; i++) { var t = -tmax + 2 * tmax * i / N, d = seabedAt(p.lon + t * p.nE / kx, p.lat + t * p.nN / ky); prof.push(d); if (d > maxD) maxD = d; }
+  var dmax = Math.max(vd * 1.25, maxD * 1.05, 10), ml = 40, mr = 10, mt = 10, mb = 22, pw = w - ml - mr, ph = h - mt - mb;
+  function X(t) { return ml + (t + tmax) / (2 * tmax) * pw; }
+  function Y(d) { return mt + Math.min(d, dmax) / dmax * ph; }
+  function terrain(t) { var f = clamp((t + tmax) / (2 * tmax) * N, 0, N - 0.001), j = f | 0; return prof[j] * (1 - (f - j)) + prof[j + 1] * (f - j); }
+  ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph);
+  var ys = niceNum(dmax / 4), xs = niceNum(tmax / 2.5), v;
+  ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(ml + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), ml - 5, Y(v) + 3); }
+  for (v = -Math.floor(tmax / xs) * xs; v <= tmax; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText((v > 0 ? "+" : "") + v.toFixed(0) + " m", X(v), h - 8); }
+  ctx.beginPath(); ctx.moveTo(ml, mt + ph);
+  for (i = 0; i <= N; i++) ctx.lineTo(X(-tmax + 2 * tmax * i / N), Y(prof[i]));
+  ctx.lineTo(ml + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
+  if (sp.kind === "ok") {
+    ctx.lineWidth = 1;
+    for (var b = 0; b < NUM_BEAMS; b++) {
+      var thb = (-CROSS_DEG / 2 + CROSS_DEG * b / (NUM_BEAMS - 1)) * Math.PI / 180, hitT = null, hitD = null, r;
+      for (r = 0.2; r <= MAX_RANGE; r += 0.2) {
+        var tt = r * Math.sin(thb), dd = vd + r * Math.cos(thb);
+        if (Math.abs(tt) > tmax) { hitT = tt > 0 ? tmax : -tmax; hitD = vd + hitT / Math.tan(thb || 1e-9); break; }
+        if (dd >= terrain(tt)) { hitT = tt; hitD = dd; break; }
+      }
+      var ended = hitT === null; if (ended) { hitT = MAX_RANGE * Math.sin(thb); hitD = vd + MAX_RANGE * Math.cos(thb); }
+      ctx.strokeStyle = ended ? "rgba(0,212,170,0.25)" : "rgba(0,212,170,0.7)";
+      ctx.beginPath(); ctx.moveTo(X(0), Y(vd)); ctx.lineTo(X(clamp(hitT, -tmax, tmax)), Y(hitD)); ctx.stroke();
+    }
+  }
+  ctx.fillStyle = sp.kind === "below" ? COL_BELOW : "#ffffff"; ctx.fillRect(X(0) - 7, Y(vd) - 4, 14, 8);
+  ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.moveTo(ml, mt + 0.5); ctx.lineTo(ml + pw, mt + 0.5); ctx.stroke();
+  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("0 m", ml - 5, mt + 9);
+  $("lab-cross").textContent = sp.kind === "ok"
+    ? "Seabed " + seabedAt(p.lon, p.lat).toFixed(0) + " m · altitude " + sp.alt.toFixed(1) + " m · swath " + sp.swathTotal.toFixed(1) + " m"
+    : (sp.kind === "below" ? "Vehicle depth " + vd + " m is at or below the seabed here." : "Seabed more than " + MAX_RANGE + " m below the vehicle.");
+}
+
+function drawProfile() {
+  var P = prepCanvas(svProf), ctx = P.ctx, w = P.w, h = P.h;
+  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints to see the route profile"); $("lab-prof").textContent = ""; return; }
+  var vd = vehicleDepth(), S = route.samples, n = route.n, mt = 8, mb = 20, pw = w - PML - PMR, ph = h - mt - mb;
+  var dmax = Math.max(vd, route.maxSeabed) * 1.1 + 1;
+  function X(s) { return PML + s / route.total * pw; }
+  function Y(d) { return mt + Math.min(d, dmax) / dmax * ph; }
+  var stride = Math.max(1, Math.floor(n / pw)), i, v, ys = niceNum(dmax / 4), xs = niceNum(route.total / 5);
+  ctx.fillStyle = "#08233a"; ctx.fillRect(PML, mt, pw, ph); ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(PML, Y(v)); ctx.lineTo(PML + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), PML - 5, Y(v) + 3); }
+  for (v = 0; v <= route.total; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(v >= 1000 ? (v / 1000).toFixed(v / xs < 10 && xs < 1000 ? 1 : 0) + " km" : v.toFixed(0) + " m", clamp(X(v), PML + 14, PML + pw - 14), h - 6); }
+  ctx.beginPath(); ctx.moveTo(PML, mt + ph);
+  for (i = 0; i < n; i += stride) ctx.lineTo(X((S[i].s0 + S[i].s1) / 2), Y(S[i].seabed));
+  ctx.lineTo(PML + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
+  for (i = 0; i < n; i += stride) {
+    var k = S[i].sp.kind; if (k === "ok") continue;
+    ctx.fillStyle = k === "below" ? "rgba(229,72,46,0.45)" : "rgba(240,168,44,0.4)";
+    ctx.fillRect(X(S[i].s0), mt, Math.max(1, X(S[Math.min(n - 1, i + stride - 1)].s1) - X(S[i].s0)), ph);
+  }
+  // seabed line: grey where not yet surveyed, heat colour where mapped
+  ctx.lineWidth = 3; ctx.lineCap = "round";
+  var px0 = X((S[0].s0 + S[0].s1) / 2), py0 = Y(S[0].seabed);
+  for (i = stride; i < n; i += stride) {
+    var x1 = X((S[i].s0 + S[i].s1) / 2), y1 = Y(S[i].seabed);
+    ctx.strokeStyle = i < nDone ? (S[i].sp.kind === "ok" ? S[i].col : (S[i].sp.kind === "below" ? COL_BELOW : COL_RANGE)) : "rgba(255,255,255,0.35)";
+    ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(x1, y1); ctx.stroke(); px0 = x1; py0 = y1;
+  }
+  ctx.lineCap = "butt"; ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.setLineDash([5, 4]);
+  ctx.beginPath(); ctx.moveTo(PML, Y(vd)); ctx.lineTo(PML + pw, Y(vd)); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText("vehicle " + vd + " m", PML + 4, Y(vd) - 4);
+  ctx.strokeStyle = "#f5c542"; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.moveTo(X(curS), mt); ctx.lineTo(X(curS), mt + ph); ctx.stroke();
+  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("0 m", PML - 5, mt + 9);
+  $("lab-prof").textContent = "Seabed line is heat-coloured once mapped · red = below seabed · amber = out of range";
+}
+
+/* ---------- Side view: coast -> cursor (or vehicle) ---------- */
+var YEL = "#ffe14a";
+function drawCoast() {
+  var P = prepCanvas(svCoast), ctx = P.ctx, w = P.w, h = P.h, t = coastTarget(), lab = $("lab-coast");
+  if (!t) { centreText(ctx, w, h, "Move the cursor over the map"); lab.textContent = ""; return; }
+  $("coast-who").textContent = t.veh ? "vehicle" : "cursor";
+  if (t.d < 0.05) { centreText(ctx, w, h, "At the coast"); lab.textContent = ""; return; }
+  var N = clamp(Math.round(t.d / 0.2), 30, 260), prof = [], i, maxD = 0, e1 = elevAt(t.lon, t.lat);
+  for (i = 0; i <= N; i++) { var f = i / N, d = seabedAt(t.clon + (t.lon - t.clon) * f, t.clat + (t.lat - t.clat) * f); prof.push(d); if (d > maxD) maxD = d; }
+  var vd = vehicleDepth(), ml = 32, mr = 10, mt = 14, mb = 18, pw = w - ml - mr, ph = h - mt - mb, dmax = Math.max(maxD * 1.12, 10);
+  function X(km) { return ml + km / t.d * pw; }
+  function Y(d) { return mt + Math.min(d, dmax) / dmax * ph; }
+  ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph); ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  var ys = niceNum(dmax / 3), xs = niceNum(t.d / 3), v;
+  for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(ml + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), ml - 4, Y(v) + 3); }
+  for (v = 0; v <= t.d; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(kmf(v), clamp(X(v), ml + 6, ml + pw - 6), h - 5); }
+  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("km", w - 2, h - 5);
+  ctx.beginPath(); ctx.moveTo(ml, mt + ph);
+  for (i = 0; i <= N; i++) ctx.lineTo(X(t.d * i / N), Y(prof[i]));
+  ctx.lineTo(ml + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
+  if (vd < dmax) { ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.lineWidth = 1.2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.moveTo(ml, Y(vd)); ctx.lineTo(ml + pw, Y(vd)); ctx.stroke(); ctx.setLineDash([]); }
+  ctx.strokeStyle = YEL; ctx.lineWidth = 2; ctx.beginPath();
+  for (i = 0; i <= N; i++) { var px = X(t.d * i / N), py = Y(prof[i]); if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py); }
+  ctx.stroke();
+  // where the 10/20/50/100/200 m depths are reached
+  [10, 20, 50, 100, 200].forEach(function (lv) {
+    if (lv >= dmax) return;
+    for (var k = 1; k <= N; k++) if (prof[k - 1] < lv && prof[k] >= lv) {
+      var km = t.d * (k - 1 + (lv - prof[k - 1]) / (prof[k] - prof[k - 1])) / N, x = X(km);
+      ctx.strokeStyle = "rgba(255,225,74,0.35)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, mt); ctx.lineTo(x, Y(lv)); ctx.stroke();
+      ctx.fillStyle = YEL; ctx.beginPath(); ctx.arc(x, Y(lv), 2.6, 0, Math.PI * 2); ctx.fill();
+      ctx.textAlign = "center"; ctx.fillText(lv + " m", clamp(x, ml + 12, ml + pw - 12), mt - 3); return;
+    }
+  });
+  ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ml + pw, Y(prof[N]), 3.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("0", ml - 4, mt + 9);
+  lab.textContent = e1 > 0 ? kmf(t.d) + " km inland of the coast" : kmf(t.d) + " km from coast · " + Math.round(-e1) + " m deep" + (t.veh ? " · vehicle" : "");
+}
+
+/* ---------- 3D view of the surveyed patch ---------- */
+var cv3 = $("cv-3d"), v3 = { az: 205 * Math.PI / 180, el: 40 * Math.PI / 180, dist: 1, mode: "follow", queued: false, drag: null, closed: false };
+function request3d() { if ($("v3d").hidden || v3.queued) return; v3.queued = true; requestAnimationFrame(draw3d); }
+function open3d(on) { $("v3d").hidden = !on; $("btn-3d").textContent = on ? "Hide 3D patch view" : "3D patch view"; if (on) request3d(); }
+function set3dMode(m) { v3.mode = m; $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole"); request3d(); }
+function rgbOf(s) { var m = s.match(/\d+/g); return [+m[0], +m[1], +m[2]]; }
+var LX = -0.45, LY = -0.35, LZ = 0.82;
+function shadeOf(a, b, c, d) {   // quad a,b,c,d (world xyz arrays) -> lambert 0..1
+  var ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - b[0], vy = d[1] - b[1], vz = d[2] - b[2];
+  var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+  if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
+  return Math.max(0, (nx * LX + ny * LY + nz * LZ) / l);
+}
+function draw3d() {
+  v3.queued = false;
+  if (!grid || $("v3d").hidden) return;
+  var w = Math.max(200, cv3.clientWidth), h = Math.max(120, cv3.clientHeight);
+  cv3.width = Math.round(w * dpr); cv3.height = Math.round(h * dpr);
+  var ctx = cv3.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
+  var lab = $("lab-3d");
+  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = "Drag to rotate · scroll to zoom · double-click to reset"; return; }
+  var vd = vehicleDepth(), vp = posAt(curS), lon0, lat0, span, i, j;
+  if (v3.mode === "whole") {
+    var a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    route.segs.forEach(function (g) { a0 = Math.min(a0, g.lon1, g.lon2); a1 = Math.max(a1, g.lon1, g.lon2); b0 = Math.min(b0, g.lat1, g.lat2); b1 = Math.max(b1, g.lat1, g.lat2); });
+    lon0 = (a0 + a1) / 2; lat0 = (b0 + b1) / 2;
+    span = Math.max(1000, Math.max((a1 - a0) * 111320 * Math.cos(lat0 * Math.PI / 180), (b1 - b0) * 110570) * 1.2);
+  } else { lon0 = vp.lon; lat0 = vp.lat; span = num("inp-span", 3, 0.2, 200) * 1000; }
+  var kx0 = 111320 * Math.cos(lat0 * Math.PI / 180), ky0 = 110570, half = span / 2;
+
+  /* terrain nodes */
+  var N = 56, M = N + 1, nX = new Float32Array(M * M), nY = new Float32Array(M * M), nD = new Float32Array(M * M), nL = new Uint8Array(M * M), dmin = 1e9, dmax = -1e9;
+  for (j = 0; j <= N; j++) for (i = 0; i <= N; i++) {
+    var k = j * M + i, x = -half + span * i / N, y = -half + span * j / N, e = elevAt(lon0 + x / kx0, lat0 + y / ky0);
+    nX[k] = x; nY[k] = y; nL[k] = e > 0 ? 1 : 0; nD[k] = e > 0 ? 0 : -e;
+    if (!nL[k]) { if (nD[k] < dmin) dmin = nD[k]; if (nD[k] > dmax) dmax = nD[k]; }
+  }
+
+  /* covered ribbon (samples already surveyed) + planned remainder */
+  var cm = mp(lon0, lat0), pxHalf = half / MPP * 1.05, S = route.samples, covIdx = [], planIdx = [];
+  for (i = 0; i < route.n; i++) { var q = S[i]; if (Math.abs(q.x1 - cm[0]) <= pxHalf && Math.abs(q.y1 - cm[1]) <= pxHalf) (i < nDone ? covIdx : planIdx).push(i); }
+  var stride = Math.max(1, Math.ceil(covIdx.length / 700)), rib = [], widen = 1;
+  function ribPoint(sIdx) {
+    var q = S[sIdx], p = posAt((q.s0 + q.s1) / 2), xm = (p.lon - lon0) * kx0, ym = (p.lat - lat0) * ky0, wd = Math.max(q.sp.swathHalf, 0.015 * span), o = { i: sIdx, x: [], y: [], d: [], k: q.sp.kind, col: q.col, wd: wd };
+    [-wd, 0, wd].forEach(function (off) { var x = xm + off * p.nE, y = ym + off * p.nN, d = seabedAt(lon0 + x / kx0, lat0 + y / ky0); o.x.push(x); o.y.push(y); o.d.push(d); if (d < dmin) dmin = d; if (d > dmax) dmax = d; });
+    return o;
+  }
+  for (i = 0; i < covIdx.length; i += stride) rib.push(ribPoint(covIdx[i]));
+  var plan = [], pstride = Math.max(1, Math.ceil(planIdx.length / 300));
+  for (i = 0; i < planIdx.length; i += pstride) { var qq = S[planIdx[i]], pp = posAt((qq.s0 + qq.s1) / 2), px_ = (pp.lon - lon0) * kx0, py_ = (pp.lat - lat0) * ky0; plan.push([px_, py_, seabedAt(pp.lon, pp.lat)]); }
+  if (dmin > dmax) { dmin = 0; dmax = 1; }
+  var veIn = parseFloat($("inp-ve").value), VE = isFinite(veIn) && veIn > 0 ? veIn : clamp(0.16 * span / Math.max(dmax - dmin, 3), 1, 150);
+  function zOf(d) { return -(d - dmin) * VE; }
+
+  /* camera */
+  var zlow = zOf(dmax), zhigh = Math.max(0, zOf(vd)), zT = (zlow + zhigh) / 2;
+  var D = span * 1.5 * v3.dist, ce = Math.cos(v3.el), se = Math.sin(v3.el), sa = Math.sin(v3.az), ca = Math.cos(v3.az);
+  var camx = ce * sa * D, camy = ce * ca * D, camz = zT + se * D, fx = -ce * sa, fy = -ce * ca, fz = -se;
+  var rl = Math.hypot(fy, fx) || 1, rx = fy / rl, ry = -fx / rl, ux = ry * fz, uy = -rx * fz, uz = rx * fy - ry * fx, focal = Math.min(h * 1.05, w * 0.7);
+  var o3 = [0, 0, 0];
+  function P(x, y, z) { var dx = x - camx, dy = y - camy, dz = z - camz, dd = dx * fx + dy * fy + dz * fz; if (dd < 1) dd = 1; o3[0] = w / 2 + focal * (dx * rx + dy * ry) / dd; o3[1] = h * 0.54 - focal * (dx * ux + dy * uy + dz * uz) / dd; o3[2] = dd; return o3; }
+
+  var t = th(), cShallow = hex(SEA.dark[2]), cDeep = hex(SEA.dark[7]), cLand = [86, 94, 98], Q = [];
+  var sx = new Float32Array(M * M), sy = new Float32Array(M * M), sz = new Float32Array(M * M), wz = new Float32Array(M * M);
+  for (j = 0; j <= N; j++) for (i = 0; i <= N; i++) { var kk = j * M + i; wz[kk] = zOf(nD[kk]); P(nX[kk], nY[kk], wz[kk]); sx[kk] = o3[0]; sy[kk] = o3[1]; sz[kk] = o3[2]; }
+  function W(kk) { return [nX[kk], nY[kk], wz[kk]]; }
+  for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
+    var a = j * M + i, b = a + 1, c = a + M + 1, d2 = a + M, land = nL[a] + nL[b] + nL[c] + nL[d2] >= 2;
+    var sh = shadeOf(W(a), W(b), W(c), W(d2)), f = 0.5 + 0.6 * sh, base;
+    if (land) base = cLand; else { var u = (dmax > dmin) ? clamp(((nD[a] + nD[b] + nD[c] + nD[d2]) / 4 - dmin) / (dmax - dmin), 0, 1) : 0.5; base = mix(cShallow, cDeep, u); }
+    Q.push({ s: [sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], sx[d2], sy[d2]], z: (sz[a] + sz[b] + sz[c] + sz[d2]) / 4, c: "rgb(" + Math.min(255, base[0] * f | 0) + "," + Math.min(255, base[1] * f | 0) + "," + Math.min(255, base[2] * f | 0) + ")" });
+  }
+  Q.sort(function (m, n) { return n.z - m.z; });
+  function fillQ(q) { var s = q.s; ctx.fillStyle = q.c; ctx.strokeStyle = q.c; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); ctx.lineTo(s[4], s[5]); ctx.lineTo(s[6], s[7]); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  Q.forEach(fillQ);
+
+  /* sea-surface frame, drawn thin, for scale */
+  var corners = [[-half, -half], [half, -half], [half, half], [-half, half]], cs = corners.map(function (p) { P(p[0], p[1], zOf(dmin) + 0); return [o3[0], o3[1]]; });
+  ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1; ctx.beginPath(); cs.forEach(function (p, n) { if (n) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); ctx.stroke();
+
+  /* planned (not yet surveyed) track */
+  if (plan.length > 1) {
+    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]); ctx.beginPath();
+    plan.forEach(function (p, n) { P(p[0], p[1], zOf(p[2])); if (n) ctx.lineTo(o3[0], o3[1]); else ctx.moveTo(o3[0], o3[1]); });
+    ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  /* surveyed ribbon in heat colours */
+  var RQ = [];
+  for (var r = 0; r + 1 < rib.length; r++) {
+    var A = rib[r], B = rib[r + 1]; if (B.i - A.i > stride * 2) continue;
+    var kind = B.k, rgb = kind === "ok" ? rgbOf(B.col) : (kind === "below" ? hex(COL_BELOW) : hex(COL_RANGE));
+    for (var side = 0; side < 2; side++) {
+      var c0 = side, c1 = side + 1, pa = [A.x[c0], A.y[c0], zOf(A.d[c0])], pb = [B.x[c0], B.y[c0], zOf(B.d[c0])], pc = [B.x[c1], B.y[c1], zOf(B.d[c1])], pd_ = [A.x[c1], A.y[c1], zOf(A.d[c1])];
+      var f2 = Math.min(1.12, 0.78 + 0.4 * shadeOf(pa, pb, pc, pd_)), s2 = [];
+      [pa, pb, pc, pd_].forEach(function (p) { P(p[0], p[1], p[2]); s2.push(o3[0], o3[1]); });
+      RQ.push({ s: s2, z: o3[2], c: "rgb(" + Math.min(255, rgb[0] * f2 | 0) + "," + Math.min(255, rgb[1] * f2 | 0) + "," + Math.min(255, rgb[2] * f2 | 0) + ")" });
+    }
+  }
+  RQ.sort(function (m, n) { return n.z - m.z; }); RQ.forEach(fillQ);
+
+  /* vehicle, sonar fan, drop line */
+  var xv = (vp.lon - lon0) * kx0, yv = (vp.lat - lat0) * ky0, dv = seabedAt(vp.lon, vp.lat), sp = sonar(dv, vd, vehicleSpeed()), zv = zOf(vd), zs = zOf(dv);
+  if (sp.kind === "ok") {
+    var wdv = Math.max(sp.swathHalf, 0.015 * span); widen = wdv / sp.swathHalf;
+    var el_ = [-wdv, wdv].map(function (off) { var x = xv + off * vp.nE, y = yv + off * vp.nN; return [x, y, zOf(seabedAt(lon0 + x / kx0, lat0 + y / ky0))]; });
+    P(xv, yv, zv); var vs = [o3[0], o3[1]]; P(el_[0][0], el_[0][1], el_[0][2]); var l1 = [o3[0], o3[1]]; P(el_[1][0], el_[1][1], el_[1][2]); var l2 = [o3[0], o3[1]];
+    ctx.fillStyle = "rgba(0,212,170,0.28)"; ctx.strokeStyle = "rgba(0,212,170,0.95)"; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(vs[0], vs[1]); ctx.lineTo(l1[0], l1[1]); ctx.lineTo(l2[0], l2[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
+  P(xv, yv, zs); var ps = [o3[0], o3[1]]; P(xv, yv, zv); var pv = [o3[0], o3[1]];
+  ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pv[0], pv[1]); ctx.lineTo(ps[0], ps[1]); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = sp.kind === "below" ? COL_BELOW : "#ffffff"; ctx.strokeStyle = "#0b1c2c"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pv[0], pv[1], 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.font = "600 11px 'JetBrains Mono', monospace"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(6,13,22,0.85)";
+  ctx.strokeText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4); ctx.fillStyle = "#fff"; ctx.fillText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4);
+
+  /* depth gauge at the south-west corner */
+  P(-half, -half, 0); var g0 = [o3[0], o3[1]]; P(-half, -half, zOf(dmax)); var g1 = [o3[0], o3[1]];
+  ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); ctx.stroke();
+  ctx.font = "10px 'JetBrains Mono', monospace"; ctx.fillStyle = AX; ctx.textAlign = "right";
+  ctx.fillText(dmin.toFixed(0) + " m", g0[0] - 5, g0[1] + 3); ctx.fillText(dmax.toFixed(0) + " m", g1[0] - 5, g1[1] + 3);
+
+  /* compass */
+  var nl = Math.hypot(ry, uy) || 1, cx0 = 28, cy0 = h - 30;
+  ctx.strokeStyle = "#e6f1f7"; ctx.fillStyle = "#e6f1f7"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0 + 18 * ry / nl, cy0 - 18 * uy / nl); ctx.stroke();
+  ctx.textAlign = "center"; ctx.fillText("N", cx0 + 28 * ry / nl, cy0 - 28 * uy / nl + 3);
+
+  lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m" + (widen > 1.2 ? " · strip drawn ×" + widen.toFixed(0) + " wider than the real swath" : "") + " · drag to rotate, scroll to zoom";
+}
+cv3.addEventListener("pointerdown", function (e) { cv3.setPointerCapture(e.pointerId); v3.drag = { x: e.clientX, y: e.clientY, az: v3.az, el: v3.el }; });
+cv3.addEventListener("pointermove", function (e) { if (!v3.drag) return; v3.az = v3.drag.az - (e.clientX - v3.drag.x) * 0.008; v3.el = clamp(v3.drag.el + (e.clientY - v3.drag.y) * 0.006, 0.12, 1.5); request3d(); });
+cv3.addEventListener("pointerup", function () { v3.drag = null; });
+cv3.addEventListener("pointercancel", function () { v3.drag = null; });
+cv3.addEventListener("wheel", function (e) { e.preventDefault(); v3.dist = clamp(v3.dist * Math.exp(e.deltaY * 0.0012), 0.25, 4); request3d(); }, { passive: false });
+cv3.addEventListener("dblclick", function () { v3.az = 205 * Math.PI / 180; v3.el = 40 * Math.PI / 180; v3.dist = 1; request3d(); });
+
+/* ---------- Readouts ---------- */
+function updateReadCard(lon, lat, who, name) {
+  var e = elevAt(lon, lat), P = PAL_SRC[th()];
+  $("ro-who").textContent = who; $("ro-name").textContent = name || (who === "vehicle" ? "Vehicle position" : "Pointer");
+  $("ro-coord").textContent = fmtLL(lat, lon);
+  if (e > 0) { $("ro-depth").textContent = Math.round(e); $("ro-unit").textContent = "m above sea level"; $("ro-src").textContent = "Land"; $("ro-sw").style.background = P.land; }
+  else {
+    var s = srcInfo(hasT ? srcAt(lon, lat) : 40);
+    $("ro-depth").textContent = Math.round(-e); $("ro-unit").textContent = "m deep";
+    $("ro-src").textContent = s.name + (s.kind === "measured" ? " · measured" : ""); $("ro-sw").style.background = P[s.kind];
+  }
+  if (SEG) {
+    var d = nearestCoast(lon, lat).d;
+    $("ro-coast").innerHTML = d < 0.3 ? "<b>At the coast</b> (within 0.3 km)" : (e > 0 ? "<b>" + kmf(d) + " km</b> inland from the coast" : "<b>" + kmf(d) + " km</b> from the nearest coast");
+  }
+}
+function readoutAt(lon, lat, mode, name) {
+  var vd = vehicleDepth(), speed = vehicleSpeed(), e = elevAt(lon, lat), seabed = e > 0 ? 0 : -e, sp = sonar(seabed, vd, speed);
+  $("st-mode").textContent = mode; $("st-seabed").textContent = e > 0 ? "land" : seabed.toFixed(0) + " m";
+  var alt = $("st-alt"), sw = $("st-swath"), al = $("st-along");
+  if (sp.kind === "below") { alt.textContent = "below seabed"; alt.className = "stat-val danger"; sw.textContent = "—"; al.textContent = "—"; al.className = "stat-val"; }
+  else if (sp.kind === "range") { alt.textContent = sp.alt.toFixed(0) + " m"; alt.className = "stat-val warn"; sw.textContent = "out of range"; al.textContent = "—"; al.className = "stat-val"; }
+  else {
+    alt.textContent = sp.alt.toFixed(1) + " m"; alt.className = "stat-val"; sw.textContent = sp.swathTotal.toFixed(1) + " m";
+    al.textContent = sp.spacing.toFixed(2) + " / " + sp.foot.toFixed(2) + " m";
+    al.title = sp.gap ? "Pings are spaced wider than the " + ALONG_DEG + "° footprint: along-track gaps. Slow down or fly higher." : "Footprints overlap: no along-track gaps.";
+    al.className = "stat-val" + (sp.gap ? " warn" : "");
+  }
+  readoutMode = mode; updateReadCard(lon, lat, mode, name);
+}
+function updateCbar() {
+  var kind = heatMode === "depth" ? "seabed depth" : "altitude above seabed";
+  $("cbar-title").textContent = "Heat map: " + kind;
+  var stops = []; for (var i = 0; i <= 8; i++) { var c = plasma(1 - i / 8); stops.push("rgb(" + c[0] + "," + c[1] + "," + c[2] + ") " + (i * 12.5) + "%"); }
+  $("cbar").style.background = "linear-gradient(90deg," + stops.join(",") + ")";
+  if (route) {
+    $("cbar-min").textContent = route.hr.lo[heatMode].toFixed(0) + " m"; $("cbar-max").textContent = route.hr.hi[heatMode].toFixed(0) + " m";
+    $("cbar-mid").textContent = heatMode === "depth" ? "shallow → deep" : "close → high";
+  } else { $("cbar-min").textContent = "—"; $("cbar-max").textContent = "—"; $("cbar-mid").textContent = "place 2+ waypoints"; }
+}
+function updateRouteStats() {
+  if (!route) { ["st-track", "st-time", "st-area", "st-usable"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; }); $("st-area-lab").textContent = "Swept area"; return; }
+  $("st-track").textContent = fmtDist(route.total); $("st-time").textContent = fmtTime(route.total / vehicleSpeed());
+  $("st-area").textContent = fmtArea(route.cumArea[nDone > 0 ? nDone : route.n]); $("st-area-lab").textContent = nDone > 0 ? "Swept area (so far)" : "Swept area (plan)";
+  var pct = route.okLen / route.total * 100, u = $("st-usable"); u.textContent = pct.toFixed(0) + "%";
+  u.className = "stat-val" + (pct < 99.5 ? (pct < 50 ? " danger" : " warn") : ""); u.title = "Below seabed: " + fmtDist(route.belowLen) + " · out of range: " + fmtDist(route.rangeLen);
+}
+function updateWpList() {
+  $("wp-list").innerHTML = waypoints.length > 12 ? "<b>" + waypoints.length + " waypoints</b> from the " + (mode === "zone" ? PAT[msSel].toLowerCase() + " plan" : "route") + "<br>WP1 " + fmtLL(waypoints[0].lat, waypoints[0].lon) + "<br>WP" + waypoints.length + " " + fmtLL(waypoints[waypoints.length - 1].lat, waypoints[waypoints.length - 1].lon) : waypoints.length ? waypoints.map(function (w, i) { return "<b>WP" + (i + 1) + "</b> " + fmtLL(w.lat, w.lon); }).join("<br>") : "";
+}
+function refreshPanels() {
+  drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats();
+  if (route && readoutMode === "vehicle") { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); }
+}
+function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
+
+/* ---------- Mission planner (survey zone → pattern → numbers) ---------- */
+var mode = "wp", zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
+var D2R = Math.PI / 180, PAT = { lawn: "Lawnmower", cross: "Lawnmower + cross-lines", spiral: "Spiral inward", perim: "Perimeter only" };
+var WP_MSG = DEFAULT_MSG, ZONE_MSG = "<b>Click</b> to place the corners of the survey zone (3 or more), then click the first corner or press Close zone. <b>Drag</b> empty sea to pan; drag a corner to reshape.";
+
+function msFrame() {
+  var la = 0, lo = 0; zone.forEach(function (z) { la += z.lat; lo += z.lon; }); la /= zone.length; lo /= zone.length;
+  var F = { lat0: la, lon0: lo, kx: 111320 * Math.cos(la * D2R), ky: 110570 };
+  F.pts = zone.map(function (z) { return [(z.lon - lo) * F.kx, (z.lat - la) * F.ky]; });
+  return F;
+}
+function msLL(F, x, y) { return { lon: F.lon0 + x / F.kx, lat: F.lat0 + y / F.ky }; }
+function polyArea(p) { var a = 0; for (var i = 0, n = p.length; i < n; i++) { var q = p[(i + 1) % n]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a / 2; }
+function inPoly(p, x, y) { var c = false; for (var i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c; return c; }
+function hull(P) {
+  var p = P.slice().sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }); if (p.length < 3) return p;
+  function cr(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+  var lo = [], up = [], i;
+  for (i = 0; i < p.length; i++) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p[i]) <= 0) lo.pop(); lo.push(p[i]); }
+  for (i = p.length - 1; i >= 0; i--) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p[i]) <= 0) up.pop(); up.push(p[i]); }
+  lo.pop(); up.pop(); return lo.concat(up);
+}
+function clipHalf(P, a, n, d) {
+  var out = [], m = P.length;
+  for (var i = 0; i < m; i++) {
+    var A = P[i], B = P[(i + 1) % m], sa = (A[0] - a[0]) * n[0] + (A[1] - a[1]) * n[1] - d, sb = (B[0] - a[0]) * n[0] + (B[1] - a[1]) * n[1] - d;
+    if (sa >= 0) out.push(A);
+    if ((sa >= 0) !== (sb >= 0)) { var t = sa / (sa - sb); out.push([A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t]); }
+  }
+  return out;
+}
+function spiralRings(H, sp) {
+  var rings = [], k, edges = H.map(function (a, i) { var b = H[(i + 1) % H.length], ex = b[0] - a[0], ey = b[1] - a[1], L = Math.hypot(ex, ey) || 1; return { a: a, n: [-ey / L, ex / L] }; });
+  for (k = 0; k < 600; k++) {
+    var d = sp * (k + 0.5), R = H.slice();
+    for (var i = 0; i < edges.length && R.length >= 3; i++) R = clipHalf(R, edges[i].a, edges[i].n, d);
+    if (R.length < 3 || Math.abs(polyArea(R)) < sp * sp) break; rings.push(R);
+  }
+  return rings;
+}
+function bestHeading(P) {
+  var best = 0, bext = Infinity;
+  for (var a = 0; a < 180; a += 3) {
+    var th = a * D2R, dx = Math.sin(th), dy = Math.cos(th), lo = Infinity, hi = -Infinity;
+    P.forEach(function (q) { var v = -q[0] * dy + q[1] * dx; if (v < lo) lo = v; if (v > hi) hi = v; });
+    if (hi - lo < bext - 1e-6) { bext = hi - lo; best = th; }
+  }
+  return best;
+}
+function lineSet(P, th, sp) {
+  var dx = Math.sin(th), dy = Math.cos(th), rp = P.map(function (q) { return [q[0] * dx + q[1] * dy, -q[0] * dy + q[1] * dx]; }), vmin = Infinity, vmax = -Infinity, i;
+  rp.forEach(function (q) { if (q[1] < vmin) vmin = q[1]; if (q[1] > vmax) vmax = q[1]; });
+  var ext = vmax - vmin, N = Math.max(1, Math.ceil(ext / sp)), step = ext / N, lines = [];
+  if (N > 3000) return { N: N, lines: [] };
+  for (var k = 0; k < N; k++) {
+    var v = vmin + (k + 0.5) * step, xs = [];
+    for (i = 0; i < rp.length; i++) { var a = rp[i], b = rp[(i + 1) % rp.length]; if ((a[1] <= v && b[1] > v) || (b[1] <= v && a[1] > v)) xs.push(a[0] + (v - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
+    xs.sort(function (p, q) { return p - q; });
+    var segs = []; for (var j = 0; j + 1 < xs.length; j += 2) if (xs[j + 1] - xs[j] > 2) segs.push([xs[j], xs[j + 1]]);
+    if (segs.length) lines.push({ k: k, v: v, segs: segs });
+  }
+  return { N: N, lines: lines, dx: dx, dy: dy };
+}
+/* Moves between two points without leaving the zone: straight if that stays inside, otherwise around the zone's inward-pointing corners. */
+function Router(P) {
+  var n = P.length, sgn = polyArea(P) >= 0 ? 1 : -1, nodes = [], i, nn = {};
+  for (i = 0; i < n; i++) {
+    var a = P[(i + n - 1) % n], p = P[i], b = P[(i + 1) % n];
+    if (((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) * sgn < 0) {
+      var la = Math.hypot(a[0] - p[0], a[1] - p[1]) || 1, lb = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1, sx = (a[0] - p[0]) / la + (b[0] - p[0]) / lb, sy = (a[1] - p[1]) / la + (b[1] - p[1]) / lb, L = Math.hypot(sx, sy) || 1;
+      nodes.push([p[0] - sx / L * 3, p[1] - sy / L * 3]);
+    }
+  }
+  function orient(A, B, C) { return (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); }
+  function visible(A, B) {
+    var L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 1e-6) return true;
+    var m = Math.min(80, Math.max(6, Math.ceil(L / 12))), j;
+    for (j = 1; j < m; j++) { var t = j / m; if (!inPoly(P, A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t)) return false; }
+    for (j = 0; j < n; j++) { var C = P[j], D = P[(j + 1) % n]; if (orient(A, B, C) * orient(A, B, D) < 0 && orient(C, D, A) * orient(C, D, B) < 0) return false; }
+    return true;
+  }
+  function nvis(i, j) { var key = i < j ? i * 1000 + j : j * 1000 + i; if (!(key in nn)) nn[key] = visible(nodes[i], nodes[j]); return nn[key]; }
+  this.route = function (A, B) {
+    if (visible(A, B)) return [];
+    var k = nodes.length, V = [A].concat(nodes, [B]), m = V.length, dist = [], prev = [], done = [], u, j;
+    for (j = 0; j < m; j++) { dist.push(Infinity); prev.push(-1); done.push(false); } dist[0] = 0;
+    for (;;) {
+      u = -1; for (j = 0; j < m; j++) if (!done[j] && dist[j] < Infinity && (u < 0 || dist[j] < dist[u])) u = j;
+      if (u < 0 || u === m - 1) break; done[u] = true;
+      for (j = 1; j < m; j++) {
+        if (done[j] || j === u) continue;
+        var ok = (u >= 1 && u <= k && j >= 1 && j <= k) ? nvis(u - 1, j - 1) : visible(V[u], V[j]);
+        if (!ok) continue; var d = dist[u] + Math.hypot(V[u][0] - V[j][0], V[u][1] - V[j][1]); if (d < dist[j]) { dist[j] = d; prev[j] = u; }
+      }
+    }
+    if (prev[m - 1] < 0) return [];
+    var out = []; for (u = prev[m - 1]; u > 0; u = prev[u]) out.unshift(V[u]); return out;
+  };
+}
+function sweepSet(ls, add, router, lastPt) {
+  var nodes = [], byK = {}, count = 0;
+  ls.lines.forEach(function (L) { L.segs.forEach(function (s) { var a = s[0], b = s[1]; if (b - a > 6) { a += 1; b -= 1; } var nd = { L: L, a: a, b: b, prev: [], next: [] }; nodes.push(nd); (byK[L.k] = byK[L.k] || []).push(nd); }); });
+  nodes.forEach(function (nd) { var nx = byK[nd.L.k + 1]; if (nx) nx.forEach(function (m) { if (nd.a < m.b - 1 && m.a < nd.b - 1) { nd.next.push(m); m.prev.push(nd); } }); });
+  var chains = [];
+  nodes.forEach(function (nd) { if (nd.prev.length === 1 && nd.prev[0].next.length === 1) return; var ch = [nd], c = nd; while (c.next.length === 1 && c.next[0].prev.length === 1) { c = c.next[0]; ch.push(c); } chains.push(ch); });
+  function xy(u, v) { return [u * ls.dx - v * ls.dy, u * ls.dy + v * ls.dx]; }
+  var cur = lastPt;
+  while (chains.length) {
+    var best = null;
+    chains.forEach(function (ch, ci) { [false, true].forEach(function (rev) { [0, 1].forEach(function (side) { var nd = rev ? ch[ch.length - 1] : ch[0], pt = xy(side ? nd.b : nd.a, nd.L.v), d = Math.hypot(pt[0] - cur[0], pt[1] - cur[1]); if (!best || d < best.d) best = { d: d, ci: ci, rev: rev, side: side }; }); }); });
+    var ch = chains.splice(best.ci, 1)[0], order = best.rev ? ch.slice().reverse() : ch, dir = best.side ? -1 : 1;
+    order.forEach(function (nd) {
+      var from = xy(dir > 0 ? nd.a : nd.b, nd.L.v), to = xy(dir > 0 ? nd.b : nd.a, nd.L.v);
+      if (cur) router.route(cur, from).forEach(function (q) { add(q[0], q[1], "link"); });
+      add(from[0], from[1], "link"); add(to[0], to[1], "line"); cur = to; dir = -dir; count++;
+    });
+  }
+  return { n: count, last: cur };
+}
+function msPath(pat, P, th, sp, crossMul) {
+  var pts = [], info = { passes: 0, nMain: 0, nCross: 0, err: "", note: "" };
+  function add(x, y, k) { pts.push({ x: x, y: y, k: pts.length ? k : "start" }); }
+  if (pat === "perim") { P.forEach(function (q) { add(q[0], q[1], "line"); }); add(P[0][0], P[0][1], "line"); info.passes = 1; info.nMain = 1; info.pts = pts; return info; }
+  if (pat === "spiral") {
+    var H = hull(P); info.pts = pts;
+    if (Math.abs(polyArea(H)) > Math.abs(polyArea(P)) * 1.01) { info.err = "Spiral only works on a convex zone (no inward notches). Use Lawnmower, or reshape the zone."; return info; }
+    var rings = spiralRings(H, sp);
+    rings.forEach(function (R) {
+      var s0 = 0; if (pts.length) { var last = pts[pts.length - 1], bd = Infinity; R.forEach(function (q, i) { var d = Math.hypot(q[0] - last.x, q[1] - last.y); if (d < bd) { bd = d; s0 = i; } }); }
+      for (var i = 0; i <= R.length; i++) { var q = R[(s0 + i) % R.length]; add(q[0], q[1], i ? "line" : "link"); }
+      info.passes++;
+    });
+    info.nMain = info.passes; if (!rings.length) info.err = "Zone is too narrow for a spiral at this spacing."; return info;
+  }
+  var router = new Router(P), ls = lineSet(P, th, sp); info.pts = pts;
+  if (ls.N > 3000) { info.err = "Needs " + ls.N + " lines. Increase the spacing or shrink the zone."; return info; }
+  var r1 = sweepSet(ls, add, router, P[0]); info.nMain = r1.n;
+  if (pat === "cross") { var lc = lineSet(P, th + Math.PI / 2, sp * crossMul); if (lc.N > 3000) info.err = "Too many cross-lines. Increase the cross-line multiple."; else info.nCross = sweepSet(lc, add, router, r1.last).n; }
+  info.passes = info.nMain + info.nCross; return info;
+}
+function msSamples(F, P, vd, speed) {
+  var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+  var A = Math.abs(polyArea(P)), cell = Math.max(20, Math.sqrt(A / 6000));
+  var st = { n: 0, land: 0, below: 0, range: 0, ok: 0, dmin: Infinity, dmax: 0, dsum: 0, sw: [], altSum: 0, gx: 0, gy: 0, cell: cell, nsea: 0 };
+  for (var y = y0 + cell / 2; y < y1; y += cell) for (var x = x0 + cell / 2; x < x1; x += cell) {
+    if (!inPoly(P, x, y)) continue; st.n++; var ll = msLL(F, x, y), e = elevAt(ll.lon, ll.lat);
+    if (e >= 0) { st.land++; continue; }
+    var sb = -e, sp = sonar(sb, vd, speed); st.nsea++; st.dsum += sb; if (sb < st.dmin) st.dmin = sb; if (sb > st.dmax) st.dmax = sb;
+    if (sp.kind === "ok") { st.ok++; st.sw.push(sp.swathTotal); st.altSum += sp.alt; } else if (sp.kind === "below") st.below++; else st.range++;
+    var hx = cell / F.kx, hy = cell / F.ky;
+    st.gx += seabedAt(ll.lon + hx, ll.lat) - seabedAt(ll.lon - hx, ll.lat); st.gy += seabedAt(ll.lon, ll.lat + hy) - seabedAt(ll.lon, ll.lat - hy);
+  }
+  st.sw.sort(function (a, b) { return a - b; });
+  return st;
+}
+function msRaster(P, r) {
+  var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+  var W = Math.ceil((x1 - x0) / r) + 1, H = Math.ceil((y1 - y0) / r) + 1, mask = new Uint8Array(W * H), n = 0;
+  for (var iy = 0; iy < H; iy++) {
+    var y = y0 + (iy + 0.5) * r, xs = [];
+    for (var i = 0; i < P.length; i++) { var a = P[i], b = P[(i + 1) % P.length]; if ((a[1] <= y && b[1] > y) || (b[1] <= y && a[1] > y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
+    xs.sort(function (p, q) { return p - q; });
+    for (var j = 0; j + 1 < xs.length; j += 2) { var c0 = Math.max(0, Math.ceil((xs[j] - x0) / r - 0.5)), c1 = Math.min(W - 1, Math.floor((xs[j + 1] - x0) / r - 0.5)); for (var c = c0; c <= c1; c++) { mask[iy * W + c] = 1; n++; } }
+  }
+  return { r: r, W: W, H: H, x0: x0, y0: y0, mask: mask, n: n };
+}
+function msMetrics(path, F, M) {
+  var pts = path.pts, R = M.R, r = R.r, cov = new Uint8Array(R.W * R.H), lineLen = 0, linkLen = 0, gross = 0, turnDeg = 0, corners = 0, prevH = null, ds = 0.7 * r;
+  for (var i = 1; i < pts.length; i++) {
+    var a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy); if (L < 0.01) continue;
+    var hd = Math.atan2(dx, dy);
+    if (prevH !== null) { var dh = Math.abs(((hd - prevH + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); if (dh > 10 * D2R) { turnDeg += dh / D2R; corners++; } }
+    prevH = hd; if (b.k === "line") lineLen += L; else linkLen += L;
+    var ux = dx / L, uy = dy / L, nx = -uy, ny = ux, ns = Math.max(1, Math.ceil(L / ds)), sl = L / ns;
+    for (var s = 0; s < ns; s++) {
+      var cx = a.x + ux * (s + 0.5) * sl, cy = a.y + uy * (s + 0.5) * sl, ll = msLL(F, cx, cy), sp = sonar(seabedAt(ll.lon, ll.lat), M.vd, M.speed);
+      if (sp.kind !== "ok") continue; var h = sp.swathHalf; if (b.k === "line") gross += 2 * h * sl;
+      for (var t = -h; t <= h + 1e-6; t += ds) { var ix = ((cx + nx * t - R.x0) / r) | 0, iy = ((cy + ny * t - R.y0) / r) | 0; if (ix >= 0 && iy >= 0 && ix < R.W && iy < R.H) cov[iy * R.W + ix] = 1; }
+    }
+  }
+  var covN = 0; for (var q = 0; q < cov.length; q++) if (cov[q] && R.mask[q]) covN++;
+  var total = lineLen + linkLen, tSurvey = total / M.speed, tTurn = turnDeg / M.turnRate, covered = covN * r * r, zoneA = R.n * r * r;
+  var okShare = M.samp.n ? M.samp.ok / M.samp.n : 0;
+  return { path: path, passes: path.passes, nMain: path.nMain, nCross: path.nCross, note: path.note, lineLen: lineLen, linkLen: linkLen, total: total, corners: corners, turnDeg: turnDeg,
+    tSurvey: tSurvey, tTurn: tTurn, tTotal: tSurvey + tTurn, gross: gross, covered: covered, covPct: zoneA ? covered / zoneA : 0, covSurv: okShare > 0 ? Math.min(1, covered / (zoneA * okShare)) : 0,
+    perSweepGross: path.passes ? gross / path.passes : 0, perSweepNet: path.passes ? covered / path.passes : 0, waste: gross > 0 ? Math.max(0, 1 - covered / gross) : 0,
+    avgSwath: lineLen ? gross / lineLen : 0, avgLine: path.passes ? lineLen / path.passes : 0 };
+}
+function missionRegen() {
+  clearTimeout(msTimer);
+  if (!(mode === "zone" && zoneClosed && zone.length >= 3 && grid)) { mission = null; renderMission(); return; }
+  var F = msFrame(), P = F.pts, A = Math.abs(polyArea(P));
+  if (A < 2000) { mission = { err: "The zone is too small (under 2,000 m²)." }; renderMission(); return; }
+  var vd = vehicleDepth(), speed = vehicleSpeed(), samp = msSamples(F, P, vd, speed), ov = num("ms-overlap", 20, 0, 80) / 100;
+  if (!samp.ok) { mission = { err: "No part of this zone can be surveyed: it is land, shallower than the vehicle depth (" + vd + " m), or beyond the sonar range. Move the zone or change the Depth setting." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
+  var basis = $("ms-space").value, manual = num("ms-space-m", 30, 2, 2000), refSw = basis === "p10" ? pct(samp.sw, 0.1) : pct(samp.sw, 0.5), spacing, warn = [];
+  if (basis === "manual" || !samp.sw.length) { spacing = manual; if (!samp.sw.length && basis !== "manual") warn.push("No part of the zone can be surveyed at this vehicle depth, so the manual spacing is used."); }
+  else spacing = Math.max(2, refSw * (1 - ov));
+  var hm = $("ms-hdg").value, th;
+  if (hm === "manual") th = num("ms-hdg-deg", 0, 0, 179) * D2R;
+  else if (hm === "contour" && Math.hypot(samp.gx, samp.gy) > 1e-6 * samp.nsea) th = ((Math.atan2(-samp.gy, samp.gx) % Math.PI) + Math.PI) % Math.PI;
+  else { th = bestHeading(P); if (hm === "contour") warn.push("The seabed is flat here, so the heading was chosen for the fewest lines."); }
+  var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+  var r = Math.max(1.5, spacing / 10, Math.sqrt((x1 - x0) * (y1 - y0) / 2.5e6), A / (spacing * 1e6));
+  var M = { R: msRaster(P, r), vd: vd, speed: speed, samp: samp, turnRate: num("ms-turn", 15, 1, 180) }, res = {}, crossMul = num("ms-cross", 5, 1.5, 50);
+  Object.keys(PAT).forEach(function (k) { var path = msPath(k, P, th, spacing, crossMul); res[k] = path.err ? { err: path.err } : msMetrics(path, F, M); });
+  mission = { F: F, P: P, A: A, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r };
+  missionApply();
+}
+function missionApply() {
+  if (!mission || !mission.res) { renderMission(); return; }
+  var R = mission.res[msSel];
+  stopSim();
+  if (R && !R.err) { waypoints = R.path.pts.map(function (p) { var ll = msLL(mission.F, p.x, p.y), m = mp(ll.lon, ll.lat); return { lon: ll.lon, lat: ll.lat, mx: m[0], my: m[1] }; }); }
+  else waypoints = [];
+  buildRoute(); renderMission();
+}
+function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; } zoneClosed = true; missionRegen(); }
+function zoneHit(xy) { for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10) return i; } return -1; }
+function setMode(m) {
+  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; $("msg").innerHTML = DEFAULT_MSG;
+  $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
+  if (m === "zone" && zoneClosed) missionRegen(); else renderMission(); requestUi();
+}
+function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDrag = -1; if (mode !== "wp") setMode("wp"); else renderMission(); }
+function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
+function tile(l, v, sub) { return '<div class="tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
+function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
+function renderMission() {
+  var body = $("ms-body"); body.hidden = mode !== "zone";
+  $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
+  $("ms-pattern").value = msSel;
+  $("btn-zone-close").hidden = zoneClosed;
+  $("ms-hint").textContent = zoneClosed ? "Zone set. Drag a corner to reshape it, or change the options below." : (zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? ". Click the first corner or press Close zone." : ". Keep clicking the map.") : "Click the map to place the corners of the survey zone.");
+  var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
+  $("ms-summary").hidden = !(mode === "zone" && mission);
+  if (mode !== "zone" || !mission) return;
+  if (mission.err) { res.innerHTML = '<div class="ms-warn" style="grid-column:1/-1">' + mission.err + '</div>'; return; }
+  var m = mission, s = m.samp, R = m.res[msSel], h = "";
+  var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
+  if (R && !R.err) h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") + tile(msSel === "spiral" ? "Loops" : "Sweeps", msSel === "cross" ? R.nMain + "+" + R.nCross : R.passes, msSel === "cross" ? "lines + cross-lines" : "survey passes") + tile("Area per sweep", fmtArea(R.perSweepGross), "net new " + fmtArea(R.perSweepNet)) + tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + fmtDist(R.total)) + '</div>';
+  h += '<div class="hd">Zone</div>' + row("Zone area", fmtArea(m.A)) + row("Can be surveyed", okPct.toFixed(0) + "% of zone");
+  h += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
+  h += row("Mean altitude", s.ok ? (s.altSum / s.ok).toFixed(1) + " m" : "—");
+  h += row("Swath width", s.sw.length ? "median " + pct(s.sw, 0.5).toFixed(0) + " m (" + s.sw[0].toFixed(0) + "–" + s.sw[s.sw.length - 1].toFixed(0) + ")" : "—");
+  h += row("Line spacing", m.spacing.toFixed(1) + " m" + (m.basis === "manual" ? " (manual)" : " · " + Math.round(m.ov * 100) + "% overlap"));
+  if (R && !R.err) {
+    h += '<div class="hd">' + PAT[msSel] + '</div>';
+    h += row("Sweeps (lines)", msSel === "cross" ? R.nMain + " + " + R.nCross + " cross" : (msSel === "spiral" ? R.passes + " loops" : R.passes));
+    if (msSel === "lawn" || msSel === "cross") h += row("Heading", hdg + "° / " + ((hdg + 180) % 360) + "°");
+    h += row("Survey line length", fmtDist(R.lineLen)) + row("Turns and links", fmtDist(R.linkLen) + " · " + R.corners + " corners");
+    h += row("Track length", fmtDist(R.total));
+    h += row("Survey time", msTime(R.tSurvey)) + row("Turn time", msTime(R.tTurn));
+    h += row("Total mission time", msTime(R.tTotal), "big");
+    h += row("Avg area per sweep", fmtArea(R.perSweepGross)) + row("Net new per sweep", fmtArea(R.perSweepNet));
+    h += row("Coverage rate", (R.avgSwath * m.speed * 0.0036).toFixed(3) + " km²/h");
+    h += row("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "big") + row("Of surveyable part", (R.covSurv * 100).toFixed(0) + "%");
+    h += row("Overlap / wasted swath", (R.waste * 100).toFixed(0) + "%");
+    if (R.note) m.warn = m.warn.filter(function (w) { return w !== R.note; }).concat([R.note]);
+  } else if (R) h += '<div class="ms-warn" style="grid-column:1/-1">' + R.err + '</div>';
+  res.innerHTML = h;
+  var warns = m.warn.slice();
+  if (okPct < 50) warns.push("Over half of the zone is land, shallower than the vehicle depth, or beyond sonar range. Check the Depth setting.");
+  else if (R && !R.err && R.covSurv < 0.9 && (msSel === "lawn" || msSel === "cross")) warns.push("Gaps remain where the seabed is shallow and the swath narrows. Try Narrow swath (P10) or lower the overlap target to raise coverage.");
+  var t = "<table><thead><tr><th>Pattern</th><th>Lines</th><th>Track</th><th>Time</th><th>Cover</th></tr></thead><tbody>";
+  Object.keys(PAT).forEach(function (k) {
+    var q = m.res[k];
+    t += '<tr data-p="' + k + '"' + (k === msSel ? ' class="pick"' : '') + '><td>' + PAT[k].replace("Lawnmower + cross-lines", "Lawn + cross").replace("Lawnmower", "Lawnmower").replace(" inward", "").replace(" only", "") + '</td>' +
+      (q.err ? '<td colspan="4">—</td>' : '<td>' + q.passes + '</td><td>' + (q.total / 1000).toFixed(1) + ' km</td><td>' + msTime(q.tTotal).replace(/ \d+ s$/, "") + '</td><td>' + (q.covPct * 100).toFixed(0) + '%</td>') + '</tr>';
+  });
+  cmp.innerHTML = '<div class="hd" style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin-bottom:3px">Compare patterns</div>' + t + '</tbody></table>' + warns.map(function (w) { return '<div class="ms-warn" style="margin-top:6px">' + w + '</div>'; }).join("");
+  Array.prototype.forEach.call(cmp.querySelectorAll("tr[data-p]"), function (tr) { tr.addEventListener("click", function () { msSel = tr.getAttribute("data-p"); missionApply(); }); });
+}
+function msDebounce() { clearTimeout(msTimer); msTimer = setTimeout(function () { if (mode === "zone" && zoneClosed) missionRegen(); else renderMission(); }, 250); }
+$("btn-mode-wp").addEventListener("click", function () { setMode("wp"); });
+$("btn-mode-zone").addEventListener("click", function () { setMode("zone"); });
+$("btn-zone-close").addEventListener("click", closeZone);
+$("btn-ms-min").addEventListener("click", function () { var o = $("ms-sbody").hidden; $("ms-sbody").hidden = !o; this.textContent = o ? "–" : "+"; this.setAttribute("aria-expanded", o); });
+$("btn-zone-clear").addEventListener("click", function () { stopSim(); zone = []; zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); });
+$("ms-pattern").addEventListener("change", function () { msSel = this.value; if (mission && mission.res) missionApply(); else renderMission(); });
+["ms-hdg", "ms-space"].forEach(function (id) { $(id).addEventListener("change", msDebounce); });
+["ms-hdg-deg", "ms-space-m", "ms-overlap", "ms-turn", "ms-cross"].forEach(function (id) { $(id).addEventListener("input", msDebounce); });
+
+(function () {
+  var box = $("ms-summary"), head = box.firstElementChild, st = null;
+  head.style.cursor = "move"; head.title = "Drag to move";
+  head.addEventListener("pointerdown", function (e) { if (e.target.closest("button")) return; var r = box.getBoundingClientRect(), w = $("map-wrap").getBoundingClientRect(); st = { dx: e.clientX - r.left, dy: e.clientY - r.top, ox: w.left, oy: w.top }; head.setPointerCapture(e.pointerId); });
+  head.addEventListener("pointermove", function (e) { if (!st) return; box.style.left = Math.max(0, e.clientX - st.ox - st.dx) + "px"; box.style.top = Math.max(0, e.clientY - st.oy - st.dy) + "px"; });
+  head.addEventListener("pointerup", function () { st = null; });
+})();
+window.__mbes = { get mission() { return mission; }, get zone() { return zone; }, inPoly: inPoly };
+/* ---------- Simulation ---------- */
+function stopSim() { simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; $("btn-sim").textContent = "▶ Simulate"; }
+function startSim() {
+  if (!route) { flash("Place at least 2 waypoints first."); return; }
+  stopSim(); nDone = 0; curS = 0; simRunning = true; $("btn-sim").textContent = "⏹ Stop";
+  if (!v3.closed) open3d(true);
+  var last = null;
+  function step(ts) {
+    if (!simRunning) return;
+    if (last === null) last = ts;
+    var dt = Math.min((ts - last) / 1000, 0.1); last = ts;
+    curS = Math.min(route.total, curS + vehicleSpeed() * dt * simMult());
+    nDone = curS >= route.total ? route.n : Math.min(route.n, Math.floor(curS / route.step));
+    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); requestDraw();
+    if (curS >= route.total) { stopSim(); return; }
+    animId = requestAnimationFrame(step);
+  }
+  animId = requestAnimationFrame(step);
+}
+function instant() { if (!route) { flash("Place at least 2 waypoints first."); return; } stopSim(); nDone = route.n; curS = route.total; readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
+
+/* ---------- Map interaction ---------- */
+var drag = null;
+function localXY(e) { var r = cvUi.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
+function zoomAt(sx, sy, f) {
+  var before = fromScr(sx, sy); view.z = clamp(view.z * f, zFit * 0.8, MAX_ZOOM);
+  view.cx = before[0] - (sx - cssW / 2) / view.z; view.cy = before[1] - (sy - cssH / 2) / view.z; touched = true; clampView(); requestDraw();
+}
+cvUi.addEventListener("pointerdown", function (e) { if (e.button !== 0 || !grid) return; cvUi.setPointerCapture(e.pointerId); if (mode === "zone" && !simRunning) { var zi = zoneHit(localXY(e)); if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; } } drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false }; });
+cvUi.addEventListener("pointermove", function (e) {
+  if (!grid) return;
+  if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
+  if (drag) {
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cvUi.classList.add("dragging"); }
+    if (drag.moved) { view.cx = drag.cx - dx / view.z; view.cy = drag.cy - dy / view.z; touched = true; clampView(); requestDraw(); }
+    return;
+  }
+  var xy = localXY(e), m = fromScr(xy[0], xy[1]), g = unmp(m[0], m[1]);
+  hover = (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) ? null : { lon: g[0], lat: g[1] };
+  requestUi();
+  if (simRunning) { updateReadCard(g[0], g[1], "pointer"); return; }
+  readoutAt(g[0], g[1], "cursor");
+});
+cvUi.addEventListener("pointerleave", function () { hover = null; requestUi(); });
+cvUi.addEventListener("pointerup", function (e) {
+  if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); return; }
+  var d = drag; drag = null; cvUi.classList.remove("dragging");
+  if (!d || d.moved) return;
+  if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
+  var xy = localXY(e), m = fromScr(xy[0], xy[1]);
+  if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
+  if (mode === "zone") {
+    if (zoneClosed) { flash("The zone is closed. Drag a corner to reshape it, or press Clear zone."); return; }
+    if (zone.length >= 3) { var q0 = toScr(zone[0].mx, zone[0].my); if (Math.hypot(q0[0] - xy[0], q0[1] - xy[1]) < 14) { closeZone(); return; } }
+    var gz = unmp(m[0], m[1]); zone.push({ lon: gz[0], lat: gz[1], mx: m[0], my: m[1] }); renderMission(); requestUi(); return;
+  }
+  var g = unmp(m[0], m[1]);
+  if (elevAt(g[0], g[1]) > 0) { flash("That point is on land. Pick a sea point."); return; }
+  waypoints.push({ lon: g[0], lat: g[1], mx: m[0], my: m[1] }); buildRoute();
+});
+cvUi.addEventListener("pointercancel", function () { drag = null; cvUi.classList.remove("dragging"); });
+cvUi.addEventListener("wheel", function (e) { e.preventDefault(); if (!grid) return; var xy = localXY(e); zoomAt(xy[0], xy[1], Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016))); }, { passive: false });
+
+var profDown = false;
+function profPick(e) {
+  if (!route || simRunning) return;
+  var r = svProf.getBoundingClientRect(); curS = clamp((e.clientX - r.left - PML) / (r.width - PML - PMR), 0, 1) * route.total;
+  readoutMode = "vehicle"; refreshPanels(); requestDraw(); var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle");
+}
+svProf.addEventListener("pointerdown", function (e) { profDown = true; svProf.setPointerCapture(e.pointerId); profPick(e); });
+svProf.addEventListener("pointermove", function (e) { if (profDown) profPick(e); });
+svProf.addEventListener("pointerup", function () { profDown = false; });
+svProf.addEventListener("pointercancel", function () { profDown = false; });
+
+/* ---------- Legend, tables, controls ---------- */
+function buildLegend() {
+  var t = th(), h = "";
+  if (layer === "depth") {
+    BAND_LABELS.forEach(function (lab, i) { h += '<div class="leg"><span class="sw" style="background:' + SEA[t][i] + '"></span>' + lab + '</div>'; });
+    var lo = LAND[t], hi = t === "dark" ? [86, 94, 98] : [188, 182, 168];
+    h += '<div class="leg"><span class="sw" style="background:linear-gradient(90deg,rgb(' + lo.join(",") + '),rgb(' + hi.join(",") + '))"></span>Land</div>';
+  } else {
+    var P = PAL_SRC[t];
+    h += '<div class="leg"><span class="sw" style="background:' + P.measured + '"></span>Measured (soundings, optical)</div>';
+    h += '<div class="leg"><span class="sw" style="background:' + P.multi + '"></span>Combined sources</div>';
+    h += '<div class="leg"><span class="sw" style="background:' + P.predicted + '"></span>Predicted from gravity</div>';
+    h += '<div class="leg"><span class="sw" style="background:' + P.land + '"></span>Land</div>';
+  }
+  $("lg-base").innerHTML = h;
+}
+function fmt(v) { return v >= 10 ? String(Math.round(v)) : v.toFixed(1); }
+function buildTables() {
+  var S = stats, nm = region.name || "this region";
+  $("dr-title").textContent = nm + " · data & notes";
+  function cell(st) { return st ? '<td><span class="v">' + fmt(st.med) + '</span><span class="r">' + fmt(st.lo) + '–' + fmt(st.hi) + '</span></td>' : '<td class="na"><span class="v">–</span></td>'; }
+  var h = '<thead><tr><th>Latitude band</th>' + S.levels.map(function (k) { return '<th>' + k + ' m</th>'; }).join("") + '</tr></thead><tbody>';
+  S.bands.forEach(function (b) { h += '<tr><td class="rowname">' + b.name + '</td>' + S.levels.map(function (k) { return cell(b.km_to[k]); }).join("") + '</tr>'; });
+  $("tbl-km").innerHTML = h + '</tbody>';
+  h = '<thead><tr><th>Latitude band</th>' + S.dists.map(function (k) { return '<th>' + k + ' km</th>'; }).join("") + '</tr></thead><tbody>';
+  S.bands.forEach(function (b) { h += '<tr><td class="rowname">' + b.name + '</td>' + S.dists.map(function (k) { var st = b.depth_at[k]; return st ? '<td><span class="v">' + Math.round(st.med) + '</span><span class="r">' + Math.round(st.lo) + '–' + Math.round(st.hi) + '</span></td>' : '<td class="na"><span class="v">–</span></td>'; }).join("") + '</tr>'; });
+  $("tbl-depth").innerHTML = h + '</tbody>';
+  if (hasT) {
+    $("tid-intro").innerHTML = "Share of seabed cells in each depth zone that come from direct measurements. Overall, <b>" + S.pctMeasured.toFixed(1) + "%</b> of this sea area is measured, <b>" + S.pctMulti.toFixed(1) + "%</b> comes from combined or chart-derived sources and <b>" + S.pctPredicted.toFixed(1) + "%</b> is predicted (mostly from satellite gravity).";
+    h = '<thead><tr><th>Depth zone</th><th>Sea cells</th><th>Measured</th><th>Combined</th><th>Predicted</th></tr></thead><tbody>';
+    S.zones.forEach(function (z) {
+      if (!z.cells) { h += '<tr><td class="rowname">' + z.name + '</td><td class="na"><span class="v">–</span></td><td class="na"><span class="v">–</span></td><td class="na"><span class="v">–</span></td><td class="na"><span class="v">–</span></td></tr>'; return; }
+      h += '<tr><td class="rowname">' + z.name + '</td><td><span class="v">' + z.cells.toLocaleString() + '</span></td><td class="pct" style="--p:' + z.measured + '"><span class="v">' + Math.round(z.measured) + '%</span></td><td><span class="v">' + Math.round(z.multi) + '%</span></td><td><span class="v">' + Math.round(z.predicted) + '%</span></td></tr>';
+    });
+    $("tbl-tid").innerHTML = h + '</tbody>';
+    $("tid-foot").innerHTML = S.measuredCells ? "Measured depths are shallow: half of them are shallower than <b>" + Math.round(S.p50) + " m</b> and 95% shallower than <b>" + Math.round(S.p95) + " m</b>." : "There are no directly measured cells in this region.";
+    h = '<thead><tr><th>Code</th><th>Source</th><th>Sea cells</th><th>Share of sea</th></tr></thead><tbody>';
+    S.codes.forEach(function (c) { h += '<tr><td class="rowname">' + c.code + '</td><td style="text-align:left">' + c.name + '</td><td><span class="v">' + c.cells.toLocaleString() + '</span></td><td><span class="v">' + c.pct.toFixed(1) + '%</span></td></tr>'; });
+    $("tbl-codes").innerHTML = h + '</tbody>';
+  } else {
+    $("tid-intro").textContent = "No TID (source) file was loaded, so the measured-versus-predicted layer and these tables are not available. Load the TID grid from the same GEBCO download to enable them.";
+    $("tbl-tid").innerHTML = ""; $("tid-foot").textContent = ""; $("tbl-codes").innerHTML = "";
+  }
+  var asec = grid.step * 3600, bb = GEO.latBot.toFixed(2) + "–" + GEO.latTop.toFixed(2) + "°N, " + GEO.lonL.toFixed(2) + "–" + GEO.lonR.toFixed(2) + "°E";
+  $("src-text").textContent = "Files: " + region.files + ". Grid " + grid.cols + " × " + grid.rows + " cells, " + asec.toFixed(1) + " arc-second spacing (about " + Math.round(grid.step * 110570) + " m), covering " + bb + ". The map, depth lookups and the 3D view all read this grid at full resolution. Contours are traced from it in your browser. Distance from the coast is the straight-line distance to the 0 m contour (good to about one cell); creeks and inlets count as coast, and it is not sailing distance.";
+}
+function setLayer(l) {
+  layer = l; $("btn-depth").setAttribute("aria-pressed", l === "depth"); $("btn-source").setAttribute("aria-pressed", l === "source");
+  buildBase(); buildLegend(); requestDraw();
+}
+function setHeat(m) {
+  heatMode = m; $("btn-heat-depth").setAttribute("aria-pressed", m === "depth"); $("btn-heat-alt").setAttribute("aria-pressed", m === "alt");
+  recolor(); drawProfile(); requestDraw();
+}
+$("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); else startSim(); });
+$("btn-inst").addEventListener("click", instant);
+$("btn-undo").addEventListener("click", function () { if (simRunning) stopSim(); if (mode === "zone") { if (zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); } return; } waypoints.pop(); buildRoute(); });
+$("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; if (mode === "zone") { zone = []; zoneClosed = false; mission = null; renderMission(); requestUi(); } buildRoute(); });
+$("btn-zin").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1.6); });
+$("btn-zout").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1 / 1.6); });
+$("btn-fit").addEventListener("click", function () { touched = false; fitView(); requestDraw(); });
+$("btn-depth").addEventListener("click", function () { setLayer("depth"); });
+$("btn-source").addEventListener("click", function () { setLayer("source"); });
+$("btn-heat-depth").addEventListener("click", function () { setHeat("depth"); });
+$("btn-heat-alt").addEventListener("click", function () { setHeat("alt"); });
+$("chk-contours").addEventListener("change", function (e) { showContours = e.target.checked; requestDraw(); });
+$("chk-labels").addEventListener("change", function (e) { showLabels = e.target.checked; requestDraw(); });
+$("btn-data").addEventListener("click", function () { $("drawer").hidden = false; });
+$("btn-dr-close").addEventListener("click", function () { $("drawer").hidden = true; });
+$("drawer").addEventListener("pointerdown", function (e) { if (e.target === $("drawer")) $("drawer").hidden = true; });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("drawer").hidden = true; });
+$("btn-3d").addEventListener("click", function () { v3.closed = !$("v3d").hidden; open3d($("v3d").hidden); });
+$("btn-3d-close").addEventListener("click", function () { v3.closed = true; open3d(false); });
+$("btn-3d-big").addEventListener("click", function () { var b = $("v3d").classList.toggle("big"); $("btn-3d-big").title = b ? "Shrink the 3D panel" : "Make the 3D panel fill the map area"; request3d(); });
+$("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); });
+$("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
+$("inp-span").addEventListener("input", request3d);
+$("inp-ve").addEventListener("input", request3d);
+function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); }, 150); }
+$("inp-depth").addEventListener("input", onParams);
+$("inp-speed").addEventListener("input", onParams);
+$("inp-stripx").addEventListener("input", requestDraw);
+function onTheme() { buildBase(); buildLegend(); requestDraw(); }
+if (window.matchMedia) { var mq = window.matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", onTheme); }
+new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+/* ---------- NetCDF reading ---------- */
+/* Classic NetCDF (CDF1/CDF2) is a plain header followed by big-endian arrays, so it is parsed here directly.
+   NetCDF4/HDF5 files are read with the h5wasm library, loaded from a CDN only when such a file is used. */
+function ncParse(buf) {
+  var dv = new DataView(buf), u8 = new Uint8Array(buf), p = 4, i;
+  if (u8[0] !== 67 || u8[1] !== 68 || u8[2] !== 70) throw new Error("not classic NetCDF");
+  var ver = u8[3];
+  function i32() { var v = dv.getInt32(p); p += 4; return v; }
+  function str() { var n = i32(), s = ""; for (var k = 0; k < n; k++) s += String.fromCharCode(u8[p + k]); p += (n + 3) & ~3; return s; }
+  var TS = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 4, 6: 8 };
+  function vals(t, n) {
+    var out;
+    if (t === 2) { out = ""; for (var k = 0; k < n; k++) out += String.fromCharCode(u8[p + k]); }
+    else { out = []; for (var k2 = 0; k2 < n; k2++) { var o = p + k2 * TS[t]; out.push(t === 1 ? dv.getInt8(o) : t === 3 ? dv.getInt16(o) : t === 4 ? dv.getInt32(o) : t === 5 ? dv.getFloat32(o) : dv.getFloat64(o)); } }
+    p += (TS[t] * n + 3) & ~3; return out;
+  }
+  function attList() { var a = {}; i32(); var n = i32(); for (var k = 0; k < n; k++) { var nm = str(), t = i32(), c = i32(); a[nm] = vals(t, c); } return a; }
+  var numrecs = i32(), dims = [], vars = {}, n;
+  i32(); n = i32(); for (i = 0; i < n; i++) dims.push({ name: str(), len: i32() });
+  var gatts = attList();
+  i32(); n = i32();
+  for (i = 0; i < n; i++) {
+    var name = str(), nd = i32(), ids = [], k;
+    for (k = 0; k < nd; k++) ids.push(i32());
+    var atts = attList(), type = i32(), vsize = i32(), begin;
+    if (ver === 2) { begin = Number(dv.getBigUint64(p)); p += 8; } else { begin = dv.getUint32(p); p += 4; }
+    vars[name] = { name: name, dimids: ids, type: type, begin: begin, atts: atts, shape: ids.map(function (d) { return dims[d].len; }), dimNames: ids.map(function (d) { return dims[d].name; }) };
+  }
+  return { dv: dv, dims: dims, vars: vars, atts: gatts, numrecs: numrecs };
+}
+function ncRead(nc, v) {
+  var cnt = 1, k; v.shape.forEach(function (s) { if (!s) throw new Error("record variables are not supported"); cnt *= s; });
+  var dv = nc.dv, o = v.begin, a;
+  if (v.type === 3) { a = new Int16Array(cnt); for (k = 0; k < cnt; k++) a[k] = dv.getInt16(o + k * 2); }
+  else if (v.type === 1) { a = new Int8Array(cnt); for (k = 0; k < cnt; k++) a[k] = dv.getInt8(o + k); }
+  else if (v.type === 4) { a = new Int32Array(cnt); for (k = 0; k < cnt; k++) a[k] = dv.getInt32(o + k * 4); }
+  else if (v.type === 5) { a = new Float32Array(cnt); for (k = 0; k < cnt; k++) a[k] = dv.getFloat32(o + k * 4); }
+  else if (v.type === 6) { a = new Float64Array(cnt); for (k = 0; k < cnt; k++) a[k] = dv.getFloat64(o + k * 8); }
+  else throw new Error("unsupported data type " + v.type);
+  return a;
+}
+function isHDF5(buf) { var u = new Uint8Array(buf, 0, 8); return u[0] === 0x89 && u[1] === 0x48 && u[2] === 0x44 && u[3] === 0x46; }
+function loadScript(src) { return new Promise(function (res, rej) { var s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = function () { rej(new Error("could not load " + src + " (internet connection needed for NetCDF4/HDF5 files)")); }; document.head.appendChild(s); }); }
+var h5Ready = null;
+function h5open(buf, tag) {
+  if (!h5Ready) h5Ready = loadScript("https://cdn.jsdelivr.net/npm/h5wasm@0.8.4/dist/iife/h5wasm.js").then(function () { return window.h5wasm.ready; });
+  return h5Ready.then(function (mod) {
+    var fn = "/" + tag + ".nc"; mod.FS.writeFile(fn, new Uint8Array(buf));
+    return { f: new window.h5wasm.File(fn, "r"), fs: mod.FS, fn: fn };
+  });
+}
+/* returns { names: [..], kind } quickly, for the file chooser */
+function sniff(file) {
+  return file.slice(0, 1 << 19).arrayBuffer().then(function (b) {
+    if (isHDF5(b)) { var tid = /tid/i.test(file.name); return { fmt: "hdf5", kind: tid ? "tid" : "elev", info: "NetCDF4/HDF5" }; }
+    var nc = ncParse(b), names = Object.keys(nc.vars), kind = null, d;
+    if (names.some(function (n) { return /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })) kind = "elev";
+    if (names.some(function (n) { return /^tid$/i.test(n); })) kind = "tid";
+    if (!kind) throw new Error("no 'elevation' or 'tid' variable found");
+    var v = nc.vars[kind === "tid" ? names.filter(function (n) { return /^tid$/i.test(n); })[0] : names.filter(function (n) { return /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })[0]];
+    return { fmt: "classic", kind: kind, info: v.shape[1] + " × " + v.shape[0] + " cells" };
+  });
+}
+/* -> { rows, cols, data (top row = north), latTop, lonLeft, step } */
+function toGrid(lat, lon, raw, kind) {
+  var rows = lat.length, cols = lon.length, i, r, c;
+  if (raw.length !== rows * cols) throw new Error("grid shape does not match its lat/lon axes");
+  var asc = lat[0] < lat[rows - 1];
+  if (lon[0] > lon[cols - 1]) throw new Error("longitude runs west to east reversed; not supported");
+  var out = kind === "tid" ? new Uint8Array(rows * cols) : new Int16Array(rows * cols);
+  for (r = 0; r < rows; r++) { var sr = asc ? rows - 1 - r : r; for (c = 0; c < cols; c++) { var v = raw[sr * cols + c]; out[r * cols + c] = kind === "tid" ? (v < 0 ? 0 : v) : Math.round(v); } }
+  return { rows: rows, cols: cols, data: out, latTop: Math.max(lat[0], lat[rows - 1]), lonLeft: lon[0], step: Math.abs(lon[1] - lon[0]) };
+}
+function readGridFile(entry) {
+  return entry.file.arrayBuffer().then(function (buf) {
+    var kind = entry.kind;
+    if (isHDF5(buf)) {
+      return h5open(buf, kind).then(function (h) {
+        var f = h.f, keys = f.keys(), find = function (re) { return keys.filter(function (k) { return re.test(k); })[0]; };
+        var vn = kind === "tid" ? find(/^tid$/i) : find(/^(elevation|z|bathymetry|depth|band1)$/i), la = find(/^(lat|latitude|y)$/i), lo = find(/^(lon|longitude|x)$/i);
+        if (!vn || !la || !lo) throw new Error("could not find elevation/lat/lon in " + entry.file.name);
+        var g = toGrid(Array.from(f.get(la).value), Array.from(f.get(lo).value), f.get(vn).value, kind); f.close(); try { h.fs.unlink(h.fn); } catch (e) {} return g;
+      });
+    }
+    var nc = ncParse(buf), names = Object.keys(nc.vars), vn = names.filter(function (n) { return kind === "tid" ? /^tid$/i.test(n) : /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })[0];
+    var la = names.filter(function (n) { return /^(lat|latitude|y)$/i.test(n); })[0], lo = names.filter(function (n) { return /^(lon|longitude|x)$/i.test(n); })[0];
+    if (!vn || !la || !lo) throw new Error("could not find elevation/lat/lon in " + entry.file.name);
+    var v = nc.vars[vn]; if (v.shape.length !== 2 || !/^(lat|latitude|y)$/i.test(v.dimNames[0])) throw new Error("expected a [lat, lon] grid in " + entry.file.name);
+    return toGrid(ncRead(nc, nc.vars[la]), ncRead(nc, nc.vars[lo]), ncRead(nc, v), kind);
+  });
+}
+
+/* ---------- Contours (marching squares on the grid) ---------- */
+function contourLevel(G, level) {
+  var cols = G.cols, rows = G.rows, iso = -level, d = G.data, adj = new Map(), r, c;
+  function link(a, b) { var x = adj.get(a); if (x) x.push(b); else adj.set(a, [b]); var y = adj.get(b); if (y) y.push(a); else adj.set(b, [a]); }
+  for (r = 0; r < rows - 1; r++) for (c = 0; c < cols - 1; c++) {
+    var i = r * cols + c, a = d[i] > iso ? 8 : 0, b = d[i + 1] > iso ? 4 : 0, cc = d[i + cols + 1] > iso ? 2 : 0, dd = d[i + cols] > iso ? 1 : 0, idx = a | b | cc | dd;
+    if (idx === 0 || idx === 15) continue;
+    var T = i * 2, B = (i + cols) * 2, L = i * 2 + 1, R = (i + 1) * 2 + 1;
+    switch (idx) {
+      case 1: case 14: link(L, B); break;
+      case 2: case 13: link(B, R); break;
+      case 3: case 12: link(L, R); break;
+      case 4: case 11: link(T, R); break;
+      case 6: case 9: link(T, B); break;
+      case 7: case 8: link(L, T); break;
+      case 5: case 10: {
+        var mid = (d[i] + d[i + 1] + d[i + cols] + d[i + cols + 1]) / 4 > iso;
+        if (idx === 5) { if (mid) { link(L, T); link(B, R); } else { link(T, R); link(L, B); } }
+        else { if (mid) { link(T, R); link(L, B); } else { link(L, T); link(B, R); } }
+      }
+    }
+  }
+  function xy(id) {
+    var dir = id & 1, i0 = id >> 1, r0 = (i0 / cols) | 0, c0 = i0 - r0 * cols, v0 = d[i0], v1 = dir ? d[i0 + cols] : d[i0 + 1], t = (iso - v0) / (v1 - v0);
+    return dir ? [G.lonLeft + c0 * G.step, G.latTop - (r0 + t) * G.step] : [G.lonLeft + (c0 + t) * G.step, G.latTop - r0 * G.step];
+  }
+  var seen = new Set(), lines = [];
+  function walk(start) {
+    var line = [start], prev = -1, cur = start; seen.add(start);
+    for (;;) {
+      var nb = adj.get(cur), nxt = -1;
+      for (var k = 0; k < nb.length; k++) if (nb[k] !== prev && !seen.has(nb[k])) { nxt = nb[k]; break; }
+      if (nxt < 0) break;
+      line.push(nxt); seen.add(nxt); prev = cur; cur = nxt;
+    }
+    if (line.length > 2 && adj.get(cur).indexOf(start) >= 0) line.push(start);
+    return line;
+  }
+  adj.forEach(function (nb, id) { if (nb.length === 1 && !seen.has(id)) lines.push(walk(id)); });
+  adj.forEach(function (nb, id) { if (!seen.has(id)) lines.push(walk(id)); });
+  return lines.map(function (ln) { var f = new Float64Array(ln.length * 2); for (var k = 0; k < ln.length; k++) { var q = xy(ln[k]); f[k * 2] = q[0]; f[k * 2 + 1] = q[1]; } return f; });
+}
+
+/* ---------- Statistics for the data drawer ---------- */
+function pct(sorted, q) { return sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] : 0; }
+function summarize(arr, minN) { if (arr.length < (minN || 8)) return null; var s = Float64Array.from(arr).sort(); return { med: pct(s, 0.5), lo: pct(s, 0.1), hi: pct(s, 0.9), n: s.length }; }
+function computeStats() {
+  var cols = grid.cols, rows = grid.rows, n = cols * rows, i, r, c, latMid = (GEO.latTop + GEO.latBot) / 2;
+  var dxk = grid.step * 111.32 * Math.cos(latMid * Math.PI / 180), dyk = grid.step * 110.57, dg = Math.hypot(dxk, dyk), dist = new Float32Array(n), v;
+  for (i = 0; i < n; i++) dist[i] = D[i] > 0 ? 0 : 1e9;
+  for (r = 0; r < rows; r++) for (c = 0; c < cols; c++) {
+    i = r * cols + c; v = dist[i];
+    if (c > 0 && dist[i - 1] + dxk < v) v = dist[i - 1] + dxk;
+    if (r > 0) { if (dist[i - cols] + dyk < v) v = dist[i - cols] + dyk; if (c > 0 && dist[i - cols - 1] + dg < v) v = dist[i - cols - 1] + dg; if (c < cols - 1 && dist[i - cols + 1] + dg < v) v = dist[i - cols + 1] + dg; }
+    dist[i] = v;
+  }
+  for (r = rows - 1; r >= 0; r--) for (c = cols - 1; c >= 0; c--) {
+    i = r * cols + c; v = dist[i];
+    if (c < cols - 1 && dist[i + 1] + dxk < v) v = dist[i + 1] + dxk;
+    if (r < rows - 1) { if (dist[i + cols] + dyk < v) v = dist[i + cols] + dyk; if (c < cols - 1 && dist[i + cols + 1] + dg < v) v = dist[i + cols + 1] + dg; if (c > 0 && dist[i + cols - 1] + dg < v) v = dist[i + cols - 1] + dg; }
+    dist[i] = v;
+  }
+  var span = GEO.latTop - GEO.latBot, bh = [0.1, 0.25, 0.5, 1, 2, 5, 10].filter(function (b) { return span / b <= 7.01; })[0] || 10;
+  var bands = [], b0 = Math.floor(GEO.latBot / bh + 1e-9) * bh;
+  for (var lo = b0; lo < GEO.latTop - 1e-9; lo = Math.round((lo + bh) * 1e6) / 1e6) {
+    var a0 = Math.max(lo, GEO.latBot), a1 = Math.min(lo + bh, GEO.latTop);
+    if ((a1 - a0) / bh < 0.3) continue;
+    bands.push({ lo: a0, hi: a1, name: a0.toFixed(bh < 1 ? 2 : 1) + "–" + a1.toFixed(bh < 1 ? 2 : 1) + "°" + (a1 <= 0 ? "S" : "N"), kmArr: {}, dArr: {} });
+  }
+  var levels = [10, 20, 50, 100, 200], dists = [5, 25, 50, 100];
+  bands.forEach(function (b) { levels.forEach(function (k) { b.kmArr[k] = []; }); dists.forEach(function (k) { b.dArr[k] = []; }); });
+  var zones = [["0–20 m", 0, 20], ["20–50 m", 20, 50], ["50–200 m", 50, 200], ["200 m +", 200, 1e9]].map(function (z) { return { name: z[0], a: z[1], b: z[2], cells: 0, m: 0, mu: 0, p: 0 }; });
+  var codeCount = {}, sea = 0, mHist = new Int32Array(12001), mCells = 0, kc = { measured: 0, multi: 0, predicted: 0 }, kindOf = [];
+  for (i = 0; i < 256; i++) kindOf[i] = srcInfo(i).kind;
+  for (r = 0; r < rows; r++) {
+    var lat = GEO.latTop - r * grid.step, bi = -1, bk;
+    for (bk = 0; bk < bands.length; bk++) if (lat >= bands[bk].lo - 1e-9 && lat <= bands[bk].hi + 1e-9) { bi = bk; break; }
+    for (c = 0; c < cols; c++) {
+      i = r * cols + c; if (D[i] > 0) continue;
+      var dep = -D[i], dk = dist[i]; sea++;
+      if (hasT) { var code = T[i], kd = kindOf[code]; codeCount[code] = (codeCount[code] || 0) + 1; kc[kd]++; if (kd === "measured") { mCells++; mHist[Math.min(12000, Math.round(dep))]++; }
+        for (var z = 0; z < 4; z++) if (dep >= zones[z].a && dep < zones[z].b) { zones[z].cells++; if (kd === "measured") zones[z].m++; else if (kd === "multi") zones[z].mu++; else zones[z].p++; break; } }
+      else for (var z2 = 0; z2 < 4; z2++) if (dep >= zones[z2].a && dep < zones[z2].b) { zones[z2].cells++; break; }
+      if (bi >= 0 && dk < 1e8) {
+        for (var li = 0; li < 5; li++) { var L = levels[li]; if (Math.abs(dep - L) <= Math.max(1, 0.08 * L)) bands[bi].kmArr[L].push(dk); }
+        for (var di = 0; di < 4; di++) { var K = dists[di]; if (Math.abs(dk - K) <= Math.max(1.5, 0.06 * K)) bands[bi].dArr[K].push(dep); }
+      }
+    }
+  }
+  bands.forEach(function (b) { b.km_to = {}; b.depth_at = {}; levels.forEach(function (k) { b.km_to[k] = summarize(b.kmArr[k]); }); dists.forEach(function (k) { b.depth_at[k] = summarize(b.dArr[k]); }); delete b.kmArr; delete b.dArr; });
+  function histPct(q) { var t = q * mCells, acc = 0; for (var k = 0; k < mHist.length; k++) { acc += mHist[k]; if (acc >= t) return k; } return 0; }
+  zones.forEach(function (z) { if (z.cells) { z.measured = z.m / z.cells * 100; z.multi = z.mu / z.cells * 100; z.predicted = z.p / z.cells * 100; } });
+  var codes = Object.keys(codeCount).map(function (k) { var s = srcInfo(+k); return { code: +k, name: s.name, cells: codeCount[k], pct: codeCount[k] / (sea || 1) * 100 }; }).sort(function (a, b) { return b.cells - a.cells; });
+  return { levels: levels, dists: dists, bands: bands, zones: zones, codes: codes, seaCells: sea, measuredCells: mCells, p50: histPct(0.5), p95: histPct(0.95),
+           pctMeasured: kc.measured / (sea || 1) * 100, pctMulti: kc.multi / (sea || 1) * 100, pctPredicted: kc.predicted / (sea || 1) * 100 };
+}
+
+/* ---------- Region loading ---------- */
+var PLACES_BUILTIN = [{"name":"Okha","lat":22.47,"lon":69.07,"type":"port","rank":3},{"name":"Dwarka","lat":22.24,"lon":68.97,"type":"town","rank":2},{"name":"Porbandar","lat":21.64,"lon":69.6,"type":"town","rank":2},{"name":"Veraval","lat":20.91,"lon":70.37,"type":"port","rank":2},{"name":"Mangrol","lat":21.12,"lon":70.12,"type":"town","rank":3},{"name":"Diu","lat":20.71,"lon":70.98,"type":"town","rank":2},{"name":"Jafrabad","lat":20.87,"lon":71.37,"type":"town","rank":3},{"name":"Pipavav","lat":20.92,"lon":71.51,"type":"port","rank":2},{"name":"Bhavnagar","lat":21.77,"lon":72.15,"type":"port","rank":2},{"name":"Alang","lat":21.4,"lon":72.2,"type":"port","rank":3},{"name":"Dahej","lat":21.7,"lon":72.53,"type":"port","rank":3},{"name":"Hazira","lat":21.1,"lon":72.65,"type":"port","rank":2},{"name":"Surat","lat":21.17,"lon":72.83,"type":"city","rank":1},{"name":"Daman","lat":20.41,"lon":72.83,"type":"town","rank":2},{"name":"Kandla","lat":23.03,"lon":70.22,"type":"port","rank":1},{"name":"Mundra","lat":22.74,"lon":69.72,"type":"port","rank":1},{"name":"Mandvi","lat":22.83,"lon":69.35,"type":"town","rank":3},{"name":"Sikka","lat":22.43,"lon":69.83,"type":"port","rank":3},{"name":"Dahanu","lat":19.97,"lon":72.72,"type":"town","rank":2},{"name":"Vadhavan","lat":19.93,"lon":72.66,"type":"port","rank":3},{"name":"Vasai","lat":19.37,"lon":72.82,"type":"town","rank":2},{"name":"Mumbai","lat":18.94,"lon":72.83,"type":"city","rank":1},{"name":"JNPT","lat":18.95,"lon":72.95,"type":"port","rank":2},{"name":"Alibag","lat":18.64,"lon":72.87,"type":"town","rank":2},{"name":"Murud-Janjira","lat":18.3,"lon":72.96,"type":"town","rank":3},{"name":"Dighi","lat":18.18,"lon":73.0,"type":"port","rank":3},{"name":"Harihareshwar","lat":17.99,"lon":73.02,"type":"town","rank":3},{"name":"Dabhol","lat":17.59,"lon":73.17,"type":"port","rank":3},{"name":"Jaigad","lat":17.3,"lon":73.21,"type":"port","rank":3},{"name":"Ganpatipule","lat":17.14,"lon":73.27,"type":"town","rank":3},{"name":"Ratnagiri","lat":16.99,"lon":73.3,"type":"town","rank":2},{"name":"Vijaydurg","lat":16.57,"lon":73.33,"type":"town","rank":3},{"name":"Malvan","lat":16.06,"lon":73.46,"type":"town","rank":3},{"name":"Tarkarli","lat":16.01,"lon":73.47,"type":"town","rank":3},{"name":"Vengurla","lat":15.86,"lon":73.63,"type":"town","rank":3},{"name":"Panaji","lat":15.5,"lon":73.83,"type":"city","rank":2},{"name":"Mormugao","lat":15.41,"lon":73.8,"type":"port","rank":2},{"name":"Mumbai High","lat":19.42,"lon":71.33,"type":"field","rank":2},{"name":"Karwar","lat":14.81,"lon":74.13,"type":"port","rank":2},{"name":"Gokarna","lat":14.55,"lon":74.32,"type":"town","rank":3},{"name":"Honnavar","lat":14.28,"lon":74.44,"type":"town","rank":3},{"name":"Bhatkal","lat":13.97,"lon":74.56,"type":"town","rank":3},{"name":"Udupi (Malpe)","lat":13.35,"lon":74.7,"type":"town","rank":3},{"name":"Mangaluru","lat":12.87,"lon":74.84,"type":"port","rank":1},{"name":"Kasaragod","lat":12.5,"lon":74.99,"type":"town","rank":3},{"name":"Kannur","lat":11.87,"lon":75.37,"type":"town","rank":3},{"name":"Kozhikode","lat":11.26,"lon":75.78,"type":"city","rank":2},{"name":"Ponnani","lat":10.77,"lon":75.92,"type":"town","rank":3},{"name":"Kochi","lat":9.97,"lon":76.27,"type":"city","rank":1},{"name":"Alappuzha","lat":9.49,"lon":76.33,"type":"town","rank":3},{"name":"Kollam","lat":8.88,"lon":76.59,"type":"town","rank":2},{"name":"Thiruvananthapuram","lat":8.52,"lon":76.94,"type":"city","rank":2},{"name":"Vizhinjam","lat":8.38,"lon":77.0,"type":"port","rank":2},{"name":"Kanyakumari","lat":8.08,"lon":77.54,"type":"town","rank":2},{"name":"Thoothukudi","lat":8.76,"lon":78.13,"type":"port","rank":1},{"name":"Rameswaram","lat":9.29,"lon":79.31,"type":"town","rank":2},{"name":"Nagapattinam","lat":10.77,"lon":79.84,"type":"port","rank":3},{"name":"Karaikal","lat":10.92,"lon":79.84,"type":"port","rank":3},{"name":"Puducherry","lat":11.93,"lon":79.83,"type":"city","rank":2},{"name":"Chennai","lat":13.08,"lon":80.29,"type":"city","rank":1},{"name":"Ennore","lat":13.25,"lon":80.33,"type":"port","rank":3},{"name":"Krishnapatnam","lat":14.25,"lon":80.12,"type":"port","rank":2},{"name":"Machilipatnam","lat":16.17,"lon":81.14,"type":"port","rank":3},{"name":"Kakinada","lat":16.93,"lon":82.24,"type":"port","rank":2},{"name":"Visakhapatnam","lat":17.69,"lon":83.22,"type":"city","rank":1},{"name":"Gopalpur","lat":19.26,"lon":84.91,"type":"port","rank":3},{"name":"Puri","lat":19.81,"lon":85.83,"type":"town","rank":2},{"name":"Paradip","lat":20.32,"lon":86.61,"type":"port","rank":1},{"name":"Dhamra","lat":20.79,"lon":86.97,"type":"port","rank":3},{"name":"Haldia","lat":22.03,"lon":88.06,"type":"port","rank":2},{"name":"Kolkata","lat":22.57,"lon":88.36,"type":"city","rank":1},{"name":"Port Blair","lat":11.62,"lon":92.73,"type":"city","rank":2},{"name":"Kavaratti","lat":10.57,"lon":72.64,"type":"island","rank":2},{"name":"Agatti","lat":10.85,"lon":72.18,"type":"island","rank":3},{"name":"Minicoy","lat":8.28,"lon":73.05,"type":"island","rank":3},{"name":"Karachi","lat":24.86,"lon":67.01,"type":"city","rank":1},{"name":"Gwadar","lat":25.12,"lon":62.33,"type":"port","rank":2},{"name":"Chabahar","lat":25.29,"lon":60.64,"type":"port","rank":2},{"name":"Bandar Abbas","lat":27.18,"lon":56.27,"type":"port","rank":1},{"name":"Muscat","lat":23.59,"lon":58.41,"type":"city","rank":1},{"name":"Sohar","lat":24.36,"lon":56.75,"type":"port","rank":2},{"name":"Duqm","lat":19.67,"lon":57.7,"type":"port","rank":2},{"name":"Salalah","lat":17.02,"lon":54.09,"type":"port","rank":1},{"name":"Dubai","lat":25.27,"lon":55.3,"type":"city","rank":1},{"name":"Jebel Ali","lat":25.01,"lon":55.06,"type":"port","rank":2},{"name":"Abu Dhabi","lat":24.45,"lon":54.38,"type":"city","rank":2},{"name":"Doha","lat":25.29,"lon":51.53,"type":"city","rank":1},{"name":"Jeddah","lat":21.48,"lon":39.17,"type":"port","rank":1},{"name":"Aden","lat":12.79,"lon":45.03,"type":"port","rank":1},{"name":"Djibouti","lat":11.6,"lon":43.15,"type":"port","rank":1},{"name":"Mombasa","lat":-4.06,"lon":39.67,"type":"port","rank":1},{"name":"Dar es Salaam","lat":-6.82,"lon":39.29,"type":"port","rank":1},{"name":"Maputo","lat":-25.97,"lon":32.58,"type":"port","rank":2},{"name":"Durban","lat":-29.87,"lon":31.03,"type":"port","rank":1},{"name":"Colombo","lat":6.93,"lon":79.85,"type":"city","rank":1},{"name":"Galle","lat":6.03,"lon":80.22,"type":"town","rank":2},{"name":"Hambantota","lat":6.12,"lon":81.12,"type":"port","rank":2},{"name":"Trincomalee","lat":8.57,"lon":81.23,"type":"port","rank":2},{"name":"Jaffna","lat":9.67,"lon":80.01,"type":"town","rank":2},{"name":"Malé","lat":4.18,"lon":73.51,"type":"city","rank":1},{"name":"Chittagong","lat":22.34,"lon":91.83,"type":"port","rank":1},{"name":"Cox's Bazar","lat":21.45,"lon":91.98,"type":"town","rank":2},{"name":"Yangon","lat":16.77,"lon":96.15,"type":"port","rank":1},{"name":"Phuket","lat":7.88,"lon":98.39,"type":"town","rank":2},{"name":"Penang","lat":5.41,"lon":100.34,"type":"port","rank":2},{"name":"Port Klang","lat":3.0,"lon":101.39,"type":"port","rank":1},{"name":"Singapore","lat":1.29,"lon":103.85,"type":"city","rank":1},{"name":"Laem Chabang","lat":13.08,"lon":100.89,"type":"port","rank":2},{"name":"Cai Mep","lat":10.53,"lon":107.03,"type":"port","rank":2},{"name":"Da Nang","lat":16.07,"lon":108.22,"type":"port","rank":2},{"name":"Manila","lat":14.59,"lon":120.97,"type":"city","rank":1},{"name":"Jakarta","lat":-6.1,"lon":106.88,"type":"port","rank":1},{"name":"Surabaya","lat":-7.2,"lon":112.73,"type":"port","rank":2},{"name":"Hong Kong","lat":22.3,"lon":114.17,"type":"city","rank":1},{"name":"Shenzhen","lat":22.5,"lon":114.0,"type":"port","rank":1},{"name":"Kaohsiung","lat":22.62,"lon":120.3,"type":"port","rank":1},{"name":"Shanghai","lat":31.23,"lon":121.47,"type":"city","rank":1},{"name":"Ningbo","lat":29.87,"lon":121.55,"type":"port","rank":1},{"name":"Qingdao","lat":36.07,"lon":120.38,"type":"port","rank":1},{"name":"Busan","lat":35.1,"lon":129.04,"type":"port","rank":1},{"name":"Osaka","lat":34.65,"lon":135.43,"type":"city","rank":1},{"name":"Yokohama","lat":35.45,"lon":139.65,"type":"port","rank":1},{"name":"Tokyo","lat":35.65,"lon":139.78,"type":"city","rank":1},{"name":"Darwin","lat":-12.46,"lon":130.85,"type":"port","rank":2},{"name":"Fremantle","lat":-32.06,"lon":115.74,"type":"port","rank":1},{"name":"Brisbane","lat":-27.38,"lon":153.17,"type":"port","rank":2},{"name":"Sydney","lat":-33.86,"lon":151.21,"type":"city","rank":1},{"name":"Melbourne","lat":-37.84,"lon":144.92,"type":"port","rank":1},{"name":"Auckland","lat":-36.84,"lon":174.77,"type":"city","rank":1},{"name":"Wellington","lat":-41.29,"lon":174.78,"type":"city","rank":2},{"name":"Honolulu","lat":21.31,"lon":-157.87,"type":"city","rank":1},{"name":"Cape Town","lat":-33.92,"lon":18.43,"type":"port","rank":1},{"name":"Port Elizabeth (Gqeberha)","lat":-33.96,"lon":25.62,"type":"port","rank":2},{"name":"Lagos","lat":6.45,"lon":3.4,"type":"port","rank":1},{"name":"Tema","lat":5.62,"lon":0.02,"type":"port","rank":2},{"name":"Dakar","lat":14.68,"lon":-17.43,"type":"port","rank":1},{"name":"Casablanca","lat":33.6,"lon":-7.62,"type":"port","rank":1},{"name":"Tangier Med","lat":35.89,"lon":-5.5,"type":"port","rank":2},{"name":"Algiers","lat":36.77,"lon":3.06,"type":"port","rank":2},{"name":"Alexandria","lat":31.2,"lon":29.88,"type":"port","rank":1},{"name":"Port Said","lat":31.26,"lon":32.3,"type":"port","rank":1},{"name":"Suez","lat":29.96,"lon":32.55,"type":"port","rank":2},{"name":"Piraeus","lat":37.94,"lon":23.64,"type":"port","rank":1},{"name":"Istanbul","lat":41.01,"lon":28.98,"type":"city","rank":1},{"name":"Valencia","lat":39.45,"lon":-0.32,"type":"port","rank":1},{"name":"Barcelona","lat":41.35,"lon":2.17,"type":"port","rank":1},{"name":"Marseille","lat":43.3,"lon":5.35,"type":"port","rank":1},{"name":"Genoa","lat":44.4,"lon":8.92,"type":"port","rank":1},{"name":"Naples","lat":40.84,"lon":14.27,"type":"port","rank":2},{"name":"Lisbon","lat":38.7,"lon":-9.15,"type":"port","rank":1},{"name":"Le Havre","lat":49.48,"lon":0.11,"type":"port","rank":1},{"name":"Rotterdam","lat":51.95,"lon":4.14,"type":"port","rank":1},{"name":"Hamburg","lat":53.54,"lon":9.97,"type":"port","rank":1},{"name":"Southampton","lat":50.9,"lon":-1.4,"type":"port","rank":2},{"name":"Felixstowe","lat":51.96,"lon":1.35,"type":"port","rank":2},{"name":"Aberdeen","lat":57.14,"lon":-2.08,"type":"port","rank":2},{"name":"Gothenburg","lat":57.69,"lon":11.9,"type":"port","rank":2},{"name":"Oslo","lat":59.9,"lon":10.74,"type":"city","rank":2},{"name":"Bergen","lat":60.39,"lon":5.32,"type":"port","rank":2},{"name":"Stavanger","lat":58.97,"lon":5.73,"type":"port","rank":2},{"name":"Reykjavik","lat":64.15,"lon":-21.94,"type":"city","rank":2},{"name":"Ekofisk","lat":56.55,"lon":3.21,"type":"field","rank":2},{"name":"Troll","lat":60.65,"lon":3.72,"type":"field","rank":2},{"name":"Johan Sverdrup","lat":58.85,"lon":2.55,"type":"field","rank":2},{"name":"Brent","lat":61.07,"lon":1.72,"type":"field","rank":2},{"name":"New York","lat":40.68,"lon":-74.04,"type":"port","rank":1},{"name":"Boston","lat":42.35,"lon":-71.04,"type":"port","rank":2},{"name":"Halifax","lat":44.65,"lon":-63.57,"type":"port","rank":2},{"name":"Savannah","lat":32.08,"lon":-81.09,"type":"port","rank":2},{"name":"Miami","lat":25.77,"lon":-80.17,"type":"port","rank":1},{"name":"Galveston","lat":29.31,"lon":-94.79,"type":"port","rank":2},{"name":"Los Angeles","lat":33.75,"lon":-118.22,"type":"port","rank":1},{"name":"San Francisco","lat":37.8,"lon":-122.4,"type":"port","rank":1},{"name":"Seattle","lat":47.6,"lon":-122.34,"type":"port","rank":1},{"name":"Vancouver","lat":49.29,"lon":-123.11,"type":"port","rank":1},{"name":"Anchorage","lat":61.22,"lon":-149.89,"type":"port","rank":2},{"name":"Balboa","lat":8.95,"lon":-79.57,"type":"port","rank":1},{"name":"Cristóbal","lat":9.35,"lon":-79.9,"type":"port","rank":2},{"name":"Cartagena","lat":10.4,"lon":-75.53,"type":"port","rank":2},{"name":"Santos","lat":-23.96,"lon":-46.3,"type":"port","rank":1},{"name":"Rio de Janeiro","lat":-22.9,"lon":-43.17,"type":"port","rank":1},{"name":"Buenos Aires","lat":-34.6,"lon":-58.37,"type":"port","rank":1},{"name":"Valparaíso","lat":-33.04,"lon":-71.62,"type":"port","rank":2},{"name":"Callao","lat":-12.05,"lon":-77.15,"type":"port","rank":1}], placesCustom = [], dataKey = "", chosen = { elev: null, tid: null };
+function tick(msg) { $("loading-text").textContent = msg; return new Promise(function (r) { setTimeout(r, 30); }); }
+function normPlace(p) { return { n: p.name || p.n, lat: +p.lat, lon: +p.lon, type: p.type || "town", rank: p.rank || 2 }; }
+function applyPlaces() {
+  var all = ($("chk-builtin").checked ? PLACES_BUILTIN : []).concat(placesCustom).map(normPlace), seen = {};
+  PLACES = [];
+  if (!grid) return;
+  all.forEach(function (p) {
+    if (!isFinite(p.lat) || !isFinite(p.lon) || !p.n || p.lat > GEO.latTop || p.lat < GEO.latBot || p.lon < GEO.lonL || p.lon > GEO.lonR) return;
+    var key = p.n + p.lat.toFixed(2) + p.lon.toFixed(2); if (seen[key]) return; seen[key] = 1;
+    p.side = elevAt(p.lon + 0.06, p.lat) > 0 && elevAt(p.lon - 0.06, p.lat) <= 0 ? -1 : (elevAt(p.lon - 0.06, p.lat) > 0 && elevAt(p.lon + 0.06, p.lat) <= 0 ? 1 : -1);
+    PLACES.push(p);
+  });
+  PLACES.sort(function (a, b) { return a.rank - b.rank; });
+}
+function fmtLL(lat, lon) { return Math.abs(lat).toFixed(3) + "°" + (lat < 0 ? "S" : "N") + " " + Math.abs(lon).toFixed(3) + "°" + (lon < 0 ? "W" : "E"); }
+async function loadRegion() {
+  $("loading").hidden = false; $("spinner").hidden = false;
+  await tick("Reading elevation grid…");
+  var E = await readGridFile(chosen.elev), TG = null;
+  if (chosen.tid) { await tick("Reading source (TID) grid…"); try { TG = await readGridFile(chosen.tid); if (TG.rows !== E.rows || TG.cols !== E.cols) { TG = null; $("setup-err").textContent = "The TID grid has a different size than the elevation grid, so it was ignored."; } } catch (e) { TG = null; $("setup-err").textContent = "Could not read the TID grid (" + e.message + "), so it was ignored."; } }
+  if (E.rows * E.cols > 40e6) throw new Error("This region has " + (E.rows * E.cols / 1e6).toFixed(0) + " million cells. Please pick a smaller area (up to about 4000 × 4000 cells).");
+  stopSim(); waypoints = []; route = null; nDone = 0; curS = 0; hover = null; readoutMode = "cursor"; resetMission();
+  grid = { cols: E.cols, rows: E.rows, lat_top: E.latTop, lon_left: E.lonLeft, step: E.step }; D = E.data; T = TG ? TG.data : null; hasT = !!TG;
+  initGeo(grid);
+  var names = [chosen.elev.file.name].concat(chosen.tid ? [chosen.tid.file.name] : []).join(" + ");
+  region = { name: $("in-region").value.trim() || ("N" + GEO.latTop.toFixed(1) + " S" + GEO.latBot.toFixed(1) + " W" + GEO.lonL.toFixed(1) + " E" + GEO.lonR.toFixed(1)), files: names };
+  $("region-name").textContent = region.name + " · " + grid.cols + " × " + grid.rows + " cells";
+  var minE = 0; for (var i = 0; i < D.length; i += 7) if (D[i] < minE) minE = D[i];
+  contMP = {}; ctLabels = []; var coast = [];
+  var G = { rows: grid.rows, cols: grid.cols, data: D, latTop: grid.lat_top, lonLeft: grid.lon_left, step: grid.step };
+  for (var li = 0; li < CL_LEVELS.length; li++) {
+    var lv = CL_LEVELS[li]; if (lv > -minE + 1) continue;
+    await tick("Tracing the " + lv + " m contour…");
+    var lines = contourLevel(G, lv);
+    contMP[String(lv)] = lines.map(function (ln) { var f = new Float32Array(ln.length); for (var k = 0; k < ln.length; k += 2) { var m = mp(ln[k], ln[k + 1]); f[k] = m[0]; f[k + 1] = m[1]; } return f; });
+    if (lv === 0) lines.forEach(function (ln) { for (var k = 0; k + 3 < ln.length; k += 2) coast.push(ln[k], ln[k + 1], ln[k + 2], ln[k + 3]); });
+    if (CT_LABEL_LEVELS.indexOf(lv) >= 0) {
+      lines.filter(function (ln) { return ln.length >= 80; }).sort(function (a, b) { return b.length - a.length; }).slice(0, 2).forEach(function (ln) {
+        var k = (Math.floor(ln.length / 2 * 0.4)) * 2, m = mp(ln[k], ln[k + 1]); ctLabels.push({ x: m[0], y: m[1], t: lv + " m" });
+      });
+    }
+  }
+  SEG = new Float64Array(coast);
+  await tick("Computing statistics…");
+  stats = computeStats();
+  applyPlaces(); buildTables(); buildLegend();
+  $("btn-source").disabled = !hasT; if (!hasT && layer === "source") setLayer("depth");
+  buildBase(); touched = false; setSizes(); fitView(); requestDraw();
+  dataKey = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
+  refreshAll(); updateWpList();
+  var cLat = (GEO.latTop + GEO.latBot) / 2, cLon = (GEO.lonL + GEO.lonR) / 2; readoutAt(cLon, cLat, "cursor", "Region centre");
+}
+function applySonar() {
+  function v(id, def, lo, hi) { var x = parseFloat($(id).value); if (!isFinite(x)) x = def; return Math.min(hi, Math.max(lo, x)); }
+  CROSS_DEG = v("p-cross", 80, 5, 170); ALONG_DEG = v("p-along", 4, 0.1, 90); NUM_BEAMS = Math.round(v("p-beams", 16, 2, 512));
+  MAX_RANGE = v("p-range", 100, 1, 5000); VEH_MAX_DEPTH = v("p-rating", 300, 1, 12000); PING_MAX = v("p-ping", 10, 0.1, 200); V_SOUND = v("p-sound", 1500, 1400, 1600);
+  $("inp-depth").max = VEH_MAX_DEPTH;
+  try { localStorage.setItem("mbesSonar", JSON.stringify({ f: $("p-freq").value, a: $("p-along").value, c: $("p-cross").value, b: $("p-beams").value, r: $("p-range").value, d: $("p-rating").value, p: $("p-ping").value, s: $("p-sound").value })); } catch (e) {}
+}
+function loadSonarPrefs() {
+  try { var o = JSON.parse(localStorage.getItem("mbesSonar") || "null"); if (o) { $("p-freq").value = o.f; $("p-along").value = o.a; $("p-cross").value = o.c; $("p-beams").value = o.b; $("p-range").value = o.r; $("p-rating").value = o.d; $("p-ping").value = o.p; $("p-sound").value = o.s; } } catch (e) {}
+}
+function fileKey(f) { return f.name + ":" + f.size + ":" + f.lastModified; }
+function showFiles() {
+  var h = "";
+  ["elev", "tid"].forEach(function (k) {
+    var e = chosen[k], lab = k === "elev" ? "Elevation grid" : "TID (source) grid";
+    h += e ? '<li class="ok">' + lab + ": " + e.file.name + " (" + e.info + ")</li>" : '<li class="' + (k === "elev" ? "bad" : "") + '">' + lab + (k === "elev" ? " — required" : " — optional, needed for the measured-vs-predicted layer") + "</li>";
+  });
+  $("file-status").innerHTML = h; $("btn-open").disabled = !chosen.elev;
+}
+async function addFiles(list) {
+  $("setup-err").textContent = "";
+  for (var i = 0; i < list.length; i++) {
+    var f = list[i];
+    try { var s = await sniff(f); chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f) }; }
+    catch (e) { $("setup-err").textContent = f.name + ": " + e.message + ". Use the GEBCO download in NetCDF format."; }
+  }
+  showFiles();
+}
+$("in-files").addEventListener("change", function (e) { addFiles(e.target.files); });
+["dragover", "dragenter"].forEach(function (ev) { $("drop").addEventListener(ev, function (e) { e.preventDefault(); $("drop").classList.add("over"); }); });
+["dragleave", "drop"].forEach(function (ev) { $("drop").addEventListener(ev, function () { $("drop").classList.remove("over"); }); });
+$("drop").addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+$("in-places").addEventListener("change", function (e) {
+  var f = e.target.files[0]; if (!f) return;
+  f.text().then(function (t) {
+    var j = JSON.parse(t), arr = Array.isArray(j) ? j : (j.places || []);
+    placesCustom = arr.filter(function (p) { return p && (p.name || p.n) && isFinite(+p.lat) && isFinite(+p.lon); });
+    $("places-status").textContent = "✓ " + f.name + ": " + placesCustom.length + " places"; 
+  }).catch(function (err) { placesCustom = []; $("places-status").textContent = "✕ " + f.name + ": " + err.message; });
+});
+$("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); });
+$("btn-open").addEventListener("click", async function () {
+  $("setup-err").textContent = "";
+  try {
+    applySonar();
+    var key = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
+    if (key !== dataKey) { await loadRegion(); }
+    else { stopSim(); applyPlaces(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
+    $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
+  } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
+});
+$("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; });
+$("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; });
+
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); showFiles();
+$("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
+if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
+else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
+
+})();
+</script>
+</body>
+</html>
