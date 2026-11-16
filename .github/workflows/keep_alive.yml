@@ -1,0 +1,16 @@
+name: Keep Render backend alive
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'   # every 10 minutes, 24/7
+  workflow_dispatch:          # lets you trigger it manually from GitHub UI
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend
+        run: |
+          curl -s -o /dev/null -w "HTTP %{http_code}" \
+            https://coast-line-simulator-backend.onrender.com/api/me/ \
+            || echo "Ping failed but that is ok"
