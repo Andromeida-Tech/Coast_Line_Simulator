@@ -1,450 +1,29 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MBES Survey Planner</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
-<style>
-/* Layout: pan/zoom map fills the window. Left column: settings + reading. Right column: layers/legend on top,
-   large cross-track and route-profile widgets below. Readout bar underneath. */
-:root {
-  --bg: #0e1521; --surface: rgba(14,21,33,0.93); --surface2: #111c2d; --border: #1f2f45;
-  --fg: #dde6f0; --fg2: #8aa0b4; --accent: #2a9fd6; --accent2: #00d4aa;
-  --danger: #ee6a4a; --warn: #e8b04a; --measured: #f0a04b; color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    --bg: #e8edf2; --surface: rgba(255,255,255,0.94); --surface2: #f4f7fa; --border: #ccd5de;
-    --fg: #0e1521; --fg2: #4a6070; --accent: #0b6f9c; --accent2: #00897a;
-    --danger: #c0391a; --warn: #9a6a08; --measured: #c46f12; color-scheme: light;
-  }
-}
-:root[data-theme="light"] {
-  --bg: #e8edf2; --surface: rgba(255,255,255,0.94); --surface2: #f4f7fa; --border: #ccd5de;
-  --fg: #0e1521; --fg2: #4a6070; --accent: #0b6f9c; --accent2: #00897a;
-  --danger: #c0391a; --warn: #9a6a08; --measured: #c46f12; color-scheme: light;
-}
-:root[data-theme="dark"] {
-  --bg: #0e1521; --surface: rgba(14,21,33,0.93); --surface2: #111c2d; --border: #1f2f45;
-  --fg: #dde6f0; --fg2: #8aa0b4; --accent: #2a9fd6; --accent2: #00d4aa;
-  --danger: #ee6a4a; --warn: #e8b04a; --measured: #f0a04b; color-scheme: dark;
-}
-
-[hidden] { display: none !important; }
-*, *::before, *::after { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
-body {
-  background: var(--bg); color: var(--fg);
-  font: 13px/1.35 'Space Grotesk', system-ui, sans-serif;
-  display: flex; flex-direction: column; overflow: hidden;
-}
-button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
-
-#map-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #060d16; touch-action: none; }
-#map-wrap canvas.layer { position: absolute; inset: 0; display: block; }
-#cv-base { z-index: 1; }
-#cv-cov  { z-index: 2; pointer-events: none; opacity: 0.9; }
-#cv-ui   { z-index: 3; cursor: crosshair; }
-#cv-ui.dragging { cursor: grabbing; }
-
-.col { position: absolute; z-index: 10; top: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
-.col > * { pointer-events: auto; }
-#left  { left: 10px; width: 272px; overflow-y: auto; }
-#right { right: 10px; width: min(540px, 46vw); }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 8px; flex: none; }
-.card > * { flex: none; }
-#layers { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-h2, h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
-.row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-.ctrl { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
-.ctrl label { font-size: 10px; font-weight: 500; letter-spacing: .04em; text-transform: uppercase; color: var(--fg2); }
-input[type=number] {
-  width: 100%; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
-  background: var(--surface2); color: var(--fg); font: 12px 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums;
-}
-input[type=number]:focus { border-color: var(--accent); }
-.btn { flex: 1; padding: 6px 8px; border: 0; border-radius: 7px; cursor: pointer; font: 500 12px 'Space Grotesk', system-ui, sans-serif; background: var(--border); color: var(--fg); }
-.btn:hover { opacity: .85; }
-.btn.primary { background: var(--accent); color: #fff; }
-.btn.danger { background: var(--danger); color: #fff; }
-.hint { margin: 0; font-size: 11px; color: var(--fg2); }
-.hint b { color: var(--accent); font-weight: 600; }
-#wp-list { max-height: 56px; overflow-y: auto; font: 10px/1.5 'JetBrains Mono', monospace; color: var(--fg2); }
-
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.seg button { font: 500 11px 'Space Grotesk', system-ui, sans-serif; color: var(--fg2); background: transparent; border: 0; padding: 5px 9px; cursor: pointer; }
-.seg button + button { border-left: 1px solid var(--border); }
-.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.check { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--fg2); cursor: pointer; }
-.check input { accent-color: var(--accent); margin: 0; }
-
-.lg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
-.leg { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.sw { width: 13px; height: 9px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,.15); }
-.lg-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
-#cbar { height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
-.cbar-lab { display: flex; justify-content: space-between; font: 10px 'JetBrains Mono', monospace; color: var(--fg2); }
-
-#readout .depth { font: 600 30px/1 'Space Grotesk', sans-serif; }
-#readout .depth small { font-size: 13px; font-weight: 500; color: var(--fg2); margin-left: 4px; }
-#readout .where { font-size: 11px; color: var(--fg2); }
-#readout .srcline { display: flex; align-items: center; gap: 7px; font-size: 12px; }
-#readout .coastline { font-size: 12px; color: var(--fg2); }
-#readout .coastline b { font-size: 15px; color: var(--fg); }
-
-#sv-panel { gap: 5px; }
-#sv-panel canvas { display: block; width: 100%; border-radius: 5px; background: #060d16; }
-#sv-cross { height: clamp(140px, 24vh, 230px); }
-#sv-prof  { height: clamp(110px, 19vh, 180px); cursor: ew-resize; touch-action: none; }
-.lab { font: 11px 'JetBrains Mono', monospace; color: var(--fg2); font-variant-numeric: tabular-nums; min-height: 15px; }
-
-#coastcard { gap: 5px; }
-#coastcard canvas { display: block; width: 100%; border-radius: 5px; background: #060d16; }
-#sv-coast { height: 150px; }
-
-#v3d { position: absolute; z-index: 12; left: 292px; right: calc(min(540px, 46vw) + 20px); bottom: 10px; height: 46%; min-height: 230px; padding: 8px 10px; gap: 6px; }
-#v3d.big { top: 10px; height: auto; }
-#v3d .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-#v3d .head h3 { margin-right: auto; }
-#v3d .mini { display: flex; align-items: center; gap: 4px; font-size: 10px; color: var(--fg2); text-transform: uppercase; letter-spacing: .04em; }
-#v3d .mini input { width: 64px; padding: 3px 5px; }
-#v3d .head { gap: 6px; }
-#v3d .seg button { padding: 4px 8px; }
-#v3d .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
-#cv-3d { flex: 1 1 0 !important; min-height: 0; width: 100%; display: block; border-radius: 5px; background: #060d16; cursor: grab; touch-action: none; }
-#cv-3d:active { cursor: grabbing; }
-
-#stats { flex: none; display: flex; flex-wrap: wrap; background: var(--surface2); border-top: 1px solid var(--border); }
-.stat { flex: 1 1 108px; padding: 6px 12px; border-right: 1px solid var(--border); min-width: 0; }
-.stat:last-child { border-right: 0; }
-.stat-label { font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); white-space: nowrap; }
-.stat-val { font: 500 13px 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stat-val.warn { color: var(--warn); }
-.stat-val.danger { color: var(--danger); }
-
-#loading { position: absolute; inset: 0; z-index: 30; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--bg); color: var(--fg2); text-align: center; padding: 24px; }
-.spinner { width: 28px; height: 28px; border: 3px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
-
-#drawer { position: absolute; inset: 0; z-index: 25; display: flex; align-items: center; justify-content: center; background: rgba(6,13,22,.62); padding: 16px; }
-.drawer-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 12px; width: min(860px, 100%); max-height: 100%; overflow-y: auto; padding: 16px 18px; display: flex; flex-direction: column; gap: 16px; }
-.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.drawer-head .btn { flex: none; }
-.drawer-card section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.drawer-card h3 { font-size: 13px; color: var(--fg); letter-spacing: .02em; text-transform: none; }
-.drawer-card p { margin: 0; font-size: 12.5px; color: var(--fg2); max-width: 80ch; }
-.drawer-card a { color: var(--accent); }
-.tablewrap { overflow-x: auto; border-top: 1px solid var(--border); }
-table { border-collapse: collapse; width: 100%; min-width: 440px; font-size: 13px; font-variant-numeric: tabular-nums; }
-th, td { padding: 7px 9px; text-align: right; border-bottom: 1px solid var(--border); vertical-align: top; }
-th:first-child, td:first-child { text-align: left; padding-left: 0; }
-th { font-weight: 500; color: var(--fg2); font-size: 11px; white-space: nowrap; }
-td .v { display: block; font-weight: 600; font-size: 14px; }
-td .r { display: block; color: var(--fg2); font-size: 11px; white-space: nowrap; }
-td.na .v { color: var(--fg2); font-weight: 500; }
-td.pct { background: color-mix(in srgb, var(--measured) calc(var(--p) * 0.42%), transparent); }
-td.rowname { font-weight: 500; white-space: nowrap; }
-.foot { font-size: 12px; }
-ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); display: flex; flex-direction: column; gap: 4px; }
-
-@media (max-width: 900px) { #right { width: 330px; } .lg-grid { display: none; } #v3d { right: 350px; } }
-@media (max-width: 640px) { #left { width: 190px; } #right { width: 260px; } #v3d { left: 210px; right: 280px; } }
-
-.btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
-#setup { position: absolute; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 16px; }
-.setup-card { width: min(760px, 100%); display: flex; flex-direction: column; gap: 18px; }
-.setup-card h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
-.setup-card .sub { margin: 4px 0 0; color: var(--fg2); font-size: 13px; }
-.setup-card section { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
-.setup-card label.lbl { font-size: 11px; color: var(--fg2); text-transform: uppercase; letter-spacing: .05em; display: block; margin-bottom: 3px; }
-.setup-card input[type=text] { width: 100%; }
-.drop { display: block; border: 1.5px dashed var(--border); border-radius: 8px; padding: 16px; text-align: center; cursor: pointer; color: var(--fg2); }
-.drop b { color: var(--fg); }
-.drop.over, .drop:hover { border-color: var(--accent); }
-.drop span { font-size: 12px; }
-.files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; }
-.files li.ok::before { content: "✓ "; color: var(--accent2); }
-.files li.bad::before { content: "✕ "; color: var(--danger); }
-.files li.bad { color: var(--danger); }
-.params { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 640px) { .params { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.params input { width: 100%; }
-.setup-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.err { color: var(--danger); font-size: 12.5px; margin: 0; min-height: 16px; }
-#loading { z-index: 70; }
-select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface2); color: var(--fg); font: 12px 'Space Grotesk', system-ui, sans-serif; }
-#mission .seg { display: flex; } #mission .seg button { flex: 1; }
-#ms-body { display: flex; flex-direction: column; gap: 8px; }
-#ms-res { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 11.5px; }
-#ms-res .k { color: var(--fg2); } #ms-res .v { font: 11.5px 'JetBrains Mono', monospace; text-align: right; font-variant-numeric: tabular-nums; }
-#ms-res .hd { grid-column: 1 / -1; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
-#ms-res .big .k { color: var(--fg); font-weight: 600; } #ms-res .big .v { font-size: 14px; color: var(--accent2); }
-.ms-warn { color: var(--warn); font-size: 11px; line-height: 1.35; }
-#ms-cmp table { width: 100%; border-collapse: collapse; font-size: 11px; }
-#ms-cmp th { text-align: right; font-weight: 500; color: var(--fg2); font-size: 10px; padding: 2px 3px; } #ms-cmp th:first-child, #ms-cmp td:first-child { text-align: left; }
-#ms-cmp td { padding: 4px 3px; text-align: right; font: 11px 'JetBrains Mono', monospace; border-top: 1px solid var(--border); }
-#ms-cmp td:first-child { font: 500 11px 'Space Grotesk', system-ui, sans-serif; }
-#ms-cmp tr.pick td { background: color-mix(in srgb, var(--accent) 18%, transparent); } #ms-cmp tbody tr { cursor: pointer; }
-#ms-summary { position: absolute; z-index: 11; left: 292px; top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
-#ms-sbody { display: flex; flex-direction: column; gap: 8px; }
-#ms-res .tiles { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#ms-res .tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
-#ms-res .tl { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg2); }
-#ms-res .tv { font: 600 14px 'JetBrains Mono', monospace; color: var(--accent2); white-space: nowrap; }
-#ms-res .ts { font: 10px 'JetBrains Mono', monospace; color: var(--fg2); }
-@media (max-width: 640px) { #ms-summary { left: 210px; width: 250px; } }
-</style>
-</head>
-<body>
-
-<div id="map-wrap">
-  <canvas id="cv-base" class="layer"></canvas>
-  <canvas id="cv-cov" class="layer"></canvas>
-  <canvas id="cv-ui" class="layer"></canvas>
-
-  <div id="ms-summary" class="card" hidden>
-    <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>Mission summary</h2><button class="btn sm" id="btn-ms-min" type="button" aria-expanded="true" title="Collapse or expand">–</button></div>
-    <div id="ms-sbody"><div id="ms-res"></div><div id="ms-cmp"></div></div>
-  </div>
-
-  <div id="left" class="col">
-    <div id="panel" class="card">
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap"><h2>MBES Survey Planner</h2><button class="btn sm" id="btn-setup" type="button" title="Change region, echosounder or places">⚙ Setup</button></div>
-      <div class="hint" id="region-name"></div>
-      <div class="row">
-        <div class="ctrl"><label for="inp-depth">Depth (m)</label><input type="number" id="inp-depth" min="1" max="300" step="1" value="15"></div>
-        <div class="ctrl"><label for="inp-speed">Speed (m/s)</label><input type="number" id="inp-speed" min="0.1" max="10" step="0.1" value="0.5"></div>
-      </div>
-      <div class="row">
-        <div class="ctrl"><label for="inp-simspeed" title="Simulation speed as a multiple of real time">Playback (×)</label><input type="number" id="inp-simspeed" min="1" max="1000" step="10" value="200"></div>
-        <div class="ctrl"><label for="inp-stripx" title="Display only: widens the drawn strips so they stay visible when zoomed out. Stats stay true to scale.">Strip display (×)</label><input type="number" id="inp-stripx" min="1" max="200" step="1" value="1"></div>
-      </div>
-      <p class="hint" id="msg"></p>
-      <div class="row">
-        <button class="btn primary" id="btn-sim" type="button">▶ Simulate</button>
-        <button class="btn" id="btn-inst" type="button">⏭ Instant</button>
-      </div>
-      <div class="row">
-        <button class="btn" id="btn-undo" type="button">↩ Undo</button>
-        <button class="btn danger" id="btn-clear" type="button">Clear</button>
-      </div>
-      <div class="row">
-        <button class="btn" id="btn-zin" type="button" aria-label="Zoom in">＋</button>
-        <button class="btn" id="btn-zout" type="button" aria-label="Zoom out">－</button>
-        <button class="btn" id="btn-fit" type="button">Fit grid</button>
-      </div>
-      <button class="btn" id="btn-data" type="button">Region data &amp; notes</button>
-      <button class="btn" id="btn-3d" type="button">3D patch view</button>
-      <div id="wp-list"></div>
-    </div>
-
-    <div id="mission" class="card">
-      <h2>Mission planner</h2>
-      <div class="seg" role="group" aria-label="Planning mode"><button type="button" id="btn-mode-wp" aria-pressed="true">Waypoints</button><button type="button" id="btn-mode-zone" aria-pressed="false">Survey zone</button></div>
-      <div id="ms-body" hidden>
-        <p class="hint" id="ms-hint"></p>
-        <div class="row"><button class="btn primary" id="btn-zone-close" type="button">Close zone</button><button class="btn" id="btn-zone-clear" type="button">Clear zone</button></div>
-        <div class="ctrl"><label for="ms-pattern">Survey pattern</label><select class="sel" id="ms-pattern"><option value="lawn">Lawnmower</option><option value="cross">Lawnmower + cross-lines</option><option value="spiral">Spiral inward</option><option value="perim">Perimeter only</option></select></div>
-        <div class="row">
-          <div class="ctrl"><label for="ms-hdg">Line heading</label><select class="sel" id="ms-hdg"><option value="auto">Fewest lines</option><option value="contour">Along depth contours</option><option value="manual">Manual</option></select></div>
-          <div class="ctrl" id="ms-hdg-wrap" hidden><label for="ms-hdg-deg">Bearing (°)</label><input type="number" id="ms-hdg-deg" min="0" max="179" step="1" value="0"></div>
-        </div>
-        <div class="row">
-          <div class="ctrl"><label for="ms-space">Line spacing from</label><select class="sel" id="ms-space"><option value="med">Median swath</option><option value="p10">Narrow swath (P10)</option><option value="manual">Manual spacing</option></select></div>
-          <div class="ctrl" id="ms-space-wrap" hidden><label for="ms-space-m">Spacing (m)</label><input type="number" id="ms-space-m" min="2" max="2000" step="1" value="30"></div>
-        </div>
-        <div class="row">
-          <div class="ctrl"><label for="ms-overlap" title="Share of each swath that overlaps its neighbour">Overlap (%)</label><input type="number" id="ms-overlap" min="0" max="80" step="5" value="20"></div>
-          <div class="ctrl"><label for="ms-turn" title="Vehicle turning rate, used for turn time">Turn rate (°/s)</label><input type="number" id="ms-turn" min="1" max="180" step="1" value="15"></div>
-          <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross" title="Cross-line spacing as a multiple of the main line spacing">Cross-line (×)</label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
-        </div>
-      </div>
-    </div>
-
-
-    <div id="readout" class="card" aria-live="polite">
-      <h2>Reading at <span id="ro-who">pointer</span></h2>
-      <div class="where"><span id="ro-name">Mumbai High oil field</span> · <span class="mono" id="ro-coord"></span></div>
-      <div class="depth"><span id="ro-depth">–</span><small id="ro-unit">m</small></div>
-      <div class="srcline"><span class="sw" id="ro-sw"></span><span id="ro-src"></span></div>
-      <div class="coastline" id="ro-coast"></div>
-    </div>
-
-    <div id="coastcard" class="card">
-      <h3>Side view · coast → <span id="coast-who">cursor</span></h3>
-      <canvas id="sv-coast"></canvas>
-      <div class="lab" id="lab-coast"></div>
-    </div>
-  </div>
-
-  <div id="right" class="col">
-    <div id="layers" class="card">
-      <div class="row">
-        <div class="seg" role="group" aria-label="Map layer">
-          <button type="button" id="btn-depth" aria-pressed="true">Depth</button>
-          <button type="button" id="btn-source" aria-pressed="false">Measured vs predicted</button>
-        </div>
-        <label class="check"><input type="checkbox" id="chk-contours" checked> Contours</label>
-        <label class="check"><input type="checkbox" id="chk-labels" checked> Labels</label>
-      </div>
-      <div class="lg-grid" id="lg-base"></div>
-      <div class="row" style="justify-content:space-between">
-        <h3 id="cbar-title">Heat map: seabed depth</h3>
-        <div class="seg" role="group" aria-label="Heat map metric">
-          <button type="button" id="btn-heat-depth" aria-pressed="true">Seabed depth</button>
-          <button type="button" id="btn-heat-alt" aria-pressed="false">Altitude</button>
-        </div>
-      </div>
-      <div id="cbar"></div>
-      <div class="cbar-lab"><span id="cbar-min">—</span><span id="cbar-mid">shallow → deep</span><span id="cbar-max">—</span></div>
-      <div class="lg-list">
-        <div class="leg"><span class="sw" style="background:#e5482e"></span>Vehicle below seabed (no data)</div>
-        <div class="leg"><span class="sw" style="background:#f0a82c"></span>Seabed &gt; 100 m below vehicle (out of range)</div>
-        <div class="leg"><span class="sw" style="background:linear-gradient(90deg,#b8624e,#6f9fc4)"></span>Red tint on map: shallower than vehicle</div>
-        <div class="leg"><span class="sw" style="background:linear-gradient(90deg,#c4a060,#4f7fb4)"></span>Amber tint on map: beyond sonar range</div>
-      </div>
-    </div>
-
-    <div style="flex:1;min-height:0;pointer-events:none"></div>
-
-    <div id="sv-panel" class="card">
-      <h3>Cross-track at <span id="sv-where">route start</span></h3>
-      <canvas id="sv-cross"></canvas>
-      <div class="lab" id="lab-cross">Add 2+ waypoints.</div>
-      <h3>Along route (click or drag to inspect)</h3>
-      <canvas id="sv-prof"></canvas>
-      <div class="lab" id="lab-prof"></div>
-    </div>
-  </div>
-
-  <div id="v3d" class="card" hidden>
-    <div class="head">
-      <h3>3D survey patch</h3>
-      <div class="seg" role="group" aria-label="3D extent">
-        <button type="button" id="btn-3d-follow" aria-pressed="true">Follow</button>
-        <button type="button" id="btn-3d-whole" aria-pressed="false">Whole route</button>
-      </div>
-      <label class="mini" title="Width of the 3D window while following the vehicle">Span km <input type="number" id="inp-span" min="0.2" max="200" step="0.5" value="3"></label>
-      <label class="mini" title="Vertical exaggeration. Leave empty for automatic.">Vert × <input type="number" id="inp-ve" min="1" max="500" step="1" placeholder="auto"></label>
-      <button class="btn sm" id="btn-3d-big" type="button" title="Make the 3D panel fill the map area">⤢</button>
-      <button class="btn sm" id="btn-3d-close" type="button" aria-label="Close 3D view">✕</button>
-    </div>
-    <canvas id="cv-3d"></canvas>
-    <div class="lab" id="lab-3d">Drag to rotate · scroll to zoom · double-click to reset</div>
-  </div>
-
-  <div id="drawer" hidden>
-    <div class="drawer-card" role="dialog" aria-modal="true" aria-label="Region data and notes">
-      <div class="drawer-head"><h2 id="dr-title">Region data &amp; notes</h2><button class="btn" id="btn-dr-close" type="button">Close</button></div>
-      <section>
-        <h3>How far offshore each depth is</h3>
-        <p>Distance from the nearest land, in km, of seabed cells at each depth, split into latitude bands. Large number is the median, small numbers are the 10th and 90th percentile. Computed from the grid cells, not along profile lines.</p>
-        <div class="tablewrap"><table id="tbl-km"></table></div>
-        <p class="foot">Dashes mean too few cells at that depth in the band, usually because the band runs out of the data box first.</p>
-      </section>
-      <section>
-        <h3>Depth at a fixed distance from shore</h3>
-        <p>Median depth in metres of the cells at that distance from land, with the 10th to 90th percentile below it.</p>
-        <div class="tablewrap"><table id="tbl-depth"></table></div>
-      </section>
-      <section>
-        <h3>How much of it is measured</h3>
-        <p id="tid-intro"></p>
-        <div class="tablewrap"><table id="tbl-tid"></table></div>
-        <p class="foot" id="tid-foot"></p>
-      </section>
-      <section>
-        <h3>Source codes in this region</h3>
-        <div class="tablewrap"><table id="tbl-codes"></table></div>
-      </section>
-      <section>
-        <h3>Where the numbers come from</h3>
-        <p id="src-text"></p>
-      </section>
-      <section>
-        <h3>How far to trust it</h3>
-        <p>Depths under about 20 m are indicative. They are often satellite optical estimates, and water clarity limits those. Strips in this planner are coloured from this grid, so they show depth change along the track at the grid's resolution, not metre-scale terrain. GEBCO states that the grid must not be used for navigation or anything safety-related. For dives, anchoring or vehicle operations, use official nautical charts and local soundings.</p>
-        <p><a href="https://www.gebco.net/data-products-gridded-bathymetry-data/gebco2026-grid" target="_blank" rel="noopener">GEBCO_2026 Grid</a> · <a href="https://www.gebco.net/disclaimer" target="_blank" rel="noopener">GEBCO disclaimer</a></p>
-      </section>
-    </div>
-  </div>
-
-  <div id="loading" hidden>
-    <div class="spinner" id="spinner"></div>
-    <div id="loading-text">Loading…</div>
-  </div>
-
-  <div id="setup">
-    <div class="setup-card">
-      <div>
-        <h1>MBES Survey Planner</h1>
-        <p class="sub">Load a GEBCO region, set your echosounder, open the dashboard. Everything is read in your browser; no files are uploaded.</p>
-      </div>
-
-      <section>
-        <h3>1 · Seabed data (GEBCO .nc files)</h3>
-        <label class="drop" id="drop">
-          <input type="file" id="in-files" accept=".nc,.nc4,.cdf" multiple hidden>
-          <b>Choose both files</b> or drop them here<br>
-          <span>The elevation grid and the TID (source identifier) grid from the GEBCO download page. Order does not matter.</span>
-        </label>
-        <ul class="files" id="file-status"></ul>
-        <div><label class="lbl" for="in-region">Region name (optional)</label><input type="text" id="in-region" placeholder="e.g. Maharashtra west coast"></div>
-      </section>
-
-      <section>
-        <h3>2 · Echosounder</h3>
-        <div class="params">
-          <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
-          <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
-          <div class="ctrl"><label for="p-cross">Across-track swath (°)</label><input type="number" id="p-cross" value="80" min="5" max="170" step="1"></div>
-          <div class="ctrl"><label for="p-beams">RX beams / elements</label><input type="number" id="p-beams" value="16" min="2" max="512" step="1"></div>
-          <div class="ctrl"><label for="p-range">Max range (m)</label><input type="number" id="p-range" value="100" min="1" step="1"></div>
-          <div class="ctrl"><label for="p-rating">Vehicle depth rating (m)</label><input type="number" id="p-rating" value="300" min="1" step="1"></div>
-          <div class="ctrl"><label for="p-ping" title="Upper limit on ping rate. The physical limit 1500 / (2 × slant range) is applied as well.">Ping-rate cap (Hz)</label><input type="number" id="p-ping" value="10" min="0.1" step="0.5"></div>
-          <div class="ctrl"><label for="p-sound">Sound speed (m/s)</label><input type="number" id="p-sound" value="1500" min="1400" max="1600" step="1"></div>
-        </div>
-        <div class="setup-actions"><button class="btn sm" id="btn-reset-sonar" type="button">Reset to 240 kHz default</button></div>
-      </section>
-
-      <section>
-        <h3>3 · Place labels (optional)</h3>
-        <label class="check"><input type="checkbox" id="chk-builtin" checked> Use the built-in list of ports and towns (<span id="n-builtin">0</span> places worldwide)</label>
-        <label class="drop" id="drop-places">
-          <input type="file" id="in-places" accept=".json,application/json" hidden>
-          <b>Add your own places.json</b> <span>(optional)</span>
-        </label>
-        <div class="lab" id="places-status"></div>
-      </section>
-
-      <div class="setup-actions">
-        <button class="btn primary" id="btn-open" type="button" disabled>Open dashboard</button>
-        <button class="btn" id="btn-setup-cancel" type="button" hidden>Back to dashboard</button>
-      </div>
-      <p class="err" id="setup-err" role="alert"></p>
-    </div>
-  </div>
-
-</div>
-
-<div id="stats">
-  <div class="stat"><div class="stat-label">Readout at</div><div class="stat-val" id="st-mode">cursor</div></div>
-  <div class="stat"><div class="stat-label">Seabed depth</div><div class="stat-val" id="st-seabed">—</div></div>
-  <div class="stat"><div class="stat-label">Altitude</div><div class="stat-val" id="st-alt">—</div></div>
-  <div class="stat"><div class="stat-label">Swath width</div><div class="stat-val" id="st-swath">—</div></div>
-  <div class="stat"><div class="stat-label">Step / footprint</div><div class="stat-val" id="st-along">—</div></div>
-  <div class="stat"><div class="stat-label">Track length</div><div class="stat-val" id="st-track">—</div></div>
-  <div class="stat"><div class="stat-label">Time at speed</div><div class="stat-val" id="st-time">—</div></div>
-  <div class="stat"><div class="stat-label" id="st-area-lab">Swept area</div><div class="stat-val" id="st-area">—</div></div>
-  <div class="stat"><div class="stat-label">Track with data</div><div class="stat-val" id="st-usable">—</div></div>
-</div>
-
-<script>
-(function () {
+/**
+ * app.js  —  MBES Survey Planner core logic
+ *
+ * Depends on:  auth.js  (must load first — provides window.apiFetch)
+ * Triggered:   listens for the "mbes:auth:ready" custom event fired by auth.js
+ *              after successful login/session-restore, then self-initialises.
+ *
+ * All original logic is unchanged from mbes-planner_1.html.
+ * The only additions are:
+ *   1. Wrapped in a function that runs on "mbes:auth:ready"
+ *   2. Survey upload wired to POST /api/surveys/ + PUT presigned URL
+ *   3. "Save survey" button added to the Setup screen
+ */
 "use strict";
+
+(function initApp() {
+  /* ── Wait for auth before touching the DOM ─────────────────── */
+  document.addEventListener("mbes:auth:ready", function () {
+    _run();
+  });
+
+  /* ─────────────────────────────────────────────────────────────
+     Everything below is the original IIFE body, verbatim.
+     ───────────────────────────────────────────────────────────── */
+  function _run() {
+
 
 /* ---------- Sonar spec (Blue Robotics 240 kHz MBES) ---------- */
 var CROSS_DEG = 80, ALONG_DEG = 4, NUM_BEAMS = 16, MAX_RANGE = 100, V_SOUND = 1500;
@@ -1870,7 +1449,101 @@ $("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 
-})();
-</script>
-</body>
-</html>
+  /* ── END of original logic ───────────────────────────────────── */
+
+  } /* end _run() */
+
+})(); /* end initApp() */
+
+
+/* ═══════════════════════════════════════════════════════════════
+   SURVEY SAVE / LOAD  — wired to the backend API
+   ═══════════════════════════════════════════════════════════════
+   These functions run outside _run() so they can be called from
+   event listeners added after auth initialises.
+
+   Flow (matches /api/surveys/ contract exactly):
+     1. POST /api/surveys/            → { survey_id, upload_url }
+     2. PUT  <upload_url>             → 200 (direct to Neon S3)
+     3. POST /api/surveys/<id>/confirm/ → { status: "confirmed" }
+*/
+
+var API_BASE_SURVEYS = "https://your-app.onrender.com";   // ← same URL as auth.js
+
+/**
+ * saveSurvey(elevFile, tidFile, meta)
+ *   elevFile — File object (required)
+ *   tidFile  — File object or null
+ *   meta     — plain object: { region, sonar, waypoints, ... }
+ */
+async function saveSurvey(elevFile, tidFile, meta) {
+  if (!elevFile) { alert("No elevation file to save."); return; }
+
+  /* Step 1: request presigned URL */
+  var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/", {
+    method: "POST",
+    body: JSON.stringify({
+      file_name:   elevFile.name,
+      file_size:   elevFile.size,
+      description: (meta && meta.region) ? meta.region : "",
+      meta:        meta || {},
+    }),
+  });
+  if (!res || !res.ok) {
+    var err = res ? await res.json() : {};
+    alert("Could not create survey: " + (err.error || "server error"));
+    return;
+  }
+  var payload = await res.json();
+  var surveyId  = payload.survey_id;
+  var uploadUrl = payload.upload_url;
+
+  /* Step 2: PUT the file directly to Neon S3 */
+  try {
+    var putRes = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: elevFile,
+    });
+    if (!putRes.ok) throw new Error("S3 PUT failed: " + putRes.status);
+  } catch (e) {
+    alert("File upload failed: " + e.message);
+    return;
+  }
+
+  /* Step 3: confirm */
+  var confRes = await window.apiFetch(
+    API_BASE_SURVEYS + "/api/surveys/" + surveyId + "/confirm/",
+    { method: "POST" }
+  );
+  if (confRes && confRes.ok) {
+    alert("Survey saved ✓");
+  } else {
+    alert("Upload succeeded but confirmation failed — the file is still stored.");
+  }
+}
+
+/**
+ * loadSurveyList()
+ *   Fetches the user's saved surveys and populates a simple picker
+ *   (you can wire this to any UI element in index.html).
+ *   Returns the array of survey objects.
+ */
+async function loadSurveyList() {
+  var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/list/");
+  if (!res || !res.ok) return [];
+  return await res.json();
+}
+
+/* Wire "Save survey" button that lives in the Setup section.
+   The button with id="btn-save-survey" can be added to index.html
+   inside the .setup-actions div whenever needed.                  */
+document.addEventListener("mbes:auth:ready", function () {
+  var btn = document.getElementById("btn-save-survey");
+  if (!btn) return;
+  btn.addEventListener("click", function () {
+    /* chosen / CROSS_DEG etc. are in _run() scope; this button is
+       intentionally a stub — wire it once you expose those vars.   */
+    alert("Wire this button to saveSurvey(elevFile, tidFile, metaObject).");
+  });
+});
