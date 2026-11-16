@@ -13,7 +13,7 @@
   "use strict";
 
   /* ── Config ────────────────────────────────────────────────── */
-  var API_BASE = "https://your-app.onrender.com";   // ← set your Render URL here
+  var API_BASE = "https://coast-line-simulator-backend.onrender.com";   // ← set your Render URL here
 
   /* ── Token state (access token lives only in memory) ───────── */
   var _accessToken = null;
