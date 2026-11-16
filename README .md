@@ -2,6 +2,14 @@
 
 A local, browser-based dashboard for planning multibeam echosounder (MBES) surveys on GEBCO bathymetry. It is part of our custom GCS work, currently targeting a BlueROV2 carrying a Cerulean Surveyor 240-16 (240 kHz, 16-element receive array).
 
+
+
+
+
+
+
+
+###
 > Status: working draft. Items in [square brackets] still need to be filled in from the code.
 
 ## What it does
