@@ -341,8 +341,15 @@
           <h1>MBES Survey Planner</h1>
           <p class="sub">Load a GEBCO region, set your echosounder, then open the dashboard. Grids are processed in your browser; once you accept the data-usage terms they are also saved to your account.</p>
         </div>
+        <nav class="setup-tabs" id="setup-tabs" role="tablist" aria-label="Setup steps">
+          <button class="setup-tab" type="button" role="tab" data-tab="data"   aria-selected="true">1 · Survey data</button>
+          <button class="setup-tab" type="button" role="tab" data-tab="sonar"  aria-selected="false">2 · Echosounder</button>
+          <button class="setup-tab" type="button" role="tab" data-tab="params" aria-selected="false">3 · Parameters</button>
+        </nav>
+
+        <div class="setup-pane" data-tab="data">
         <section>
-          <h3>1 · Seabed data (GEBCO .nc files)</h3>
+          <h3>Seabed data (GEBCO .nc files)</h3>
           <label class="drop" id="drop">
             <input type="file" id="in-files" accept=".nc,.nc4,.cdf" multiple hidden>
             <b>Choose both files</b> or drop them here<br>
@@ -361,8 +368,23 @@
           <div class="sample-grid" id="sample-grid"></div>
           <p class="err" id="sample-err"></p>
         </section>
+        </div>
+
+        <div class="setup-pane" data-tab="sonar" hidden>
         <section>
-          <h3>2 · Echosounder</h3>
+          <h3>Choose an echosounder</h3>
+          <p class="hint">Pick the model you are planning for, or define your own. Every value stays editable on the next step.</p>
+          <div class="sonar-grid" id="sonar-grid"></div>
+        </section>
+        </div>
+
+        <div class="setup-pane" data-tab="params" hidden>
+        <section>
+          <div class="card-head">
+            <h3>Echosounder parameters</h3>
+            <button class="btn sm" id="btn-sonar-change" type="button">Change model</button>
+          </div>
+          <p class="hint" id="sonar-chosen">No model selected</p>
           <div class="params">
             <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
             <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
@@ -376,7 +398,7 @@
           <div class="setup-actions"><button class="btn sm" id="btn-reset-sonar" type="button">Reset to 240 kHz default</button></div>
         </section>
         <section>
-          <h3>3 · Place labels (optional)</h3>
+          <h3>Place labels (optional)</h3>
           <label class="check"><input type="checkbox" id="chk-builtin" checked> Use the built-in list of ports and towns (<span id="n-builtin">0</span> places worldwide)</label>
           <label class="drop" id="drop-places">
             <input type="file" id="in-places" accept=".json,application/json" hidden>
@@ -384,11 +406,15 @@
           </label>
           <div class="lab" id="places-status"></div>
         </section>
+        </div>
+
+        <footer class="setup-foot">
+        <p class="err" id="setup-err" role="alert"></p>
         <div class="setup-actions">
           <button class="btn primary" id="btn-open" type="button" disabled>Open dashboard</button>
           <button class="btn" id="btn-setup-cancel" type="button" hidden>Back to dashboard</button>
         </div>
-        <p class="err" id="setup-err" role="alert"></p>
+        </footer>
       </div>
     </div><!-- /#setup -->
 

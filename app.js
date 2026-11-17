@@ -1621,7 +1621,7 @@ async function initSamples() {
   });
 }
 
-$("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); });
+$("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); syncSonarSelection(); });
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
 
@@ -1741,7 +1741,104 @@ function syncSetupChrome() {
 new MutationObserver(syncSetupChrome).observe($("setup"), { attributes: true, attributeFilter: ["hidden"] });
 syncSetupChrome();
 
-$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); showFiles(); initSamples();
+/* ── Setup tabs ──────────────────────────────────────────────
+   The setup screen is three steps: the grids, which echosounder, then
+   its parameters. All three panes stay in the DOM so existing element
+   lookups keep working — only visibility changes. */
+function setSetupTab(name) {
+  Array.prototype.forEach.call(document.querySelectorAll(".setup-pane"), function (pane) {
+    pane.hidden = pane.getAttribute("data-tab") !== name;
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".setup-tab"), function (b) {
+    b.setAttribute("aria-selected", String(b.getAttribute("data-tab") === name));
+  });
+  var sc = $("setup"); if (sc) sc.scrollTop = 0;
+}
+Array.prototype.forEach.call(document.querySelectorAll(".setup-tab"), function (b) {
+  b.addEventListener("click", function () { setSetupTab(b.getAttribute("data-tab")); });
+});
+
+/* ── Echosounder presets ─────────────────────────────────────
+   Only models with published figures belong here. Add an entry and a
+   card appears; nothing else needs changing. */
+var SONAR_PRESETS = [
+  {
+    id: "cerulean-240-16",
+    name: "Cerulean Surveyor 240-16",
+    sub: "240 kHz \u00b7 16-element receive array",
+    vals: { "p-freq": 240, "p-along": 4, "p-cross": 80, "p-beams": 16,
+            "p-range": 100, "p-rating": 300, "p-ping": 10, "p-sound": 1500 },
+  },
+];
+var SONAR_IDS = ["p-freq", "p-along", "p-cross", "p-beams", "p-range", "p-rating", "p-ping", "p-sound"];
+
+/* Which preset, if any, the current field values correspond to. Keeps the
+   label honest when values are restored from localStorage or hand-edited. */
+function matchSonarPreset() {
+  for (var i = 0; i < SONAR_PRESETS.length; i++) {
+    var pre = SONAR_PRESETS[i], ok = true;
+    for (var k = 0; k < SONAR_IDS.length; k++) {
+      var id = SONAR_IDS[k];
+      if (!$(id) || parseFloat($(id).value) !== pre.vals[id]) { ok = false; break; }
+    }
+    if (ok) return pre;
+  }
+  return null;
+}
+
+function syncSonarSelection() {
+  var pre = matchSonarPreset();
+  var id = pre ? pre.id : "custom";
+  var label = $("sonar-chosen");
+  if (label) label.textContent = pre ? pre.name + " \u2014 " + pre.sub : "Custom echosounder";
+  Array.prototype.forEach.call(document.querySelectorAll(".sonar-card"), function (c) {
+    c.setAttribute("aria-pressed", String(c.getAttribute("data-sonar") === id));
+  });
+}
+
+function pickSonar(pre) {
+  if (pre) SONAR_IDS.forEach(function (id) { if ($(id)) $(id).value = pre.vals[id]; });
+  applySonar();
+  syncSonarSelection();
+  setSetupTab("params");
+}
+
+function buildSonarCards() {
+  var g = $("sonar-grid");
+  if (!g) return;
+  g.innerHTML = "";
+  SONAR_PRESETS.forEach(function (pre) {
+    var b = document.createElement("button");
+    b.type = "button"; b.className = "sonar-card";
+    b.setAttribute("data-sonar", pre.id);
+    b.setAttribute("aria-pressed", "false");
+    var n = document.createElement("div"); n.className = "sonar-name"; n.textContent = pre.name;
+    var sub = document.createElement("div"); sub.className = "sonar-sub"; sub.textContent = pre.sub;
+    var sp = document.createElement("div"); sp.className = "sonar-specs";
+    sp.textContent = pre.vals["p-cross"] + "\u00b0 \u00b7 " + pre.vals["p-beams"] +
+                     " beams \u00b7 " + pre.vals["p-range"] + " m";
+    b.appendChild(n); b.appendChild(sub); b.appendChild(sp);
+    b.addEventListener("click", function () { pickSonar(pre); });
+    g.appendChild(b);
+  });
+
+  var add = document.createElement("button");
+  add.type = "button"; add.className = "sonar-card add";
+  add.setAttribute("data-sonar", "custom");
+  add.setAttribute("aria-pressed", "false");
+  var plus = document.createElement("span"); plus.className = "plus"; plus.textContent = "+";
+  var txt = document.createElement("span"); txt.className = "sonar-sub"; txt.textContent = "Add your own parameters";
+  add.appendChild(plus); add.appendChild(txt);
+  add.addEventListener("click", function () { pickSonar(null); });
+  g.appendChild(add);
+}
+
+$("btn-sonar-change").addEventListener("click", function () { setSetupTab("sonar"); });
+SONAR_IDS.forEach(function (id) {
+  if ($(id)) $(id).addEventListener("input", syncSonarSelection);
+});
+
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); buildSonarCards(); syncSonarSelection(); showFiles(); initSamples();
 $("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
