@@ -1466,9 +1466,12 @@ async function addFiles(list) {
   showFiles();
 }
 $("in-files").addEventListener("change", function (e) {
-  var picked = e.target.files;
-  /* Reset the input so choosing the identical file next time still fires
-     `change` — browsers suppress it when the value is unchanged. */
+  /* Copy the FileList into a real array BEFORE touching `value`.
+     `input.files` is live: resetting the value empties that same list,
+     so taking a reference and then clearing loses every file. */
+  var picked = Array.prototype.slice.call(e.target.files);
+  /* Clearing the input makes a later pick of the identical file fire
+     `change` again — browsers suppress it when the value is unchanged. */
   e.target.value = "";
   addFiles(picked);
 });
