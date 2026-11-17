@@ -120,7 +120,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* ── Map canvas layer stack ─────────────────────────────────── */
-#map-wrap { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--map-bg); touch-action: none; }
+#map-wrap { --left-offset: 352px; position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--map-bg); touch-action: none; }
 #map-wrap canvas.layer { position: absolute; inset: 0; display: block; }
 #cv-base { z-index: 1; }
 #cv-cov  { z-index: 2; pointer-events: none; opacity: 0.9; }
@@ -130,7 +130,32 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 /* ── Overlay columns ────────────────────────────────────────── */
 .col { position: absolute; z-index: 10; top: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 .col > * { pointer-events: auto; }
-#left  { left: 10px; width: 272px; overflow-y: auto; }
+
+/* ── Left tool rail + expanding panel ───────────────────────── */
+#leftdock {
+  position: absolute; z-index: 10; left: 10px; top: 10px; bottom: 10px;
+  display: flex; gap: 8px; align-items: flex-start;
+  pointer-events: none; max-width: calc(100% - 20px);
+}
+#leftdock > * { pointer-events: auto; }
+#toolrail {
+  flex: none; display: flex; flex-direction: column; gap: 6px; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r); backdrop-filter: blur(10px); box-shadow: var(--shadow);
+}
+.rail-btn {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  border: 0; border-radius: var(--r-sm); background: transparent;
+  color: var(--fg2); cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+.rail-btn:hover { background: var(--border2); color: var(--fg); }
+.rail-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+.rail-btn svg { width: 19px; height: 19px; display: block; }
+#toolpanels {
+  flex: none; width: 272px; max-height: 100%; overflow-y: auto;
+  display: flex; flex-direction: column; gap: 10px;
+}
 #right { right: 10px; width: min(540px, 46vw); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 11px 13px; backdrop-filter: blur(10px); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; flex: none; }
 .card > * { flex: none; }
@@ -193,7 +218,7 @@ input[type=number]:focus { border-color: var(--accent); }
 #sv-coast { height: 150px; }
 
 /* ── 3D panel ───────────────────────────────────────────────── */
-#v3d { position: absolute; z-index: 12; left: 292px; right: calc(min(540px, 46vw) + 20px); bottom: 10px; height: 46%; min-height: 230px; padding: 8px 10px; gap: 6px; }
+#v3d { position: absolute; z-index: 12; left: var(--left-offset); right: calc(min(540px, 46vw) + 20px); bottom: 10px; height: 46%; min-height: 230px; padding: 8px 10px; gap: 6px; }
 #v3d.big { top: 10px; height: auto; }
 #v3d .head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #v3d .head h3 { margin-right: auto; }
@@ -244,7 +269,7 @@ ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); 
 
 /* ── Responsive breakpoints ─────────────────────────────────── */
 @media (max-width: 900px) { #right { width: 330px; } .lg-grid { display: none; } #v3d { right: 350px; } }
-@media (max-width: 640px) { #left { width: 190px; } #right { width: 260px; } #v3d { left: 210px; right: 280px; } }
+@media (max-width: 640px) { #toolpanels { width: 196px; } #right { width: 260px; } #v3d { right: 280px; } }
 
 /* ── Setup screen ───────────────────────────────────────────── */
 .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
@@ -283,14 +308,14 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 #ms-cmp td { padding: 4px 3px; text-align: right; font: 11px var(--mono); border-top: 1px solid var(--border); }
 #ms-cmp td:first-child { font: 500 11px var(--font); }
 #ms-cmp tr.pick td { background: color-mix(in srgb, var(--accent) 18%, transparent); } #ms-cmp tbody tr { cursor: pointer; }
-#ms-summary { position: absolute; z-index: 11; left: 292px; top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
+#ms-summary { position: absolute; z-index: 11; left: var(--left-offset); top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
 #ms-sbody { display: flex; flex-direction: column; gap: 8px; }
 #ms-res .tiles { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 #ms-res .tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
 #ms-res .tl { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg2); }
 #ms-res .tv { font: 600 14px var(--mono); color: var(--accent2); white-space: nowrap; }
 #ms-res .ts { font: 10px var(--mono); color: var(--fg2); }
-@media (max-width: 640px) { #ms-summary { left: 210px; width: 250px; } }
+@media (max-width: 640px) { #ms-summary { width: 250px; } }
 
 /* ════════════════════════════════════════════════════════════
    AUTH OVERLAY  (login / register / verify screens)
@@ -389,12 +414,12 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   font-size: 11.5px; color: var(--fg2);
   max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-#logout-btn, #theme-btn {
+#btn-setup, #logout-btn, #theme-btn {
   background: var(--border); color: var(--fg); border: 0;
   border-radius: var(--r-sm); padding: 5px 10px; font: 500 11.5px var(--font);
   cursor: pointer; transition: background-color .13s ease;
 }
-#logout-btn:hover, #theme-btn:hover { background: color-mix(in srgb, var(--border) 60%, var(--fg) 16%); }
+#btn-setup:hover, #logout-btn:hover, #theme-btn:hover { background: color-mix(in srgb, var(--border) 60%, var(--fg) 16%); }
 
 @media (max-width: 860px) {
   .tb-brand .brand-rule, .tb-brand .tb-app { display: none; }

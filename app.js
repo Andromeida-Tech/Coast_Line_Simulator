@@ -154,8 +154,11 @@ function unmp(x, y)   { return [GEO.lonL + x / (KX * SCALE), GEO.latTop - y / SC
 function toScr(mx, my) { return [(mx - view.cx) * view.z + cssW / 2, (my - view.cy) * view.z + cssH / 2]; }
 function fromScr(sx, sy) { return [(sx - cssW / 2) / view.z + view.cx, (sy - cssH / 2) / view.z + view.cy]; }
 function fitView() {
-  // fit the grid into the free area between the left and right columns
-  var wr = wrap.getBoundingClientRect(), lr = $("left").getBoundingClientRect(), rr = $("right").getBoundingClientRect();
+  // fit the grid into the free area between the tool dock and the right column
+  var wr = wrap.getBoundingClientRect();
+  var dock = $("leftdock"), rcol = $("right");
+  var lr = dock ? dock.getBoundingClientRect() : { right: wr.left };
+  var rr = rcol ? rcol.getBoundingClientRect() : { left: wr.right };
   var padL = Math.max(0, lr.right - wr.left + 12), padR = Math.max(0, wr.right - rr.left + 12), availW = cssW - padL - padR;
   if (availW < 300) { padL = 0; padR = 0; availW = cssW; }
   zFit = Math.min(availW / MW, (cssH - 24) / MH) * 0.95;
@@ -1660,6 +1663,60 @@ $("btn-open").addEventListener("click", async function () {
 });
 $("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; });
 $("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; });
+
+/* ── Left tool rail ──────────────────────────────────────────
+   The dashboard panels live behind icons now. Opening one widens the
+   dock; #v3d and #ms-summary follow it through --left-offset, which is
+   measured rather than hard-coded so it stays right at every breakpoint. */
+var activeTool = "panel";
+
+function syncDockOffset() {
+  var dock = $("leftdock");
+  if (!dock) return;
+  var w = dock.getBoundingClientRect().width;
+  wrap.style.setProperty("--left-offset", Math.round(10 + w + 10) + "px");
+}
+
+function showTool(id) {
+  var any = false;
+  Array.prototype.forEach.call(document.querySelectorAll("#toolpanels > .card"), function (c) {
+    var on = c.id === id;
+    c.hidden = !on;
+    if (on) any = true;
+  });
+  Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
+    b.setAttribute("aria-pressed", String(any && b.getAttribute("data-panel") === id));
+  });
+  $("toolpanels").hidden = !any;
+  requestAnimationFrame(function () {
+    syncDockOffset();
+    /* A canvas that was hidden has no size, so redraw once it is visible. */
+    if (any) refreshPanels();
+    requestDraw();
+  });
+}
+
+Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
+  b.addEventListener("click", function () {
+    var id = b.getAttribute("data-panel");
+    activeTool = (activeTool === id) ? null : id;   /* same icon closes it */
+    showTool(activeTool);
+  });
+});
+showTool(activeTool);
+
+/* ── Setup screen chrome ─────────────────────────────────────
+   Setup covers the map, so the stats bar has nothing to report and the
+   Setup button has nothing to open. An observer drives this so it stays
+   correct whoever toggles #setup — app.js here, or auth.js on sign-in. */
+function syncSetupChrome() {
+  var open = !$("setup").hidden;
+  var st = $("stats");     if (st) st.hidden = open;
+  var bs = $("btn-setup"); if (bs) bs.hidden = open;
+  requestAnimationFrame(function () { setSizes(); });
+}
+new MutationObserver(syncSetupChrome).observe($("setup"), { attributes: true, attributeFilter: ["hidden"] });
+syncSetupChrome();
 
 $("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); showFiles(); initSamples();
 $("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();

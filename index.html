@@ -113,6 +113,7 @@
     </div>
     <div class="tb-mid"><span id="tb-region"></span></div>
     <div class="tb-actions">
+      <button id="btn-setup" type="button" hidden title="Change region, echosounder or places">Setup</button>
       <span id="user-email"></span>
       <button id="theme-btn" type="button" title="Switch between light and dark" aria-label="Switch theme">Dark</button>
       <button id="logout-btn" type="button">Sign out</button>
@@ -134,13 +135,17 @@
     </div>
 
     <!-- Left column -->
-    <div id="left" class="col">
+    <div id="leftdock">
+      <nav id="toolrail" aria-label="Dashboard tools">
+        <button class="rail-btn" type="button" data-panel="panel" aria-pressed="false" title="Survey controls" aria-label="Survey controls"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 12h4M12 12h8M4 17h12M20 17h0"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="17" r="2"/></svg></button>
+        <button class="rail-btn" type="button" data-panel="mission" aria-pressed="false" title="Mission planner" aria-label="Mission planner"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c0-4 3-4 7-4s7 0 7-5"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="6" r="2"/><path d="M12 15v0"/></svg></button>
+        <button class="rail-btn" type="button" data-panel="readout" aria-pressed="false" title="Readout" aria-label="Readout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button>
+        <button class="rail-btn" type="button" data-panel="coastcard" aria-pressed="false" title="Coast profile" aria-label="Coast profile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8c2.5 0 2.5 2.5 5 2.5S10.5 8 13 8s2.5 2.5 5 2.5S20.5 8 21 8"/><path d="M3 17l5-4 4 2.5 4-4 5 3"/></svg></button>
+      </nav>
+      <div id="toolpanels">
 
       <div id="panel" class="card">
-        <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
-          <h2>MBES Survey Planner</h2>
-          <button class="btn sm" id="btn-setup" type="button" title="Change region, echosounder or places">⚙ Setup</button>
-        </div>
+        <h2>Survey controls</h2>
         <div class="hint" id="region-name"></div>
         <div class="row">
           <div class="ctrl"><label for="inp-depth">Depth (m)</label><input type="number" id="inp-depth" min="1" max="300" step="1" value="15"></div>
@@ -212,7 +217,8 @@
         <div class="lab" id="lab-coast"></div>
       </div>
 
-    </div><!-- /#left -->
+      </div><!-- /#toolpanels -->
+    </div><!-- /#leftdock -->
 
     <!-- Right column -->
     <div id="right" class="col">
