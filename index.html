@@ -349,11 +349,12 @@
 
         <div class="setup-pane" data-tab="data">
         <section>
-          <h3>Seabed data (GEBCO .nc files)</h3>
+          <h3>Seabed data</h3>
           <label class="drop" id="drop">
-            <input type="file" id="in-files" accept=".nc,.nc4,.cdf" multiple hidden>
-            <b>Choose both files</b> or drop them here<br>
-            <span>The elevation grid and the TID (source identifier) grid from the GEBCO download page. Order does not matter.</span>
+            <input type="file" id="in-files" accept=".nc,.nc4,.cdf,.asc,.xyz,.csv,.txt" multiple hidden>
+            <b>Choose your grid files</b> or drop them here<br>
+            <span>The elevation grid and, optionally, the TID (source identifier) grid. Order does not matter.</span>
+            <span class="drop-fmts">NetCDF <b>.nc</b> · Esri ASCII <b>.asc</b> · XYZ <b>.xyz .csv .txt</b> (text grids up to 40&nbsp;MB)</span>
           </label>
           <ul class="files" id="file-status"></ul>
           <div><label class="lbl" for="in-region">Region name (optional)</label><input type="text" id="in-region" placeholder="e.g. Maharashtra west coast"></div>

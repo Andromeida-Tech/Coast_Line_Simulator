@@ -1254,6 +1254,7 @@ function h5open(buf, tag) {
 function sniff(file) {
   return file.slice(0, 1 << 19).arrayBuffer().then(function (b) {
     if (isHDF5(b)) { var tid = /tid/i.test(file.name); return { fmt: "hdf5", kind: tid ? "tid" : "elev", info: "NetCDF4/HDF5" }; }
+    if (!isClassicNC(b)) return sniffText(new TextDecoder("utf-8", { fatal: false }).decode(b), file);
     var nc = ncParse(b), names = Object.keys(nc.vars), kind = null, d;
     if (names.some(function (n) { return /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })) kind = "elev";
     if (names.some(function (n) { return /^tid$/i.test(n); })) kind = "tid";
@@ -1272,7 +1273,183 @@ function toGrid(lat, lon, raw, kind) {
   for (r = 0; r < rows; r++) { var sr = asc ? rows - 1 - r : r; for (c = 0; c < cols; c++) { var v = raw[sr * cols + c]; out[r * cols + c] = kind === "tid" ? (v < 0 ? 0 : v) : Math.round(v); } }
   return { rows: rows, cols: cols, data: out, latTop: Math.max(lat[0], lat[rows - 1]), lonLeft: lon[0], step: Math.abs(lon[1] - lon[0]) };
 }
+/* ═══════════════════════════════════════════════════════════════
+   TEXT GRID FORMATS  —  XYZ (.xyz/.csv/.txt) and Esri ASCII (.asc)
+
+   Text is far bulkier than NetCDF: roughly 27 bytes per cell for XYZ
+   and 6 for Esri ASCII, against 2 for binary. Parsing also costs
+   memory on top of the file itself, so these formats are capped.
+   Above the cap we point people at a denser format rather than let
+   the tab run out of memory.
+   ═══════════════════════════════════════════════════════════════ */
+
+var TEXT_MAX_MB = 40;
+
+function isClassicNC(buf) {
+  var b = new Uint8Array(buf, 0, 4);
+  return b[0] === 0x43 && b[1] === 0x44 && b[2] === 0x46 && (b[3] === 1 || b[3] === 2);
+}
+
+function tooBigMessage(file, fmt) {
+  var mb = (file.size / 1e6).toFixed(0);
+  var denser = fmt === "asc"
+    ? "Please upload it as NetCDF (.nc)"
+    : "Please upload the same area as Esri ASCII (.asc) or NetCDF (.nc)";
+  return file.name + " is " + mb + " MB. Text grids are limited to " + TEXT_MAX_MB +
+    " MB because they take about 27 bytes per cell, against 2 for NetCDF. " +
+    denser + " — GEBCO offers both on its download page — or convert this file " +
+    "free at mygeodata.cloud.";
+}
+
+function isDelim(c) { return c === 44 || c === 59 || c === 9 || c === 32 || c === 13; }
+
+/* Walk XYZ text calling cb(lon, lat, value) per valid row. No per-line
+   allocation beyond the three number slices, so memory stays near the
+   size of the text itself. */
+function xyzScan(text, cb) {
+  var len = text.length, i = 0;
+  var firstNL = text.indexOf("\n");
+  /* skip a header row if the first line contains letters */
+  if (firstNL > 0 && /[A-Za-z]/.test(text.slice(0, Math.min(firstNL, 200)))) i = firstNL + 1;
+  while (i < len) {
+    var eol = text.indexOf("\n", i); if (eol < 0) eol = len;
+    var a = i, v0 = 0, v1 = 0, v2 = 0, nv = 0;
+    while (a < eol && nv < 3) {
+      while (a < eol && isDelim(text.charCodeAt(a))) a++;
+      var st = a;
+      while (a < eol && !isDelim(text.charCodeAt(a))) a++;
+      if (a > st) {
+        var v = +text.slice(st, a);
+        if (nv === 0) v0 = v; else if (nv === 1) v1 = v; else v2 = v;
+        nv++;
+      }
+    }
+    if (nv === 3 && v0 === v0 && v1 === v1 && v2 === v2) cb(v0, v1, v2);
+    i = eol + 1;
+  }
+}
+
+/* Two passes: the first learns the extent and spacing, the second fills
+   the grid. Costs one extra scan but avoids holding every coordinate. */
+function parseXYZ(text, kind) {
+  var minLon = Infinity, maxLon = -Infinity, minLat = Infinity, maxLat = -Infinity;
+  var stepLon = Infinity, stepLat = Infinity;
+  var pLon = NaN, pLat = NaN, n = 0;
+
+  xyzScan(text, function (lo, la) {
+    if (lo < minLon) minLon = lo;
+    if (lo > maxLon) maxLon = lo;
+    if (la < minLat) minLat = la;
+    if (la > maxLat) maxLat = la;
+    var d = Math.abs(lo - pLon); if (d > 0 && d < stepLon) stepLon = d;
+    d = Math.abs(la - pLat);     if (d > 0 && d < stepLat) stepLat = d;
+    pLon = lo; pLat = la; n++;
+  });
+
+  if (!n) throw new Error("no 'lon, lat, value' rows found — check the delimiter and column order");
+
+  var step = Math.min(stepLon, stepLat);
+  if (!isFinite(step) || step <= 0) throw new Error("could not work out the grid spacing; this may be scattered points rather than a grid");
+  /* The app models one spacing for both axes, so reject rectangular cells. */
+  if (isFinite(stepLon) && isFinite(stepLat) && Math.abs(stepLon - stepLat) > 0.01 * step)
+    throw new Error("cells are not square (" + stepLon.toFixed(6) + "° by " + stepLat.toFixed(6) +
+                    "°). If this file holds scattered soundings rather than a regular grid, it needs gridding first.");
+
+  var cols = Math.round((maxLon - minLon) / step) + 1;
+  var rows = Math.round((maxLat - minLat) / step) + 1;
+  if (rows * cols !== n)
+    throw new Error("not a complete regular grid: " + n.toLocaleString() + " points do not fill a " +
+                    cols + " × " + rows + " grid (" + (rows * cols).toLocaleString() + " cells)");
+
+  var out = kind === "tid" ? new Uint8Array(rows * cols) : new Int16Array(rows * cols);
+  xyzScan(text, function (lo, la, z) {
+    var ix = Math.round((lo - minLon) / step);
+    var iy = Math.round((maxLat - la) / step);
+    if (ix < 0 || ix >= cols || iy < 0 || iy >= rows) return;
+    out[iy * cols + ix] = kind === "tid" ? (z < 0 ? 0 : z) : Math.round(z);
+  });
+  return { rows: rows, cols: cols, data: out, latTop: maxLat, lonLeft: minLon, step: step };
+}
+
+function parseAscHeader(text) {
+  var head = {}, pos = 0, n = 0;
+  while (n < 8) {
+    var nl = text.indexOf("\n", pos); if (nl < 0) break;
+    var m = /^\s*([A-Za-z_]+)\s+(-?[\d.]+(?:[eE][-+]?\d+)?)\s*$/.exec(text.slice(pos, nl));
+    if (!m) break;
+    head[m[1].toLowerCase()] = parseFloat(m[2]);
+    pos = nl + 1; n++;
+  }
+  head._body = pos;
+  return head;
+}
+
+function parseAsc(text, kind) {
+  var h = parseAscHeader(text);
+  var cols = h.ncols | 0, rows = h.nrows | 0, cell = h.cellsize;
+  if (!cols || !rows || !cell) throw new Error("Esri ASCII header is missing ncols, nrows or cellsize");
+  var xll = h.xllcorner != null ? h.xllcorner : (h.xllcenter - cell / 2);
+  var yll = h.yllcorner != null ? h.yllcorner : (h.yllcenter - cell / 2);
+  if (xll == null || yll == null || xll !== xll || yll !== yll)
+    throw new Error("Esri ASCII header is missing xllcorner / yllcorner");
+  var nodata = h.nodata_value != null ? h.nodata_value : -9999;
+
+  var total = rows * cols;
+  var out = kind === "tid" ? new Uint8Array(total) : new Int16Array(total);
+  var i = h._body, len = text.length, k = 0;
+  while (i < len && k < total) {
+    while (i < len && text.charCodeAt(i) <= 32) i++;
+    var st = i;
+    while (i < len && text.charCodeAt(i) > 32) i++;
+    if (i > st) {
+      var v = +text.slice(st, i);
+      out[k++] = (v === nodata || v !== v) ? 0 : (kind === "tid" ? (v < 0 ? 0 : v) : Math.round(v));
+    }
+  }
+  if (k !== total) throw new Error("Esri ASCII: header promises " + total.toLocaleString() + " values but the file holds " + k.toLocaleString());
+
+  /* Header corners describe the edge of the corner cell; the planner
+     indexes cell centres, so shift by half a cell. */
+  return { rows: rows, cols: cols, data: out,
+           latTop: yll + (rows - 0.5) * cell, lonLeft: xll + 0.5 * cell, step: cell };
+}
+
+/* Decide what a non-binary file is, from a sample of its first bytes. */
+function sniffText(sample, file) {
+  var tid = /tid/i.test(file.name);
+  if (/^\s*ncols\s+\d+/i.test(sample)) {
+    if (file.size > TEXT_MAX_MB * 1e6) throw new Error(tooBigMessage(file, "asc"));
+    var h = parseAscHeader(sample);
+    if (!h.ncols || !h.nrows) throw new Error("Esri ASCII header could not be read");
+    return { fmt: "asc", kind: tid ? "tid" : "elev",
+             info: h.ncols + " × " + h.nrows + " cells, Esri ASCII" };
+  }
+  /* XYZ: look for a row of at least three numbers */
+  var lines = sample.split("\n", 80), ok = 0, pos = 0, neg = 0;
+  for (var i = 0; i < lines.length; i++) {
+    var f = lines[i].trim().split(/[,;\t ]+/);
+    if (f.length < 3) continue;
+    var a = +f[0], b = +f[1], c = +f[2];
+    if (a === a && b === b && c === c) { ok++; if (c > 0) pos++; else if (c < 0) neg++; }
+  }
+  if (ok < 3) throw new Error("not a grid this planner can read (expected NetCDF, Esri ASCII, or rows of lon, lat, value)");
+  if (file.size > TEXT_MAX_MB * 1e6) throw new Error(tooBigMessage(file, "xyz"));
+  var out = { fmt: "xyz", kind: tid ? "tid" : "elev",
+              info: "XYZ text, " + (file.size / 1e6).toFixed(1) + " MB" };
+  /* Depth is usually positive-down; elevation is negative below sea level.
+     Guessing wrong inverts the whole map, so say so rather than silently flip. */
+  if (!tid && pos > neg * 4 && pos > 5)
+    out.warn = "Most values in " + file.name + " are positive. If this file stores depth " +
+               "(positive downwards) rather than elevation, the map will come out inverted.";
+  return out;
+}
+
 function readGridFile(entry) {
+  if (entry.fmt === "xyz" || entry.fmt === "asc") {
+    return entry.file.text().then(function (t) {
+      return entry.fmt === "asc" ? parseAsc(t, entry.kind) : parseXYZ(t, entry.kind);
+    });
+  }
   return entry.file.arrayBuffer().then(function (buf) {
     var kind = entry.kind;
     if (isHDF5(buf)) {
@@ -1477,7 +1654,8 @@ async function addFiles(list) {
       var s = await sniff(f);
       /* A user-picked file is never a sample, so clear any sample of the
          same kind and drop the highlighted card. */
-      chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f) };
+      chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f), fmt: s.fmt };
+      if (s.warn) $("setup-err").textContent = s.warn;
       clearSampleSelection();
       uploadPending = true;
     }
@@ -1540,7 +1718,7 @@ async function loadSample(r, card) {
     /* Replace the whole selection: never mix a sample with user files. */
     chosen = { elev: null, tid: null };
     chosen.elev = {
-      file: ef, kind: "elev", info: es.info,
+      file: ef, kind: "elev", info: es.info, fmt: es.fmt,
       key: "sample:" + r.id + ":elev", sample: true, sampleName: r.name,
     };
     if (r.tid) {
@@ -1548,7 +1726,7 @@ async function loadSample(r, card) {
         var tf = await fetchSampleFile(r.tid, "TID");
         var ts = await sniff(tf);
         chosen.tid = {
-          file: tf, kind: "tid", info: ts.info,
+          file: tf, kind: "tid", info: ts.info, fmt: ts.fmt,
           key: "sample:" + r.id + ":tid", sample: true, sampleName: r.name,
         };
       } catch (e) {
