@@ -123,7 +123,7 @@
   }
 
   /* ── API calls ─────────────────────────────────────────────── */
-  async function _register(email, password, password2, firstName, lastName) {
+  async function _register(email, password, password2, firstName, lastName, organization, phone, country) {
     var res = await fetch(API_BASE + "/api/register/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -133,6 +133,9 @@
         password2: password2,
         first_name: firstName,
         last_name: lastName,
+        organization: organization,
+        phone: phone,
+        country: country,
       }),
     });
     return [res.ok, await res.json()];
@@ -270,17 +273,36 @@
       var password2 = document.getElementById("reg-password2").value;
       var firstName = document.getElementById("reg-first").value.trim();
       var lastName  = document.getElementById("reg-last").value.trim();
+      var org       = document.getElementById("reg-org").value.trim();
+      var phone     = document.getElementById("reg-phone").value.trim();
+      var country   = document.getElementById("reg-country").value.trim();
       _setError("register-error", "");
-      if (!email || !password) {
-        _setError("register-error", "Email and password are required.");
+      if (!email || !password || !firstName || !lastName || !country) {
+        _setError("register-error", "First name, last name, country, email and password are required.");
+        return;
+      }
+      if (password !== password2) {
+        _setError("register-error", "Passwords do not match.");
         return;
       }
       _setLoading("register-btn", true);
-      var result = await _register(email, password, password2, firstName, lastName);
+      var result = await _register(email, password, password2, firstName, lastName, org, phone, country);
       _setLoading("register-btn", false);
       var ok = result[0], data = result[1];
       if (ok) {
-        document.getElementById("verify-email-display").textContent = email;
+        var title = document.getElementById("verify-title");
+        var info  = document.getElementById("verify-info");
+        if (data.verified) {
+          /* Email verification is disabled on the server: account is ready */
+          title.textContent = "✅ Account created";
+          info.textContent = "Your account is ready. You can sign in now.";
+          document.getElementById("login-email").value = email;
+        } else {
+          title.textContent = "✉️ Check your inbox";
+          info.innerHTML = "We sent a verification link to<br><strong></strong><br><br>" +
+            "Click the link in the email, then sign in here.";
+          info.querySelector("strong").textContent = email;
+        }
         _showScreen("verify");
       } else {
         _setError("register-error", _flattenErrors(data));
