@@ -15,9 +15,41 @@
 
 (function initApp() {
   /* ── Wait for auth before touching the DOM ─────────────────── */
-  document.addEventListener("mbes:auth:ready", function () {
+  // document.addEventListener("mbes:auth:ready", function () {
+  //   _run();
+  // });
+
+document.addEventListener("mbes:auth:ready", function () {
+  console.log("[APP] Authentication ready");
+
+  var setup = document.getElementById("setup");
+
+  // The setup screen must be visible when the app first opens
+  if (setup) {
+    setup.hidden = false;
+  }
+
+  try {
+    console.log("[APP] Starting MBES planner...");
     _run();
-  });
+    console.log("[APP] MBES planner started successfully");
+  } catch (err) {
+    console.error("[APP] Startup failed:", err);
+
+    // Never leave the user with an empty screen
+    if (setup) {
+      setup.hidden = false;
+    }
+
+    var errorBox = document.getElementById("setup-err");
+    if (errorBox) {
+      errorBox.textContent =
+        "Application startup failed: " +
+        (err && err.message ? err.message : String(err));
+    }
+  }
+});
+
 
   /* ─────────────────────────────────────────────────────────────
      Everything below is the original IIFE body, verbatim.

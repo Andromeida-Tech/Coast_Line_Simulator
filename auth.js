@@ -207,14 +207,36 @@
   }
 
   /* ── Post-login: show app, set user pill ───────────────────── */
+  // function _onLoginSuccess(email) {
+  //   if (email) {
+  //     document.getElementById("user-email").textContent = email;
+  //   }
+  //   _showScreen("app");
+  //   /* Notify app.js that auth is ready, in case it needs to do post-login work */
+  //   document.dispatchEvent(new CustomEvent("mbes:auth:ready"));
+  // }
+
   function _onLoginSuccess(email) {
-    if (email) {
-      document.getElementById("user-email").textContent = email;
-    }
-    _showScreen("app");
-    /* Notify app.js that auth is ready, in case it needs to do post-login work */
-    document.dispatchEvent(new CustomEvent("mbes:auth:ready"));
+  if (email) {
+    document.getElementById("user-email").textContent = email;
   }
+
+  _showScreen("app");
+
+  // First screen after login should always be Setup
+  var setup = document.getElementById("setup");
+  if (setup) {
+    setup.hidden = false;
+  }
+
+  console.log("[AUTH] Login successful. Starting app.");
+
+  requestAnimationFrame(function () {
+    document.dispatchEvent(
+      new CustomEvent("mbes:auth:ready")
+    );
+  });
+}
 
   /* ── Wire DOM events ───────────────────────────────────────── */
   function _wireEvents() {
@@ -321,8 +343,22 @@
           document.getElementById("user-email").textContent = user.email || "";
         }
       } catch (_) {}
+
+      // _showScreen("app");
+      // document.dispatchEvent(new CustomEvent("mbes:auth:ready"));
       _showScreen("app");
-      document.dispatchEvent(new CustomEvent("mbes:auth:ready"));
+
+    var setup = document.getElementById("setup");
+    if (setup) {
+      setup.hidden = false;
+    }
+
+    requestAnimationFrame(function () {
+      document.dispatchEvent(
+        new CustomEvent("mbes:auth:ready")
+      );
+    });
+
     } else {
       _showScreen("login");
     }
