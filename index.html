@@ -1,11 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MBES Survey Planner</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="styles.css">
+<script>
+  /* Apply the saved theme before first paint. Default: light. */
+  (function () {
+    try {
+      var t = localStorage.getItem("mbesTheme");
+      document.documentElement.setAttribute("data-theme", t === "dark" ? "dark" : "light");
+    } catch (e) {}
+  })();
+</script>
 </head>
 <body>
 
@@ -17,7 +28,12 @@
   <!-- LOGIN SCREEN -->
   <div id="screen-login" class="auth-screen">
     <div class="auth-box">
-      <h1>🌊 MBES Survey Planner</h1>
+      <div class="brand">
+        <span class="brand-mark">ANDROMEIDA</span>
+        <span class="brand-rule" aria-hidden="true"></span>
+        <span class="brand-sub">Maritime Solutions</span>
+      </div>
+      <h1>MBES Survey Planner</h1>
       <div id="login-error" class="auth-error"></div>
       <label class="auth-label" for="login-email">Email</label>
       <input class="auth-input" type="email" id="login-email" autocomplete="email" placeholder="you@example.com">
@@ -92,6 +108,7 @@
   <div id="user-bar">
     <div id="user-pill">
       <span id="user-email"></span>
+      <button id="theme-btn" type="button" title="Switch between light and dark" aria-label="Switch theme">Dark</button>
       <button id="logout-btn" type="button">Sign out</button>
     </div>
   </div>
@@ -296,8 +313,13 @@
     <div id="setup">
       <div class="setup-card">
         <div>
+          <div class="brand">
+            <span class="brand-mark">ANDROMEIDA</span>
+            <span class="brand-rule" aria-hidden="true"></span>
+            <span class="brand-sub">Maritime Solutions</span>
+          </div>
           <h1>MBES Survey Planner</h1>
-          <p class="sub">Load a GEBCO region, set your echosounder, open the dashboard. Everything is read in your browser; no files are uploaded.</p>
+          <p class="sub">Load a GEBCO region, set your echosounder, then open the dashboard. Grids are processed in your browser; once you accept the data-usage terms they are also saved to your account.</p>
         </div>
         <section>
           <h3>1 · Seabed data (GEBCO .nc files)</h3>

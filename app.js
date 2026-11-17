@@ -336,7 +336,7 @@ function drawUi() {
       var rk = t.rank || 2;
       if (gate && ((rk === 2 && zr < 1.3) || (rk >= 3 && zr < 2.6))) return;
       var m = mp(t.lon, t.lat); p = toScr(m[0], m[1]); if (!onScr(p[0], p[1], 90)) return;
-      var font = "600 " + (rk === 1 ? 13 : 12) + "px 'Space Grotesk', sans-serif"; c.font = font;
+      var font = "600 " + (rk === 1 ? 13 : 12) + "px 'Geist', system-ui, sans-serif"; c.font = font;
       var wd = c.measureText(t.n).width, side = t.side;
       if (side < 0 && p[0] - 8 - wd < eL) side = 1; else if (side > 0 && p[0] + 8 + wd > eR) side = -1;
       var x0 = side < 0 ? p[0] - 8 - wd : p[0] + 8;
@@ -347,9 +347,9 @@ function drawUi() {
     });
     if (showContours) ctLabels.forEach(function (l) {
       var s = toScr(l.x, l.y); if (!onScr(s[0], s[1], 20)) return;
-      c.font = "500 10.5px 'JetBrains Mono', monospace"; var wd = c.measureText(l.t).width;
+      c.font = "500 10.5px 'Geist Mono', ui-monospace, monospace"; var wd = c.measureText(l.t).width;
       if (!freeBox(s[0], s[1] - 8, s[0] + 8 + wd, s[1] + 8)) return;
-      ht(l.t, s[0] + 4, s[1] + 4, "left", "500 10.5px 'JetBrains Mono', monospace");
+      ht(l.t, s[0] + 4, s[1] + 4, "left", "500 10.5px 'Geist Mono', ui-monospace, monospace");
     });
   }
   if (zone.length) {
@@ -369,7 +369,7 @@ function drawUi() {
       if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
       p = toScr(w.mx, w.my); c.fillStyle = "#f5c542"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2;
       c.beginPath(); c.arc(p[0], p[1], 4.5, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.font = "600 10px 'JetBrains Mono', monospace"; c.textAlign = "left"; c.lineWidth = 3; c.strokeStyle = "rgba(6,13,22,0.85)"; c.strokeText("WP" + (k + 1), p[0] + 8, p[1] + 4); c.fillStyle = "#f5c542"; c.fillText("WP" + (k + 1), p[0] + 8, p[1] + 4);
+      c.font = "600 10px 'Geist Mono', ui-monospace, monospace"; c.textAlign = "left"; c.lineWidth = 3; c.strokeStyle = "rgba(6,13,22,0.85)"; c.strokeText("WP" + (k + 1), p[0] + 8, p[1] + 4); c.fillStyle = "#f5c542"; c.fillText("WP" + (k + 1), p[0] + 8, p[1] + 4);
     });
   }
   if (route) {
@@ -384,12 +384,12 @@ function drawUi() {
     c.lineWidth = 2.2; c.strokeStyle = "#ffe14a"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke(); c.lineCap = "butt";
     c.fillStyle = "#ffe14a"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 1.5; c.beginPath(); c.arc(pa[0], pa[1], 3.8, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
-    if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 46) ht(kmf(ct.d) + " km", (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 - 7, "center", "600 11px 'JetBrains Mono', monospace");
+    if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 46) ht(kmf(ct.d) + " km", (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 - 7, "center", "600 11px 'Geist Mono', ui-monospace, monospace");
   }
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   c.fillStyle = "rgba(6,13,22,0.7)"; c.fillRect(bx - 6, by - 20, len + 12, 28);
   c.strokeStyle = "#e6f1f7"; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 4); c.lineTo(bx, by); c.lineTo(bx + len, by); c.lineTo(bx + len, by - 4); c.stroke();
-  c.fillStyle = "#e6f1f7"; c.font = "10px 'JetBrains Mono', monospace"; c.textAlign = "left"; c.fillText(nice >= 1000 ? (nice / 1000) + " km" : nice + " m", bx, by - 8);
+  c.fillStyle = "#e6f1f7"; c.font = "10px 'Geist Mono', ui-monospace, monospace"; c.textAlign = "left"; c.fillText(nice >= 1000 ? (nice / 1000) + " km" : nice + " m", bx, by - 8);
 }
 function drawAll() { drawQueued = false; drawBase(); drawCov(); drawUi(); }
 function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawAll); } }
@@ -415,7 +415,7 @@ function prepCanvas(cv) {
   ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
   return { ctx: ctx, w: w, h: h };
 }
-function centreText(ctx, w, h, text) { ctx.fillStyle = "#7f96a8"; ctx.font = "12px 'Space Grotesk', sans-serif"; ctx.textAlign = "center"; ctx.fillText(text, w / 2, h / 2 + 4); }
+function centreText(ctx, w, h, text) { ctx.fillStyle = "#7f96a8"; ctx.font = "12px 'Geist', system-ui, sans-serif"; ctx.textAlign = "center"; ctx.fillText(text, w / 2, h / 2 + 4); }
 var AX = "#7f96a8", GRID = "rgba(255,255,255,0.08)";
 
 function drawCross() {
@@ -432,7 +432,7 @@ function drawCross() {
   function terrain(t) { var f = clamp((t + tmax) / (2 * tmax) * N, 0, N - 0.001), j = f | 0; return prof[j] * (1 - (f - j)) + prof[j + 1] * (f - j); }
   ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph);
   var ys = niceNum(dmax / 4), xs = niceNum(tmax / 2.5), v;
-  ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  ctx.font = "10px 'Geist Mono', ui-monospace, monospace"; ctx.lineWidth = 1;
   for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(ml + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), ml - 5, Y(v) + 3); }
   for (v = -Math.floor(tmax / xs) * xs; v <= tmax; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText((v > 0 ? "+" : "") + v.toFixed(0) + " m", X(v), h - 8); }
   ctx.beginPath(); ctx.moveTo(ml, mt + ph);
@@ -468,7 +468,7 @@ function drawProfile() {
   function X(s) { return PML + s / route.total * pw; }
   function Y(d) { return mt + Math.min(d, dmax) / dmax * ph; }
   var stride = Math.max(1, Math.floor(n / pw)), i, v, ys = niceNum(dmax / 4), xs = niceNum(route.total / 5);
-  ctx.fillStyle = "#08233a"; ctx.fillRect(PML, mt, pw, ph); ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#08233a"; ctx.fillRect(PML, mt, pw, ph); ctx.font = "10px 'Geist Mono', ui-monospace, monospace"; ctx.lineWidth = 1;
   for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(PML, Y(v)); ctx.lineTo(PML + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), PML - 5, Y(v) + 3); }
   for (v = 0; v <= route.total; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(v >= 1000 ? (v / 1000).toFixed(v / xs < 10 && xs < 1000 ? 1 : 0) + " km" : v.toFixed(0) + " m", clamp(X(v), PML + 14, PML + pw - 14), h - 6); }
   ctx.beginPath(); ctx.moveTo(PML, mt + ph);
@@ -507,7 +507,7 @@ function drawCoast() {
   var vd = vehicleDepth(), ml = 32, mr = 10, mt = 14, mb = 18, pw = w - ml - mr, ph = h - mt - mb, dmax = Math.max(maxD * 1.12, 10);
   function X(km) { return ml + km / t.d * pw; }
   function Y(d) { return mt + Math.min(d, dmax) / dmax * ph; }
-  ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph); ctx.font = "10px 'JetBrains Mono', monospace"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph); ctx.font = "10px 'Geist Mono', ui-monospace, monospace"; ctx.lineWidth = 1;
   var ys = niceNum(dmax / 3), xs = niceNum(t.d / 3), v;
   for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(ml + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), ml - 4, Y(v) + 3); }
   for (v = 0; v <= t.d; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(kmf(v), clamp(X(v), ml + 6, ml + pw - 6), h - 5); }
@@ -648,13 +648,13 @@ function draw3d() {
   P(xv, yv, zs); var ps = [o3[0], o3[1]]; P(xv, yv, zv); var pv = [o3[0], o3[1]];
   ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pv[0], pv[1]); ctx.lineTo(ps[0], ps[1]); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = sp.kind === "below" ? COL_BELOW : "#ffffff"; ctx.strokeStyle = "#0b1c2c"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pv[0], pv[1], 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.font = "600 11px 'JetBrains Mono', monospace"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(6,13,22,0.85)";
+  ctx.font = "600 11px 'Geist Mono', ui-monospace, monospace"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(6,13,22,0.85)";
   ctx.strokeText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4); ctx.fillStyle = "#fff"; ctx.fillText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4);
 
   /* depth gauge at the south-west corner */
   P(-half, -half, 0); var g0 = [o3[0], o3[1]]; P(-half, -half, zOf(dmax)); var g1 = [o3[0], o3[1]];
   ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(g0[0], g0[1]); ctx.lineTo(g1[0], g1[1]); ctx.stroke();
-  ctx.font = "10px 'JetBrains Mono', monospace"; ctx.fillStyle = AX; ctx.textAlign = "right";
+  ctx.font = "10px 'Geist Mono', ui-monospace, monospace"; ctx.fillStyle = AX; ctx.textAlign = "right";
   ctx.fillText(dmin.toFixed(0) + " m", g0[0] - 5, g0[1] + 3); ctx.fillText(dmax.toFixed(0) + " m", g1[0] - 5, g1[1] + 3);
 
   /* compass */
@@ -1744,3 +1744,36 @@ async function loadSurveyList() {
   if (!res || !res.ok) return [];
   return await res.json();
 }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   THEME TOGGLE
+   Light is the default (set on <html> in index.html). The choice is
+   stored per browser; app.js already watches the data-theme
+   attribute and repaints the map, so nothing else is needed here.
+   ═══════════════════════════════════════════════════════════════ */
+(function () {
+  function current() {
+    return document.documentElement.getAttribute("data-theme") === "dark";
+  }
+  function relabel() {
+    var b = document.getElementById("theme-btn");
+    if (b) b.textContent = current() ? "Light" : "Dark";
+  }
+  function wire() {
+    var b = document.getElementById("theme-btn");
+    if (!b) return;
+    relabel();
+    b.addEventListener("click", function () {
+      var next = current() ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", next);
+      try { localStorage.setItem("mbesTheme", next); } catch (e) {}
+      relabel();
+    });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wire);
+  } else {
+    wire();
+  }
+})();
