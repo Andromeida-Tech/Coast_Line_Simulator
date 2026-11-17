@@ -1007,7 +1007,24 @@ function msDebounce() { clearTimeout(msTimer); msTimer = setTimeout(function () 
 $("btn-mode-wp").addEventListener("click", function () { setMode("wp"); });
 $("btn-mode-zone").addEventListener("click", function () { setMode("zone"); });
 $("btn-zone-close").addEventListener("click", closeZone);
-$("btn-ms-min").addEventListener("click", function () { var o = $("ms-sbody").hidden; $("ms-sbody").hidden = !o; this.textContent = o ? "–" : "+"; this.setAttribute("aria-expanded", o); });
+/* Collapse / expand any .card that has a .card-head.
+   Bound on document in the CAPTURE phase so it fires before anything else
+   on the way down — a drag handler or a stopPropagation() further in cannot
+   swallow it, which is what made the old Mission summary button inert. */
+document.addEventListener("click", function (e) {
+  var btn = e.target.closest && e.target.closest(".card-min");
+  if (!btn) return;
+  var card = btn.closest(".card");
+  if (!card) return;
+  e.preventDefault();
+  e.stopPropagation();
+  var collapsed = card.classList.toggle("collapsed");
+  btn.textContent = collapsed ? "+" : "\u2212";
+  btn.title = collapsed ? "Expand" : "Collapse";
+  btn.setAttribute("aria-expanded", String(!collapsed));
+  /* Canvases inside have no size while collapsed, so redraw on expand. */
+  if (!collapsed) requestAnimationFrame(function () { refreshPanels(); });
+}, true);
 $("btn-zone-clear").addEventListener("click", function () { stopSim(); zone = []; zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); });
 $("ms-pattern").addEventListener("change", function () { msSel = this.value; if (mission && mission.res) missionApply(); else renderMission(); });
 ["ms-hdg", "ms-space"].forEach(function (id) { $(id).addEventListener("change", msDebounce); });
@@ -1668,7 +1685,8 @@ $("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden 
    The dashboard panels live behind icons now. Opening one widens the
    dock; #v3d and #ms-summary follow it through --left-offset, which is
    measured rather than hard-coded so it stays right at every breakpoint. */
-var activeTool = "panel";
+var MAX_OPEN_TOOLS = 2;          /* two panels may be open at once */
+var openTools = ["panel"];       /* longest-open first */
 
 function syncDockOffset() {
   var dock = $("leftdock");
@@ -1677,33 +1695,38 @@ function syncDockOffset() {
   wrap.style.setProperty("--left-offset", Math.round(10 + w + 10) + "px");
 }
 
-function showTool(id) {
-  var any = false;
+function renderTools() {
   Array.prototype.forEach.call(document.querySelectorAll("#toolpanels > .card"), function (c) {
-    var on = c.id === id;
-    c.hidden = !on;
-    if (on) any = true;
+    c.hidden = openTools.indexOf(c.id) < 0;
   });
   Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
-    b.setAttribute("aria-pressed", String(any && b.getAttribute("data-panel") === id));
+    b.setAttribute("aria-pressed", String(openTools.indexOf(b.getAttribute("data-panel")) >= 0));
   });
-  $("toolpanels").hidden = !any;
+  $("toolpanels").hidden = openTools.length === 0;
   requestAnimationFrame(function () {
     syncDockOffset();
     /* A canvas that was hidden has no size, so redraw once it is visible. */
-    if (any) refreshPanels();
+    if (openTools.length) refreshPanels();
     requestDraw();
   });
 }
 
+/* Clicking an open tool closes it; opening a third pushes out the one
+   that has been open longest, so at most two are ever shown. */
+function toggleTool(id) {
+  var i = openTools.indexOf(id);
+  if (i >= 0) openTools.splice(i, 1);
+  else {
+    openTools.push(id);
+    while (openTools.length > MAX_OPEN_TOOLS) openTools.shift();
+  }
+  renderTools();
+}
+
 Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
-  b.addEventListener("click", function () {
-    var id = b.getAttribute("data-panel");
-    activeTool = (activeTool === id) ? null : id;   /* same icon closes it */
-    showTool(activeTool);
-  });
+  b.addEventListener("click", function () { toggleTool(b.getAttribute("data-panel")); });
 });
-showTool(activeTool);
+renderTools();
 
 /* ── Setup screen chrome ─────────────────────────────────────
    Setup covers the map, so the stats bar has nothing to report and the

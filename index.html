@@ -113,9 +113,9 @@
     </div>
     <div class="tb-mid"><span id="tb-region"></span></div>
     <div class="tb-actions">
-      <button id="btn-setup" type="button" hidden title="Change region, echosounder or places">Setup</button>
       <span id="user-email"></span>
       <button id="theme-btn" type="button" title="Switch between light and dark" aria-label="Switch theme">Dark</button>
+      <button id="btn-setup" type="button" hidden title="Change region, echosounder or places">Setup</button>
       <button id="logout-btn" type="button">Sign out</button>
     </div>
   </header>
@@ -127,9 +127,9 @@
 
     <!-- Mission summary floating card -->
     <div id="ms-summary" class="card" hidden>
-      <div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div class="card-head">
         <h2>Mission summary</h2>
-        <button class="btn sm" id="btn-ms-min" type="button" aria-expanded="true" title="Collapse or expand">–</button>
+        <button class="card-min" type="button" aria-expanded="true" title="Collapse" aria-label="Collapse or expand">−</button>
       </div>
       <div id="ms-sbody"><div id="ms-res"></div><div id="ms-cmp"></div></div>
     </div>
@@ -223,6 +223,10 @@
     <!-- Right column -->
     <div id="right" class="col">
       <div id="layers" class="card">
+        <div class="card-head">
+          <h2>Map layers</h2>
+          <button class="card-min" type="button" aria-expanded="true" title="Collapse" aria-label="Collapse or expand">−</button>
+        </div>
         <div class="row">
           <div class="seg" role="group" aria-label="Map layer">
             <button type="button" id="btn-depth" aria-pressed="true">Depth</button>
@@ -252,6 +256,10 @@
       <div style="flex:1;min-height:0;pointer-events:none"></div>
 
       <div id="sv-panel" class="card">
+        <div class="card-head">
+          <h2>Side views</h2>
+          <button class="card-min" type="button" aria-expanded="true" title="Collapse" aria-label="Collapse or expand">−</button>
+        </div>
         <h3>Cross-track at <span id="sv-where">route start</span></h3>
         <canvas id="sv-cross"></canvas>
         <div class="lab" id="lab-cross">Add 2+ waypoints.</div>
