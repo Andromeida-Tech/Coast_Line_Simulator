@@ -171,6 +171,9 @@
     }
     _accessToken = null;
     _clearRefresh();
+    /* Drop app.js's cached /api/me/ so the next account starts clean
+       and is asked for consent on its own terms. */
+    if (window.mbesResetSession) window.mbesResetSession();
     document.getElementById("user-email").textContent = "";
     _showScreen("login");
   }
@@ -220,6 +223,9 @@
   // }
 
   function _onLoginSuccess(email) {
+  /* A different account may have been signed in a moment ago. */
+  if (window.mbesResetSession) window.mbesResetSession();
+
   if (email) {
     document.getElementById("user-email").textContent = email;
   }

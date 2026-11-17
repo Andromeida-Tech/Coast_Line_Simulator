@@ -1397,6 +1397,8 @@ async function loadRegion() {
   var names = [chosen.elev.file.name].concat(chosen.tid ? [chosen.tid.file.name] : []).join(" + ");
   region = { name: $("in-region").value.trim() || ("N" + GEO.latTop.toFixed(1) + " S" + GEO.latBot.toFixed(1) + " W" + GEO.lonL.toFixed(1) + " E" + GEO.lonR.toFixed(1)), files: names };
   $("region-name").textContent = region.name + " · " + grid.cols + " × " + grid.rows + " cells";
+  var tbr = $("tb-region");
+  if (tbr) tbr.textContent = region.name + " · " + grid.cols + " × " + grid.rows + " cells";
   var minE = 0; for (var i = 0; i < D.length; i += 7) if (D[i] < minE) minE = D[i];
   contMP = {}; ctLabels = []; var coast = [];
   var G = { rows: grid.rows, cols: grid.cols, data: D, latTop: grid.lat_top, lonLeft: grid.lon_left, step: grid.step };
@@ -1432,6 +1434,12 @@ function applySonar() {
 function loadSonarPrefs() {
   try { var o = JSON.parse(localStorage.getItem("mbesSonar") || "null"); if (o) { $("p-freq").value = o.f; $("p-along").value = o.a; $("p-cross").value = o.c; $("p-beams").value = o.b; $("p-range").value = o.r; $("p-rating").value = o.d; $("p-ping").value = o.p; $("p-sound").value = o.s; } } catch (e) {}
 }
+/* True once the user picks or drops grid files, false again after those
+   files have been saved. Re-opening the dashboard with only changed sonar
+   parameters leaves it false, so nothing is re-sent. Picking the same file
+   again flips it back to true — a deliberate re-upload still counts. */
+var uploadPending = false;
+
 function fileKey(f) { return f.name + ":" + f.size + ":" + f.lastModified; }
 function showFiles() {
   var h = "";
@@ -1451,12 +1459,19 @@ async function addFiles(list) {
          same kind and drop the highlighted card. */
       chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f) };
       clearSampleSelection();
+      uploadPending = true;
     }
     catch (e) { $("setup-err").textContent = f.name + ": " + e.message + ". Use the GEBCO download in NetCDF format."; }
   }
   showFiles();
 }
-$("in-files").addEventListener("change", function (e) { addFiles(e.target.files); });
+$("in-files").addEventListener("change", function (e) {
+  var picked = e.target.files;
+  /* Reset the input so choosing the identical file next time still fires
+     `change` — browsers suppress it when the value is unchanged. */
+  e.target.value = "";
+  addFiles(picked);
+});
 ["dragover", "dragenter"].forEach(function (ev) { $("drop").addEventListener(ev, function (e) { e.preventDefault(); $("drop").classList.add("over"); }); });
 ["dragleave", "drop"].forEach(function (ev) { $("drop").addEventListener(ev, function () { $("drop").classList.remove("over"); }); });
 $("drop").addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
@@ -1518,6 +1533,7 @@ async function loadSample(r, card, btn) {
       }
     }
     if (!$("in-region").value.trim()) $("in-region").value = r.name;
+    uploadPending = false;          /* samples are never uploaded */
     showFiles();
     clearSampleSelection();
     card.classList.add("loaded");
@@ -1586,10 +1602,12 @@ $("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], [
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
 
-  /* Sample data is never stored, so there is nothing to consent to.
-     The data-usage terms apply only to the user's own grids. */
+  /* Sample data is never stored, and re-opening the dashboard after only
+     changing sonar parameters sends nothing. Either way there is nothing
+     to consent to, so the terms are shown exactly when data will be saved. */
   var usingSample = window.mbesIsSampleSession(chosen);
-  if (!usingSample) {
+  var willUpload  = !usingSample && uploadPending;
+  if (willUpload) {
     var agreed = await window.mbesEnsureConsent();
     if (!agreed) {
       $("setup-err").textContent =
@@ -1609,7 +1627,11 @@ $("btn-open").addEventListener("click", async function () {
     /* Push this session's grids + parameters to the backend.
        Deliberately not awaited: the dashboard stays responsive.
        Skipped entirely for sample regions. */
-    if (!usingSample) window.mbesUploadSession(chosen, {
+    /* Claim the pending upload before awaiting it, so re-opening the
+       dashboard while it is still in flight cannot start a second one.
+       A failure hands the claim back and the next open retries. */
+    if (willUpload) uploadPending = false;
+    if (willUpload) window.mbesUploadSession(chosen, {
       region: $("in-region").value.trim(),
       sonar: {
         frequency_khz:   parseFloat($("p-freq").value) || null,
@@ -1627,6 +1649,8 @@ $("btn-open").addEventListener("click", async function () {
         timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""),
         user_agent: navigator.userAgent,
       },
+    }).then(function (saved) {
+      if (!saved) uploadPending = true;
     });
 
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
@@ -1683,6 +1707,16 @@ function _pill(msg, autoHideMs) {
 
 var _me = null;
 
+/* Called by auth.js on sign-in and sign-out. The cached /api/me/ result
+   belongs to one account; without this it survives a logout and the next
+   user inherits the previous user's consent state. */
+window.mbesResetSession = function () {
+  _me = null;
+};
+
+/* The upload skip-list was removed; clear it from browsers that still have it. */
+try { localStorage.removeItem("mbesUploaded"); } catch (e) {}
+
 async function _fetchMe() {
   try {
     var res = await window.apiFetch(API_BASE_SURVEYS + "/api/me/");
@@ -1695,11 +1729,14 @@ async function _fetchMe() {
 /* Resolves true when the user has accepted the current terms. */
 window.mbesEnsureConsent = async function () {
   var me = _me || await _fetchMe();
-  if (me && me.terms_current) return true;
   if (!me) {
-    /* Backend unreachable — do not silently open and upload later. */
+    /* Backend unreachable — do not open and try to upload later. */
     return false;
   }
+  /* Deliberately shown every time, not just once per account: each
+     dashboard session uploads a new copy of the data, so each one is
+     consented to separately. Acceptance is still recorded server-side,
+     which also satisfies the upload endpoint's terms check. */
   return await _showTermsModal(me.required_terms_version || "1.0");
 };
 
@@ -1779,20 +1816,6 @@ window.mbesIsSampleSession = function (chosen) {
   return !!((chosen.elev && chosen.elev.sample) || (chosen.tid && chosen.tid.sample));
 };
 
-/* Remember which local files already went up, so re-opening the
-   dashboard with the same grids does not re-send hundreds of MB. */
-function _uploadedMap() {
-  try { return JSON.parse(localStorage.getItem("mbesUploaded") || "{}"); }
-  catch (e) { return {}; }
-}
-function _markUploaded(key, surveyId) {
-  try {
-    var m = _uploadedMap();
-    m[key] = surveyId;
-    localStorage.setItem("mbesUploaded", JSON.stringify(m));
-  } catch (e) {}
-}
-
 /**
  * uploadOne(file, description, meta) -> survey_id
  * Throws with a readable message on any step failure.
@@ -1837,20 +1860,22 @@ async function uploadOne(file, description, meta) {
  * Fire-and-forget: never rejects, reports through the status pill.
  */
 window.mbesUploadSession = async function (chosen, meta) {
-  if (!chosen || !chosen.elev) return;
+  if (!chosen || !chosen.elev) return false;
 
   /* Second, independent guard. The caller already skips sample
      sessions; this makes it impossible for a UI change to leak one. */
   if (window.mbesIsSampleSession(chosen)) {
     console.info("[MBES] sample region — nothing uploaded.");
-    return;
+    return false;
   }
 
-  var done = _uploadedMap();
+  /* Every dashboard session is recorded, so the same grid uploaded twice
+     produces two rows. That is intentional: the sonar parameters and the
+     plan differ between sessions. */
   var jobs = [];
-  if (chosen.elev && !done[chosen.elev.key]) jobs.push({ role: "elevation", entry: chosen.elev });
-  if (chosen.tid  && !done[chosen.tid.key])  jobs.push({ role: "tid",       entry: chosen.tid  });
-  if (!jobs.length) return;
+  if (chosen.elev) jobs.push({ role: "elevation", entry: chosen.elev });
+  if (chosen.tid)  jobs.push({ role: "tid",       entry: chosen.tid  });
+  if (!jobs.length) return false;
 
   var groupId = (window.crypto && crypto.randomUUID)
     ? crypto.randomUUID()
@@ -1866,15 +1891,15 @@ window.mbesUploadSession = async function (chosen, meta) {
         group_id: groupId,
         file:     { name: job.entry.file.name, size: job.entry.file.size, info: job.entry.info || "" },
       });
-      var id = await uploadOne(job.entry.file, (meta && meta.region) || "", fullMeta);
-      _markUploaded(job.entry.key, id);
+      await uploadOne(job.entry.file, (meta && meta.region) || "", fullMeta);
     } catch (e) {
       _pill("Survey upload failed: " + e.message, 8000);
       console.warn("[MBES] upload failed", e);
-      return;
+      return false;
     }
   }
   _pill("Survey data saved ✓", 4000);
+  return true;
 };
 
 /**

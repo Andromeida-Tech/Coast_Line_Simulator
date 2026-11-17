@@ -104,14 +104,20 @@
      ══════════════════════════════════════════════════════════ -->
 <div id="app-root" hidden>
 
-  <!-- Logged-in user pill / logout button -->
-  <div id="user-bar">
-    <div id="user-pill">
+  <!-- Top bar — visible on every screen once signed in -->
+  <header id="topbar">
+    <div class="tb-brand">
+      <span class="brand-mark">ANDROMEIDA</span>
+      <span class="brand-rule" aria-hidden="true"></span>
+      <span class="tb-app">MBES Survey Planner</span>
+    </div>
+    <div class="tb-mid"><span id="tb-region"></span></div>
+    <div class="tb-actions">
       <span id="user-email"></span>
       <button id="theme-btn" type="button" title="Switch between light and dark" aria-label="Switch theme">Dark</button>
       <button id="logout-btn" type="button">Sign out</button>
     </div>
-  </div>
+  </header>
 
   <div id="map-wrap">
     <canvas id="cv-base" class="layer"></canvas>
