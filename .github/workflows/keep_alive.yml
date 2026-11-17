@@ -24,7 +24,7 @@ jobs:
             --output /dev/null \
             --write-out "%{http_code}" \
             --max-time 90 \
-            https://coast-line-simulator-backend.onrender.com/api/me/)
+            https://coast-line-simulator-backend.onrender.com/api/health/)
 
           echo "HTTP status: $HTTP_CODE"
 
