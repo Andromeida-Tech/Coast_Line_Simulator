@@ -1,0 +1,32 @@
+{
+  "_comment": "Sample regions shown on the setup screen. Files live beside this manifest and are served statically by Vercel. They are never uploaded to S3 or recorded in the database. Add a region by adding an entry here plus its .nc file(s). Data: GEBCO_2026 Grid, https://www.gebco.net",
+  "regions": [
+    {
+      "id": "lakshadweep",
+      "name": "Lakshadweep",
+      "subtitle": "Arabian Sea atolls",
+      "bounds": "7.9–12.0°N · 71.6–74.2°E",
+      "elev": "gebco_2026_n12.0_s7.9_w71.6_e74.2.nc",
+      "tid": "gebco_2026_tid_n12.0_s7.9_w71.6_e74.2.nc",
+      "size": "1.9 MB"
+    },
+    {
+      "id": "maharashtra",
+      "name": "Maharashtra coast",
+      "subtitle": "Mumbai to Goa shelf",
+      "bounds": "15.5–20.5°N · 71.0–74.5°E",
+      "elev": "gebco_2026_n20.5_s15.5_w71.0_e74.5.nc",
+      "tid": "gebco_2026_tid_n20.5_s15.5_w71.0_e74.5.nc",
+      "size": "3.1 MB"
+    },
+    {
+      "id": "gujarat",
+      "name": "Gujarat coast",
+      "subtitle": "Kachchh and Khambhat, with offshore shelf",
+      "bounds": "19.5–24.5°N · 65.5–74.0°E",
+      "elev": "gebco_2026_n24.5_s19.5_w65.5_e74.0.nc",
+      "tid": "gebco_2026_tid_n24.5_s19.5_w65.5_e74.0.nc",
+      "size": "7.4 MB"
+    }
+  ]
+}

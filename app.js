@@ -1437,7 +1437,7 @@ function showFiles() {
   var h = "";
   ["elev", "tid"].forEach(function (k) {
     var e = chosen[k], lab = k === "elev" ? "Elevation grid" : "TID (source) grid";
-    h += e ? '<li class="ok">' + lab + ": " + e.file.name + " (" + e.info + ")</li>" : '<li class="' + (k === "elev" ? "bad" : "") + '">' + lab + (k === "elev" ? " — required" : " — optional, needed for the measured-vs-predicted layer") + "</li>";
+    h += e ? '<li class="ok">' + lab + ": " + e.file.name + " (" + e.info + (e.sample ? ", sample" : "") + ")</li>" : '<li class="' + (k === "elev" ? "bad" : "") + '">' + lab + (k === "elev" ? " — required" : " — optional, needed for the measured-vs-predicted layer") + "</li>";
   });
   $("file-status").innerHTML = h; $("btn-open").disabled = !chosen.elev;
 }
@@ -1445,7 +1445,13 @@ async function addFiles(list) {
   $("setup-err").textContent = "";
   for (var i = 0; i < list.length; i++) {
     var f = list[i];
-    try { var s = await sniff(f); chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f) }; }
+    try {
+      var s = await sniff(f);
+      /* A user-picked file is never a sample, so clear any sample of the
+         same kind and drop the highlighted card. */
+      chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f) };
+      clearSampleSelection();
+    }
     catch (e) { $("setup-err").textContent = f.name + ": " + e.message + ". Use the GEBCO download in NetCDF format."; }
   }
   showFiles();
@@ -1462,17 +1468,135 @@ $("in-places").addEventListener("change", function (e) {
     $("places-status").textContent = "✓ " + f.name + ": " + placesCustom.length + " places"; 
   }).catch(function (err) { placesCustom = []; $("places-status").textContent = "✕ " + f.name + ": " + err.message; });
 });
+/* ── Sample regions ───────────────────────────────────────────
+   Prepared GEBCO extracts served statically from /samples. They go
+   through the same sniff() / `chosen` path as user-picked files, but
+   every entry is tagged `sample: true`, which makes the upload layer
+   skip them. Sample data never reaches S3 or the database.        */
+
+function sampleUrl(f) { return "samples/" + f; }
+
+function clearSampleSelection() {
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".sample-card"),
+    function (c) { c.classList.remove("loaded"); }
+  );
+}
+
+async function fetchSampleFile(name, label) {
+  var res = await fetch(sampleUrl(name), { cache: "force-cache" });
+  if (!res.ok) throw new Error(label + " file is not available (" + res.status + ")");
+  var blob = await res.blob();
+  return new File([blob], name, { type: "application/octet-stream" });
+}
+
+async function loadSample(r, card, btn) {
+  $("sample-err").textContent = "";
+  $("setup-err").textContent = "";
+  var orig = btn.textContent;
+  btn.disabled = true; btn.textContent = "Loading…";
+  try {
+    var ef = await fetchSampleFile(r.elev, "Elevation");
+    var es = await sniff(ef);
+    /* Replace the whole selection: never mix a sample with user files. */
+    chosen = { elev: null, tid: null };
+    chosen.elev = {
+      file: ef, kind: "elev", info: es.info,
+      key: "sample:" + r.id + ":elev", sample: true, sampleName: r.name,
+    };
+    if (r.tid) {
+      try {
+        var tf = await fetchSampleFile(r.tid, "TID");
+        var ts = await sniff(tf);
+        chosen.tid = {
+          file: tf, kind: "tid", info: ts.info,
+          key: "sample:" + r.id + ":tid", sample: true, sampleName: r.name,
+        };
+      } catch (e) {
+        /* TID is optional — carry on with elevation only. */
+        $("sample-err").textContent = "Loaded without the TID grid (" + e.message + ").";
+      }
+    }
+    if (!$("in-region").value.trim()) $("in-region").value = r.name;
+    showFiles();
+    clearSampleSelection();
+    card.classList.add("loaded");
+  } catch (e) {
+    $("sample-err").textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = orig;
+  }
+}
+
+async function flagIfMissing(r, card, btn) {
+  try {
+    var res = await fetch(sampleUrl(r.elev), { method: "HEAD" });
+    if (res.status === 404) {
+      card.classList.add("unavailable");
+      btn.disabled = true;
+      var m = document.createElement("p");
+      m.className = "sample-missing";
+      m.textContent = "Data file not added yet.";
+      card.appendChild(m);
+    }
+  } catch (e) { /* offline or file:// — let the click surface the error instead */ }
+}
+
+async function initSamples() {
+  var grid = $("sample-grid"), section = $("samples");
+  if (!grid || !section) return;
+  var manifest;
+  try {
+    var res = await fetch(sampleUrl("manifest.json"), { cache: "no-cache" });
+    if (!res.ok) throw new Error(String(res.status));
+    manifest = await res.json();
+  } catch (e) { section.hidden = true; return; }
+
+  var regions = (manifest && manifest.regions) || [];
+  if (!regions.length) { section.hidden = true; return; }
+
+  grid.innerHTML = "";
+  regions.forEach(function (r) {
+    if (!r || !r.id || !r.elev) return;
+    var card = document.createElement("article");
+    card.className = "sample-card";
+    card.setAttribute("data-id", r.id);
+
+    var h = document.createElement("h4"); h.textContent = r.name || r.id;
+    var sub = document.createElement("p"); sub.className = "sample-sub"; sub.textContent = r.subtitle || "";
+    var bn = document.createElement("p"); bn.className = "sample-bounds"; bn.textContent = r.bounds || "";
+    var sz = document.createElement("p"); sz.className = "sample-size";
+    sz.textContent = r.size ? r.size + " download" : "";
+    var btn = document.createElement("button");
+    btn.type = "button"; btn.className = "btn sm"; btn.textContent = "Load";
+
+    card.appendChild(h);
+    if (r.subtitle) card.appendChild(sub);
+    if (r.bounds) card.appendChild(bn);
+    if (r.size) card.appendChild(sz);
+    card.appendChild(btn);
+    grid.appendChild(card);
+
+    btn.addEventListener("click", function () { loadSample(r, card, btn); });
+    flagIfMissing(r, card, btn);
+  });
+}
+
 $("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); });
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
 
-  /* Data-usage terms must be accepted before the dashboard opens. */
-  var agreed = await window.mbesEnsureConsent();
-  if (!agreed) {
-    $("setup-err").textContent =
-      "You need to accept the data-usage terms to open the dashboard. " +
-      "If the dialog did not appear, check your connection and try again.";
-    return;
+  /* Sample data is never stored, so there is nothing to consent to.
+     The data-usage terms apply only to the user's own grids. */
+  var usingSample = window.mbesIsSampleSession(chosen);
+  if (!usingSample) {
+    var agreed = await window.mbesEnsureConsent();
+    if (!agreed) {
+      $("setup-err").textContent =
+        "You need to accept the data-usage terms to open the dashboard. " +
+        "If the dialog did not appear, check your connection and try again.";
+      return;
+    }
   }
 
   try {
@@ -1483,8 +1607,9 @@ $("btn-open").addEventListener("click", async function () {
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
 
     /* Push this session's grids + parameters to the backend.
-       Deliberately not awaited: the dashboard stays responsive. */
-    window.mbesUploadSession(chosen, {
+       Deliberately not awaited: the dashboard stays responsive.
+       Skipped entirely for sample regions. */
+    if (!usingSample) window.mbesUploadSession(chosen, {
       region: $("in-region").value.trim(),
       sonar: {
         frequency_khz:   parseFloat($("p-freq").value) || null,
@@ -1503,12 +1628,13 @@ $("btn-open").addEventListener("click", async function () {
         user_agent: navigator.userAgent,
       },
     });
+
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
 });
 $("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; });
 $("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; });
 
-$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); showFiles();
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); showFiles(); initSamples();
 $("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
@@ -1645,6 +1771,14 @@ function _showTermsModal(version) {
      3. POST /api/surveys/<id>/confirm/ -> { status: "confirmed" }
    ═══════════════════════════════════════════════════════════════ */
 
+/* True when any loaded grid came from the bundled sample regions.
+   Sample data is read-only demo content: it is never uploaded to S3,
+   never recorded in the database, and needs no data-usage consent. */
+window.mbesIsSampleSession = function (chosen) {
+  if (!chosen) return false;
+  return !!((chosen.elev && chosen.elev.sample) || (chosen.tid && chosen.tid.sample));
+};
+
 /* Remember which local files already went up, so re-opening the
    dashboard with the same grids does not re-send hundreds of MB. */
 function _uploadedMap() {
@@ -1704,6 +1838,13 @@ async function uploadOne(file, description, meta) {
  */
 window.mbesUploadSession = async function (chosen, meta) {
   if (!chosen || !chosen.elev) return;
+
+  /* Second, independent guard. The caller already skips sample
+     sessions; this makes it impossible for a UI change to leak one. */
+  if (window.mbesIsSampleSession(chosen)) {
+    console.info("[MBES] sample region — nothing uploaded.");
+    return;
+  }
 
   var done = _uploadedMap();
   var jobs = [];
