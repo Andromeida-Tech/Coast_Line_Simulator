@@ -342,9 +342,9 @@
           <p class="sub">Load a GEBCO region, set your echosounder, then open the dashboard. Grids are processed in your browser; once you accept the data-usage terms they are also saved to your account.</p>
         </div>
         <nav class="setup-tabs" id="setup-tabs" role="tablist" aria-label="Setup steps">
-          <button class="setup-tab" type="button" role="tab" data-tab="data"   aria-selected="true">1 · Survey data</button>
-          <button class="setup-tab" type="button" role="tab" data-tab="sonar"  aria-selected="false">2 · Echosounder</button>
-          <button class="setup-tab" type="button" role="tab" data-tab="params" aria-selected="false">3 · Parameters</button>
+          <button class="setup-tab" type="button" role="tab" data-tab="data"   aria-selected="true">Survey data</button>
+          <button class="setup-tab" type="button" role="tab" data-tab="sonar"  aria-selected="false">Echosounder</button>
+          <button class="setup-tab" type="button" role="tab" data-tab="params" aria-selected="false">Parameters</button>
         </nav>
 
         <div class="setup-pane" data-tab="data">
@@ -385,6 +385,10 @@
             <button class="btn sm" id="btn-sonar-change" type="button">Change model</button>
           </div>
           <p class="hint" id="sonar-chosen">No model selected</p>
+          <div class="setup-actions" id="sonar-edit-wrap" hidden>
+            <button class="btn sm" id="btn-sonar-edit" type="button">Edit parameters</button>
+          </div>
+          <div id="sonar-fields" hidden>
           <div class="params">
             <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
             <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
@@ -396,6 +400,7 @@
             <div class="ctrl"><label for="p-sound">Sound speed (m/s)</label><input type="number" id="p-sound" value="1500" min="1400" max="1600" step="1"></div>
           </div>
           <div class="setup-actions"><button class="btn sm" id="btn-reset-sonar" type="button">Reset to 240 kHz default</button></div>
+          </div><!-- /#sonar-fields -->
         </section>
         <section>
           <h3>Place labels (optional)</h3>

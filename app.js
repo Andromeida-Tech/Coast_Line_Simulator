@@ -1484,6 +1484,7 @@ async function addFiles(list) {
     catch (e) { $("setup-err").textContent = f.name + ": " + e.message + ". Use the GEBCO download in NetCDF format."; }
   }
   showFiles();
+  advanceFromData();
 }
 $("in-files").addEventListener("change", function (e) {
   /* Copy the FileList into a real array BEFORE touching `value`.
@@ -1528,11 +1529,11 @@ async function fetchSampleFile(name, label) {
   return new File([blob], name, { type: "application/octet-stream" });
 }
 
-async function loadSample(r, card, btn) {
+async function loadSample(r, card) {
   $("sample-err").textContent = "";
   $("setup-err").textContent = "";
-  var orig = btn.textContent;
-  btn.disabled = true; btn.textContent = "Loading…";
+  card.disabled = true;
+  card.classList.add("loading");
   try {
     var ef = await fetchSampleFile(r.elev, "Elevation");
     var es = await sniff(ef);
@@ -1560,10 +1561,12 @@ async function loadSample(r, card, btn) {
     showFiles();
     clearSampleSelection();
     card.classList.add("loaded");
+    advanceFromData();
   } catch (e) {
     $("sample-err").textContent = e.message;
   } finally {
-    btn.disabled = false; btn.textContent = orig;
+    card.disabled = false;
+    card.classList.remove("loading");
   }
 }
 
@@ -1597,27 +1600,22 @@ async function initSamples() {
   grid.innerHTML = "";
   regions.forEach(function (r) {
     if (!r || !r.id || !r.elev) return;
-    var card = document.createElement("article");
+    var card = document.createElement("button");
+    card.type = "button";
     card.className = "sample-card";
     card.setAttribute("data-id", r.id);
 
-    var h = document.createElement("h4"); h.textContent = r.name || r.id;
-    var sub = document.createElement("p"); sub.className = "sample-sub"; sub.textContent = r.subtitle || "";
-    var bn = document.createElement("p"); bn.className = "sample-bounds"; bn.textContent = r.bounds || "";
-    var sz = document.createElement("p"); sz.className = "sample-size";
-    sz.textContent = r.size ? r.size + " download" : "";
-    var btn = document.createElement("button");
-    btn.type = "button"; btn.className = "btn sm"; btn.textContent = "Load";
+    var h = document.createElement("span"); h.className = "sample-name"; h.textContent = r.name || r.id;
+    var sub = document.createElement("span"); sub.className = "sample-sub"; sub.textContent = r.subtitle || "";
+    var bn = document.createElement("span"); bn.className = "sample-bounds"; bn.textContent = r.bounds || "";
 
     card.appendChild(h);
     if (r.subtitle) card.appendChild(sub);
     if (r.bounds) card.appendChild(bn);
-    if (r.size) card.appendChild(sz);
-    card.appendChild(btn);
     grid.appendChild(card);
 
-    btn.addEventListener("click", function () { loadSample(r, card, btn); });
-    flagIfMissing(r, card, btn);
+    card.addEventListener("click", function () { loadSample(r, card); });
+    flagIfMissing(r, card, card);
   });
 }
 
@@ -1770,7 +1768,30 @@ var SONAR_PRESETS = [
             "p-range": 100, "p-rating": 300, "p-ping": 10, "p-sound": 1500 },
   },
 ];
+var PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M14.5 6.5l3 3"/></svg>';
 var SONAR_IDS = ["p-freq", "p-along", "p-cross", "p-beams", "p-range", "p-rating", "p-ping", "p-sound"];
+
+/* Step 1 is complete once an elevation grid is loaded. Only advances when
+   the user is actually looking at step 1, so reopening Setup later never
+   yanks them forward, and the short delay lets them see the file register. */
+function advanceFromData() {
+  if (!chosen.elev) return;
+  var pane = document.querySelector('.setup-pane[data-tab="data"]');
+  if (!pane || pane.hidden) return;
+  setTimeout(function () {
+    var still = document.querySelector('.setup-pane[data-tab="data"]');
+    if (still && !still.hidden && chosen.elev) setSetupTab("sonar");
+  }, 450);
+}
+
+/* The parameter fields only appear when the user asked to edit — via the
+   pencil on a model card, the "+" card, or the button on step 3. */
+var sonarEditing = false;
+
+function updateSonarFields() {
+  var f = $("sonar-fields");    if (f) f.hidden = !sonarEditing;
+  var w = $("sonar-edit-wrap"); if (w) w.hidden = sonarEditing;
+}
 
 /* Which preset, if any, the current field values correspond to. Keeps the
    label honest when values are restored from localStorage or hand-edited. */
@@ -1796,10 +1817,12 @@ function syncSonarSelection() {
   });
 }
 
-function pickSonar(pre) {
+function pickSonar(pre, edit) {
   if (pre) SONAR_IDS.forEach(function (id) { if ($(id)) $(id).value = pre.vals[id]; });
   applySonar();
+  sonarEditing = !!edit;
   syncSonarSelection();
+  updateSonarFields();
   setSetupTab("params");
 }
 
@@ -1808,17 +1831,35 @@ function buildSonarCards() {
   if (!g) return;
   g.innerHTML = "";
   SONAR_PRESETS.forEach(function (pre) {
-    var b = document.createElement("button");
-    b.type = "button"; b.className = "sonar-card";
+    /* A div, not a button: it contains the pencil button and nesting
+       buttons is invalid. role/tabindex/keydown restore the behaviour. */
+    var b = document.createElement("div");
+    b.className = "sonar-card";
+    b.setAttribute("role", "button");
+    b.setAttribute("tabindex", "0");
     b.setAttribute("data-sonar", pre.id);
     b.setAttribute("aria-pressed", "false");
-    var n = document.createElement("div"); n.className = "sonar-name"; n.textContent = pre.name;
+
+    var top = document.createElement("div"); top.className = "sonar-top";
+    var n = document.createElement("span"); n.className = "sonar-name"; n.textContent = pre.name;
+    var ed = document.createElement("button");
+    ed.type = "button"; ed.className = "sonar-edit";
+    ed.title = "Edit parameters";
+    ed.setAttribute("aria-label", "Edit " + pre.name + " parameters");
+    ed.innerHTML = PENCIL_SVG;
+    top.appendChild(n); top.appendChild(ed);
+
     var sub = document.createElement("div"); sub.className = "sonar-sub"; sub.textContent = pre.sub;
     var sp = document.createElement("div"); sp.className = "sonar-specs";
     sp.textContent = pre.vals["p-cross"] + "\u00b0 \u00b7 " + pre.vals["p-beams"] +
                      " beams \u00b7 " + pre.vals["p-range"] + " m";
-    b.appendChild(n); b.appendChild(sub); b.appendChild(sp);
-    b.addEventListener("click", function () { pickSonar(pre); });
+    b.appendChild(top); b.appendChild(sub); b.appendChild(sp);
+
+    b.addEventListener("click", function () { pickSonar(pre, false); });
+    b.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickSonar(pre, false); }
+    });
+    ed.addEventListener("click", function (e) { e.stopPropagation(); pickSonar(pre, true); });
     g.appendChild(b);
   });
 
@@ -1829,16 +1870,20 @@ function buildSonarCards() {
   var plus = document.createElement("span"); plus.className = "plus"; plus.textContent = "+";
   var txt = document.createElement("span"); txt.className = "sonar-sub"; txt.textContent = "Add your own parameters";
   add.appendChild(plus); add.appendChild(txt);
-  add.addEventListener("click", function () { pickSonar(null); });
+  add.addEventListener("click", function () { pickSonar(null, true); });
   g.appendChild(add);
 }
 
 $("btn-sonar-change").addEventListener("click", function () { setSetupTab("sonar"); });
+$("btn-sonar-edit").addEventListener("click", function () {
+  sonarEditing = true;
+  updateSonarFields();
+});
 SONAR_IDS.forEach(function (id) {
   if ($(id)) $(id).addEventListener("input", syncSonarSelection);
 });
 
-$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); buildSonarCards(); syncSonarSelection(); showFiles(); initSamples();
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); buildSonarCards(); syncSonarSelection(); updateSonarFields(); showFiles(); initSamples();
 $("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });

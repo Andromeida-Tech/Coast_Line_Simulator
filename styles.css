@@ -500,32 +500,22 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 }
 @media (max-width: 720px) { .sample-grid { grid-template-columns: 1fr; } }
 .sample-card {
-  display: flex; flex-direction: column; gap: 3px; min-width: 0;
+  display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--r);
-  padding: 11px 12px 12px;
-  transition: border-color .13s ease, box-shadow .13s ease;
+  padding: 12px; cursor: pointer; text-align: left;
+  font: inherit; color: inherit;
+  transition: border-color .13s ease, box-shadow .13s ease, background-color .13s ease;
 }
-.sample-card:hover:not(.unavailable) { border-color: var(--accent); box-shadow: var(--shadow); }
-.sample-card h4 {
-  margin: 0; font: 600 13px var(--font); color: var(--fg); letter-spacing: -.005em;
-}
-.sample-card .sample-sub { margin: 0; font-size: 11.5px; color: var(--fg2); }
+.sample-card:hover:not(:disabled) { border-color: var(--accent); box-shadow: var(--shadow); }
+.sample-card .sample-name { font: 600 13px var(--font); color: var(--fg); letter-spacing: -.005em; }
+.sample-card .sample-sub { font-size: 11.5px; color: var(--fg2); }
 .sample-card .sample-bounds {
-  margin: 2px 0 0; font: 10.5px var(--mono); color: var(--fg2);
-  font-variant-numeric: tabular-nums;
+  margin-top: 2px; font: 10.5px var(--mono); color: var(--fg2); font-variant-numeric: tabular-nums;
 }
-.sample-card .sample-size {
-  margin: 1px 0 0; font: 10.5px var(--mono); color: var(--fg2); opacity: .8;
-  font-variant-numeric: tabular-nums;
-}
-.sample-note a { color: var(--accent); }
-.sample-card .btn { margin-top: 9px; flex: none; }
-.sample-card.loaded { border-color: var(--accent2); }
-.sample-card.loaded h4::after {
-  content: " ✓"; color: var(--accent2); font-weight: 600;
-}
-.sample-card.unavailable { opacity: .55; }
-.sample-card.unavailable .btn { cursor: not-allowed; }
+.sample-card.loaded { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 7%, transparent); }
+.sample-card.loaded .sample-name::after { content: " \2713"; color: var(--accent2); font-weight: 600; }
+.sample-card.loading { opacity: .6; cursor: progress; }
+.sample-card.unavailable, .sample-card:disabled { opacity: .55; cursor: not-allowed; }
 .sample-missing { margin: 6px 0 0; font-size: 10.5px; color: var(--warn); }
 
 
@@ -567,7 +557,7 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .setup-foot .setup-actions .btn { flex: 0 0 auto; padding: 9px 20px; font-size: 13px; }
 
 /* ── Echosounder preset cards ───────────────────────────────── */
-.sonar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.sonar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
 .sonar-card {
   display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 0;
   background: var(--bg); border: 1px solid var(--border); border-radius: var(--r);
@@ -579,9 +569,20 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
-.sonar-name { font: 600 13.5px var(--font); color: var(--fg); }
+.sonar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.sonar-name { font: 600 13.5px var(--font); color: var(--fg); min-width: 0; }
+.sonar-edit {
+  flex: none; width: 26px; height: 26px; margin: -3px -3px 0 0;
+  display: grid; place-items: center; padding: 0;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+  background: transparent; color: var(--fg2); cursor: pointer;
+  transition: background-color .13s ease, color .13s ease, border-color .13s ease;
+}
+.sonar-edit:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.sonar-edit svg { width: 14px; height: 14px; display: block; }
+.sonar-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sonar-name::after { content: ""; }
-.sonar-card[aria-pressed="true"] .sonar-name::after { content: " \2713"; color: var(--accent); }
+.sonar-card[aria-pressed="true"] .sonar-name::after { content: "\00a0\2713"; color: var(--accent); }
 .sonar-sub { font-size: 11.5px; color: var(--fg2); }
 .sonar-specs { margin-top: 6px; font: 10.5px var(--mono); color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sonar-card.add {
