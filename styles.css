@@ -309,3 +309,47 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   cursor: pointer;
 }
 #logout-btn:hover { opacity: .8; }
+
+/* ── Data-usage consent modal ─────────────────────────────── */
+#terms-modal {
+  position: fixed; inset: 0; z-index: 9000;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(6, 13, 22, .72); padding: 16px;
+}
+#terms-modal[hidden] { display: none; }
+.terms-card {
+  width: min(620px, 100%); max-height: 88vh; display: flex; flex-direction: column;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 12px;
+  padding: 20px 22px; box-shadow: 0 18px 50px rgba(0,0,0,.45);
+  font: 400 13px 'Space Grotesk', system-ui, sans-serif; color: var(--fg);
+}
+.terms-card h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+.terms-body {
+  overflow-y: auto; padding-right: 6px; line-height: 1.5; color: var(--fg2);
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  padding-top: 10px; padding-bottom: 10px;
+}
+.terms-body h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--fg); }
+.terms-body p { margin: 0 0 8px; }
+.terms-body ul { margin: 0 0 8px; padding-left: 18px; }
+.terms-body li { margin-bottom: 3px; }
+.terms-version { font-size: 11px; opacity: .7; margin-top: 12px; }
+.terms-check {
+  display: flex; gap: 9px; align-items: flex-start;
+  margin: 14px 0 4px; line-height: 1.45; cursor: pointer;
+}
+.terms-check input { margin-top: 2px; flex: none; }
+.terms-actions { display: flex; gap: 10px; margin-top: 12px; }
+.terms-actions .btn { padding: 9px 12px; font-size: 13px; }
+.terms-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
+#terms-err { margin: 8px 0 0; }
+
+/* Upload progress pill */
+#upload-status {
+  position: fixed; z-index: 8000; right: 12px; bottom: 12px;
+  padding: 7px 12px; border-radius: 8px;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--fg2);
+  font: 400 12px 'Space Grotesk', system-ui, sans-serif;
+  box-shadow: 0 6px 18px rgba(0,0,0,.3);
+}
+#upload-status[hidden] { display: none; }

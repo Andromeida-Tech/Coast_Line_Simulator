@@ -1465,12 +1465,44 @@ $("in-places").addEventListener("change", function (e) {
 $("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); });
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
+
+  /* Data-usage terms must be accepted before the dashboard opens. */
+  var agreed = await window.mbesEnsureConsent();
+  if (!agreed) {
+    $("setup-err").textContent =
+      "You need to accept the data-usage terms to open the dashboard. " +
+      "If the dialog did not appear, check your connection and try again.";
+    return;
+  }
+
   try {
     applySonar();
     var key = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
     if (key !== dataKey) { await loadRegion(); }
     else { stopSim(); applyPlaces(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
+
+    /* Push this session's grids + parameters to the backend.
+       Deliberately not awaited: the dashboard stays responsive. */
+    window.mbesUploadSession(chosen, {
+      region: $("in-region").value.trim(),
+      sonar: {
+        frequency_khz:   parseFloat($("p-freq").value) || null,
+        along_track_deg: ALONG_DEG,
+        across_track_deg: CROSS_DEG,
+        rx_beams:        NUM_BEAMS,
+        max_range_m:     MAX_RANGE,
+        depth_rating_m:  VEH_MAX_DEPTH,
+        ping_cap_hz:     PING_MAX,
+        sound_speed_ms:  V_SOUND,
+      },
+      vehicle: { depth_m: vehicleDepth(), speed_ms: vehicleSpeed() },
+      client: {
+        opened_at: new Date().toISOString(),
+        timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone || ""),
+        user_agent: navigator.userAgent,
+      },
+    });
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
 });
 $("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; });
@@ -1500,82 +1532,215 @@ else window.addEventListener("resize", function () { setSizes(); refreshPanels()
      3. POST /api/surveys/<id>/confirm/ → { status: "confirmed" }
 */
 
-var API_BASE_SURVEYS = "https://coast-line-simulator-backend.onrender.com";  // ← same URL as auth.js
+var API_BASE_SURVEYS = "https://coast-line-simulator-backend.onrender.com";  // same URL as auth.js
+
+/* ── Status pill (bottom-right) ─────────────────────────────── */
+function _pill(msg, autoHideMs) {
+  var el = document.getElementById("upload-status");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "upload-status";
+    document.body.appendChild(el);
+  }
+  if (!msg) { el.hidden = true; return; }
+  el.textContent = msg;
+  el.hidden = false;
+  if (_pill._t) clearTimeout(_pill._t);
+  if (autoHideMs) _pill._t = setTimeout(function () { el.hidden = true; }, autoHideMs);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CONSENT  — the dashboard only opens once the current terms are
+   accepted. Acceptance is recorded server-side against the user,
+   not in the browser, so it survives a new device or cleared cache.
+   ═══════════════════════════════════════════════════════════════ */
+
+var _me = null;
+
+async function _fetchMe() {
+  try {
+    var res = await window.apiFetch(API_BASE_SURVEYS + "/api/me/");
+    if (!res || !res.ok) return null;
+    _me = await res.json();
+    return _me;
+  } catch (e) { return null; }
+}
+
+/* Resolves true when the user has accepted the current terms. */
+window.mbesEnsureConsent = async function () {
+  var me = _me || await _fetchMe();
+  if (me && me.terms_current) return true;
+  if (!me) {
+    /* Backend unreachable — do not silently open and upload later. */
+    return false;
+  }
+  return await _showTermsModal(me.required_terms_version || "1.0");
+};
+
+function _showTermsModal(version) {
+  return new Promise(function (resolve) {
+    var modal  = document.getElementById("terms-modal");
+    var chk    = document.getElementById("terms-agree");
+    var accept = document.getElementById("terms-accept");
+    var cancel = document.getElementById("terms-cancel");
+    var err    = document.getElementById("terms-err");
+    var label  = document.getElementById("terms-version-label");
+
+    if (!modal) { resolve(false); return; }
+    if (label) label.textContent = version;
+    chk.checked = false;
+    accept.disabled = true;
+    err.textContent = "";
+    modal.hidden = false;
+    document.getElementById("terms-body").scrollTop = 0;
+
+    function cleanup() {
+      modal.hidden = true;
+      chk.removeEventListener("change", onChk);
+      accept.removeEventListener("click", onAccept);
+      cancel.removeEventListener("click", onCancel);
+      document.removeEventListener("keydown", onKey);
+    }
+    function onChk() { accept.disabled = !chk.checked; }
+    function onKey(e) { if (e.key === "Escape") onCancel(); }
+    function onCancel() { cleanup(); resolve(false); }
+
+    async function onAccept() {
+      if (!chk.checked) return;
+      var orig = accept.textContent;
+      accept.disabled = true;
+      accept.textContent = "Saving…";
+      err.textContent = "";
+      var res = null;
+      try {
+        res = await window.apiFetch(API_BASE_SURVEYS + "/api/accept-terms/", {
+          method: "POST",
+          body: JSON.stringify({ version: version }),
+        });
+      } catch (e) { /* handled below */ }
+      accept.textContent = orig;
+      if (res && res.ok) {
+        _me = null;              /* force a refresh on next read */
+        cleanup();
+        resolve(true);
+      } else {
+        err.textContent = "Could not record your acceptance. Check your connection and try again.";
+        accept.disabled = false;
+      }
+    }
+
+    chk.addEventListener("change", onChk);
+    accept.addEventListener("click", onAccept);
+    cancel.addEventListener("click", onCancel);
+    document.addEventListener("keydown", onKey);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SURVEY UPLOAD  — wired to the backend API
+
+   Flow per file (matches the /api/surveys/ contract):
+     1. POST /api/surveys/              -> { survey_id, upload_url }
+     2. PUT  <upload_url>               -> 200 (direct to Neon S3)
+     3. POST /api/surveys/<id>/confirm/ -> { status: "confirmed" }
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Remember which local files already went up, so re-opening the
+   dashboard with the same grids does not re-send hundreds of MB. */
+function _uploadedMap() {
+  try { return JSON.parse(localStorage.getItem("mbesUploaded") || "{}"); }
+  catch (e) { return {}; }
+}
+function _markUploaded(key, surveyId) {
+  try {
+    var m = _uploadedMap();
+    m[key] = surveyId;
+    localStorage.setItem("mbesUploaded", JSON.stringify(m));
+  } catch (e) {}
+}
 
 /**
- * saveSurvey(elevFile, tidFile, meta)
- *   elevFile — File object (required)
- *   tidFile  — File object or null
- *   meta     — plain object: { region, sonar, waypoints, ... }
+ * uploadOne(file, description, meta) -> survey_id
+ * Throws with a readable message on any step failure.
  */
-async function saveSurvey(elevFile, tidFile, meta) {
-  if (!elevFile) { alert("No elevation file to save."); return; }
-
-  /* Step 1: request presigned URL */
+async function uploadOne(file, description, meta) {
   var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/", {
     method: "POST",
     body: JSON.stringify({
-      file_name:   elevFile.name,
-      file_size:   elevFile.size,
-      description: (meta && meta.region) ? meta.region : "",
+      file_name:   file.name,
+      file_size:   file.size,
+      description: description || "",
       meta:        meta || {},
     }),
   });
   if (!res || !res.ok) {
-    var err = res ? await res.json() : {};
-    alert("Could not create survey: " + (err.error || "server error"));
-    return;
+    var detail = "server error";
+    try { var e = await res.json(); detail = e.error || detail; } catch (_) {}
+    throw new Error(detail);
   }
   var payload = await res.json();
-  var surveyId  = payload.survey_id;
-  var uploadUrl = payload.upload_url;
 
-  /* Step 2: PUT the file directly to Neon S3 */
-  try {
-    var putRes = await fetch(uploadUrl, {
-      method: "PUT",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: elevFile,
-    });
-    if (!putRes.ok) throw new Error("S3 PUT failed: " + putRes.status);
-  } catch (e) {
-    alert("File upload failed: " + e.message);
-    return;
-  }
+  var putRes = await fetch(payload.upload_url, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: file,
+  });
+  if (!putRes.ok) throw new Error("storage rejected the file (" + putRes.status + ")");
 
-  /* Step 3: confirm */
-  var confRes = await window.apiFetch(
-    API_BASE_SURVEYS + "/api/surveys/" + surveyId + "/confirm/",
+  var conf = await window.apiFetch(
+    API_BASE_SURVEYS + "/api/surveys/" + payload.survey_id + "/confirm/",
     { method: "POST" }
   );
-  if (confRes && confRes.ok) {
-    alert("Survey saved ✓");
-  } else {
-    alert("Upload succeeded but confirmation failed — the file is still stored.");
-  }
+  if (!conf || !conf.ok) throw new Error("upload could not be confirmed");
+
+  return payload.survey_id;
 }
 
 /**
- * loadSurveyList()
- *   Fetches the user's saved surveys and populates a simple picker
- *   (you can wire this to any UI element in index.html).
- *   Returns the array of survey objects.
+ * mbesUploadSession(chosen, meta)
+ *   chosen — { elev: {file, key, info}, tid: {...}|null } from the setup screen
+ *   meta   — plain object describing the session (region, sonar, ...)
+ * Fire-and-forget: never rejects, reports through the status pill.
+ */
+window.mbesUploadSession = async function (chosen, meta) {
+  if (!chosen || !chosen.elev) return;
+
+  var done = _uploadedMap();
+  var jobs = [];
+  if (chosen.elev && !done[chosen.elev.key]) jobs.push({ role: "elevation", entry: chosen.elev });
+  if (chosen.tid  && !done[chosen.tid.key])  jobs.push({ role: "tid",       entry: chosen.tid  });
+  if (!jobs.length) return;
+
+  var groupId = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : String(Date.now()) + "-" + Math.random().toString(16).slice(2);
+
+  for (var i = 0; i < jobs.length; i++) {
+    var job = jobs[i];
+    var label = jobs.length > 1 ? " (" + (i + 1) + "/" + jobs.length + ")" : "";
+    _pill("Uploading " + job.role + " grid…" + label);
+    try {
+      var fullMeta = Object.assign({}, meta, {
+        role:     job.role,
+        group_id: groupId,
+        file:     { name: job.entry.file.name, size: job.entry.file.size, info: job.entry.info || "" },
+      });
+      var id = await uploadOne(job.entry.file, (meta && meta.region) || "", fullMeta);
+      _markUploaded(job.entry.key, id);
+    } catch (e) {
+      _pill("Survey upload failed: " + e.message, 8000);
+      console.warn("[MBES] upload failed", e);
+      return;
+    }
+  }
+  _pill("Survey data saved ✓", 4000);
+};
+
+/**
+ * loadSurveyList() — the user's saved surveys, newest first.
  */
 async function loadSurveyList() {
   var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/list/");
   if (!res || !res.ok) return [];
   return await res.json();
 }
-
-/* Wire "Save survey" button that lives in the Setup section.
-   The button with id="btn-save-survey" can be added to index.html
-   inside the .setup-actions div whenever needed.                  */
-document.addEventListener("mbes:auth:ready", function () {
-  var btn = document.getElementById("btn-save-survey");
-  if (!btn) return;
-  btn.addEventListener("click", function () {
-    /* chosen / CROSS_DEG etc. are in _run() scope; this button is
-       intentionally a stub — wire it once you expose those vars.   */
-    alert("Wire this button to saveSurvey(elevFile, tidFile, metaObject).");
-  });
-});

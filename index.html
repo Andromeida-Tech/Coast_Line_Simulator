@@ -355,6 +355,62 @@
     <div class="stat"><div class="stat-label">Track with data</div><div class="stat-val" id="st-usable">—</div></div>
   </div>
 
+
+  <!-- ══════════════════════════════════════════════════════════
+       DATA-USAGE CONSENT  (shown once before the dashboard opens)
+       ══════════════════════════════════════════════════════════ -->
+  <div id="terms-modal" hidden>
+    <div class="terms-card" role="dialog" aria-modal="true" aria-labelledby="terms-title">
+      <h2 id="terms-title">Data use &amp; terms</h2>
+
+      <div class="terms-body" id="terms-body">
+        <p>Before the dashboard opens, please read how your survey data is handled.</p>
+
+        <h3>What we store</h3>
+        <ul>
+          <li>The bathymetry grid files you load (the GEBCO elevation file and, if supplied, the TID file).</li>
+          <li>The survey parameters you enter: echosounder settings, region name and vehicle limits.</li>
+          <li>Your account email and the time of upload.</li>
+        </ul>
+
+        <h3>Why we store it</h3>
+        <p>
+          Uploaded grids and survey parameters are used to improve bathymetry data quality,
+          validate coverage modelling and develop the survey-planning tools. Data may be
+          processed in aggregate for research and product improvement.
+        </p>
+
+        <h3>Where it is stored</h3>
+        <p>
+          Files are uploaded directly to our object storage over an encrypted connection and are
+          linked to your account. They are not published or sold, and are not shared with third
+          parties except the infrastructure providers needed to operate the service.
+        </p>
+
+        <h3>Your choices</h3>
+        <p>
+          You can request a copy of your uploaded data, or request its deletion, by contacting us.
+          Accepting is required to open the dashboard, because planning sessions are recorded as
+          part of the dataset.
+        </p>
+
+        <p class="terms-version">Terms version <span id="terms-version-label">—</span></p>
+      </div>
+
+      <label class="terms-check">
+        <input type="checkbox" id="terms-agree">
+        <span>I have read and agree to the terms above, and I consent to my survey data being stored and used as described.</span>
+      </label>
+
+      <p class="err" id="terms-err" role="alert"></p>
+
+      <div class="terms-actions">
+        <button class="btn" id="terms-cancel" type="button">Cancel</button>
+        <button class="btn primary" id="terms-accept" type="button" disabled>Agree &amp; open dashboard</button>
+      </div>
+    </div>
+  </div>
+
 </div><!-- /#app-root -->
 
 <!-- Scripts: auth first, then app logic -->
