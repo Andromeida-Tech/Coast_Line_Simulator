@@ -18,6 +18,10 @@
   --bg:        #f7f8fa;
   --surface:   rgba(255, 255, 255, 0.94);
   --surface2:  #ffffff;
+  /* tile surface: how solid the card body is (100% = opaque), and an
+     optional frosted blur behind it. Try values live with ?tune in the URL. */
+  --tile-pct:      30%;
+  --tile-backdrop: blur(1px);
   --border:    #d6d9e3;
   --border2:   #e9ebf1;
   /* ink */
@@ -54,6 +58,10 @@
     --bg:        #030914;
     --surface:   rgba(7, 16, 38, 0.93);
     --surface2:  #0b1430;
+    /* tile surface: how solid the card body is (100% = opaque), and an
+       optional frosted blur behind it. Try values live with ?tune in the URL. */
+    --tile-pct:      30%;
+    --tile-backdrop: blur(1px);
     --border:    #1e2b50;
     --border2:   #16213f;
     --fg:        #e8ecf5;
@@ -77,6 +85,10 @@
   --bg:        #030914;
   --surface:   rgba(7, 16, 38, 0.93);
   --surface2:  #0b1430;
+  /* tile surface: how solid the card body is (100% = opaque), and an
+     optional frosted blur behind it. Try values live with ?tune in the URL. */
+  --tile-pct:      30%;
+  --tile-backdrop: blur(1px);
   --border:    #1e2b50;
   --border2:   #16213f;
   --fg:        #e8ecf5;
@@ -274,7 +286,7 @@ ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); 
 /* ── Setup screen ───────────────────────────────────────────── */
 .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
 #setup { position: absolute; inset: 0; z-index: 60; background: var(--bg); overflow-y: auto; display: flex; justify-content: center; align-items: flex-start; padding: 28px 16px; }
-.setup-card { width: min(760px, 100%); display: flex; flex-direction: column; gap: 18px; }
+.setup-card { width: min(880px, 100%); display: flex; flex-direction: column; gap: 18px; }
 .setup-card h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
 .setup-card .sub { margin: 4px 0 0; color: var(--fg2); font-size: 13px; }
 .setup-card section { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
@@ -503,30 +515,162 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 }
 
 
-/* ── Sample region cards ────────────────────────────────────── */
-.sample-note { margin: -2px 0 2px; font-size: 12px; color: var(--fg2); }
-.sample-grid {
-  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+/* ── Survey-data tiles ──────────────────────────────────────────
+   Upload tile first, then the sample regions. Card style follows
+   selected.site: big outer radius, the image inset by a small gutter with a
+   matching inner radius, a label row with an arrow, then a bold title.
+   The region detail appears over the image on hover; devices without hover
+   get it permanently, otherwise it would be unreachable there. */
+.tile-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+@media (max-width: 880px) { .tile-grid { grid-template-columns: repeat(2, 1fr); } }
+
+
+.tile {
+  --tile-r: 20px; --tile-gap: 6px;
+  position: relative; display: flex; flex-direction: column; min-width: 0;
+  padding: var(--tile-gap); margin: 0;
+  background: color-mix(in srgb, var(--surface2) var(--tile-pct), transparent);
+  -webkit-backdrop-filter: var(--tile-backdrop); backdrop-filter: var(--tile-backdrop);
+  color: inherit; font: inherit; text-align: left;
+  border: 1px solid var(--border2); border-radius: var(--tile-r);
+  box-shadow: var(--shadow); cursor: pointer;
+  transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
 }
-@media (max-width: 720px) { .sample-grid { grid-template-columns: 1fr; } }
-.sample-card {
-  display: flex; flex-direction: column; gap: 3px; min-width: 0; width: 100%;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r);
-  padding: 12px; cursor: pointer; text-align: left;
-  font: inherit; color: inherit;
-  transition: border-color .13s ease, box-shadow .13s ease, background-color .13s ease;
+.tile:hover:not(:disabled) { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
+.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* the inset image: inner radius = outer radius - gutter, so the curves nest */
+.tile-thumb {
+  position: relative; display: grid; place-items: center;
+  aspect-ratio: 1 / 1; overflow: hidden;
+  border-radius: calc(var(--tile-r) - var(--tile-gap));
+  background: var(--bg);
 }
-.sample-card:hover:not(:disabled) { border-color: var(--accent); box-shadow: var(--shadow); }
-.sample-card .sample-name { font: 600 13px var(--font); color: var(--fg); letter-spacing: -.005em; }
-.sample-card .sample-sub { font-size: 11.5px; color: var(--fg2); }
-.sample-card .sample-bounds {
-  margin-top: 2px; font: 10.5px var(--mono); color: var(--fg2); font-variant-numeric: tabular-nums;
+.tile-thumb img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; display: block;
+  transition: transform .45s cubic-bezier(.2, .7, .2, 1);
 }
-.sample-card.loaded { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 7%, transparent); }
-.sample-card.loaded .sample-name::after { content: " \2713"; color: var(--accent2); font-weight: 600; }
-.sample-card.loading { opacity: .6; cursor: progress; }
-.sample-card.unavailable, .sample-card:disabled { opacity: .55; cursor: not-allowed; }
-.sample-missing { margin: 6px 0 0; font-size: 10.5px; color: var(--warn); }
+.tile:hover .tile-thumb img { transform: scale(1.06); }
+
+.tile-body { display: flex; flex-direction: column; gap: 7px; padding: 11px 8px 7px; }
+.tile-meta {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font: 500 11px/1 var(--font); color: var(--fg2);
+}
+.tile-arrow { font-size: 13px; line-height: 1; transition: transform .2s ease, color .2s ease; }
+.tile:hover .tile-arrow { transform: translate(2px, -2px); color: var(--accent); }
+.tile-upload:hover .tile-arrow { transform: translateY(-2px); }
+.tile-name {
+  font: 700 17px/1.15 var(--font); letter-spacing: -.025em; color: var(--fg);
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* Detail over the image on hover — a gradient from the bottom, text left */
+.tile-info {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: flex-start; gap: 3px;
+  padding: 12px; text-align: left;
+  font: 500 11.5px/1.35 var(--font); color: #fff;
+  background: linear-gradient(to top, rgba(0, 12, 34, .88) 0%, rgba(0, 12, 34, .55) 45%, rgba(0, 12, 34, 0) 75%);
+  opacity: 0; transition: opacity .2s ease;
+}
+.tile-bounds { font: 10.5px var(--mono); opacity: .85; font-variant-numeric: tabular-nums; }
+.tile:hover .tile-info, .tile:focus-visible .tile-info { opacity: 1; }
+
+/* Selected sample */
+.tile.loaded { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2), var(--shadow); }
+.tile.loaded .tile-name::after { content: "\00a0\2713"; color: var(--accent2); }
+.tile.loaded .tile-meta > span:first-child::after { content: " \00b7  selected"; color: var(--accent2); }
+.tile.loading { opacity: .6; cursor: progress; }
+.tile:disabled, .tile.unavailable { opacity: .5; cursor: not-allowed; }
+.tile.unavailable .tile-thumb::after {
+  content: "Not added yet"; position: absolute; inset: auto 0 10px 0;
+  font: 500 11px var(--font); color: #fff; text-align: center;
+}
+
+/* Upload tile: a dashed well inside the same card frame */
+.tile-upload .tile-thumb {
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg));
+  outline: 1.5px dashed color-mix(in srgb, var(--fg2) 45%, transparent);
+  outline-offset: -8px;
+}
+.tile-plus {
+  width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface2); box-shadow: var(--shadow);
+  font: 300 30px/1 var(--font); color: var(--fg);
+  transition: transform .2s ease, background-color .2s ease, color .2s ease;
+}
+.tile-upload:hover .tile-plus { transform: scale(1.08); background: var(--accent); color: var(--accent-fg); }
+.tile-upload .tile-info {
+  justify-content: center; align-items: center; text-align: center;
+  background: color-mix(in srgb, #00153b 90%, transparent);
+  font-size: 11px; gap: 2px;
+}
+.tile-info b { font-family: var(--mono); font-weight: 600; font-size: 10.5px; }
+.tile-info-sub { margin-top: 6px; opacity: .8; font-size: 10px; }
+.tile-upload.dragover { border-color: var(--accent); }
+.tile-upload.dragover .tile-thumb { outline-color: var(--accent); }
+.tile-summary {
+  display: none; padding: 14px; text-align: center;
+  font: 10.5px/1.55 var(--mono); color: var(--fg2); word-break: break-all; white-space: pre-line;
+}
+.tile-upload.has-files .tile-plus { display: none; }
+.tile-upload.has-files .tile-summary { display: block; }
+.tile-upload.has-files { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2), var(--shadow); }
+
+/* No hover (touch): keep the sample detail visible as the bottom gradient,
+   and show the upload formats as a strip so the + stays visible */
+@media (hover: none) {
+  .tile-info { opacity: 1; }
+  /* one compact line of extensions under the +, not the full list */
+  .tile-upload .tile-info {
+    inset: auto 0 0 0; padding: 22px 8px 9px; font-size: 10px;
+    flex-direction: row; flex-wrap: wrap; justify-content: center; gap: 2px 6px;
+    background: linear-gradient(to top, rgba(0, 12, 34, .9), rgba(0, 12, 34, 0));
+  }
+  .tile-upload .fmt { font-size: 0; }
+  .tile-upload .fmt b { font-size: 10px; }
+  .tile-upload .tile-info-sub { flex-basis: 100%; margin-top: 2px; text-align: center; }
+}
+
+/* Clear button on the upload tile (rule 6). It sits in a wrapper beside the
+   tile, so the lift moves to the wrapper; otherwise hovering the × would
+   un-hover the tile and make it jump. */
+.tile-wrap { position: relative; display: flex; min-width: 0; transition: transform .2s ease; }
+.tile-wrap > .tile { flex: 1; }
+.tile-wrap > .tile:hover:not(:disabled) { transform: none; }
+.tile-wrap:hover { transform: translateY(-3px); }
+.tile-clear {
+  position: absolute; top: 14px; right: 14px; z-index: 2;
+  width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--surface2); color: var(--fg); box-shadow: var(--shadow);
+  font: 400 17px/1 var(--font); transition: background-color .15s ease, color .15s ease;
+}
+.tile-clear[hidden] { display: none; }
+.tile-clear:hover { background: var(--danger); color: var(--danger-fg); }
+.tile-summary { text-align: left; }
+
+
+/* ── Alert strip at the top of a setup pane ─────────────────── */
+.setup-alert {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 12px;
+  border: 1px solid var(--warn); border-radius: var(--r);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  font-size: 12.5px; color: var(--fg); line-height: 1.45;
+}
+.setup-alert[hidden] { display: none; }
+.setup-alert-icon {
+  flex: none; width: 18px; height: 18px; border-radius: 50%; margin-top: 1px;
+  display: grid; place-items: center;
+  background: var(--warn); color: var(--bg); font: 700 12px var(--font);
+}
+.setup-alert-x {
+  flex: none; margin-left: auto; border: 0; background: transparent; cursor: pointer;
+  color: var(--fg2); font: 400 17px/1 var(--font); padding: 0 2px;
+}
+.setup-alert-x:hover { color: var(--fg); }
 
 
 /* ── Collapsible card header ────────────────────────────────── */
@@ -566,41 +710,215 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 /* .btn is flex:1 for the dashboard toolbar; here buttons size to content */
 .setup-foot .setup-actions .btn { flex: 0 0 auto; padding: 9px 20px; font-size: 13px; }
 
-/* ── Echosounder preset cards ───────────────────────────────── */
-.sonar-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; }
-.sonar-card {
-  display: flex; flex-direction: column; gap: 3px; text-align: left; min-width: 0;
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r);
-  padding: 14px; cursor: pointer; font: inherit; color: inherit;
-  transition: border-color .13s ease, box-shadow .13s ease, background-color .13s ease;
-}
-.sonar-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
-.sonar-card[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 7%, transparent);
-}
-.sonar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
-.sonar-name { font: 600 13.5px var(--font); color: var(--fg); min-width: 0; }
-.sonar-edit {
-  flex: none; width: 26px; height: 26px; margin: -3px -3px 0 0;
-  display: grid; place-items: center; padding: 0;
-  border: 1px solid var(--border); border-radius: var(--r-sm);
-  background: transparent; color: var(--fg2); cursor: pointer;
-  transition: background-color .13s ease, color .13s ease, border-color .13s ease;
-}
-.sonar-edit:hover { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-.sonar-edit svg { width: 14px; height: 14px; display: block; }
-.sonar-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sonar-name::after { content: ""; }
-.sonar-card[aria-pressed="true"] .sonar-name::after { content: "\00a0\2713"; color: var(--accent); }
-.sonar-sub { font-size: 11.5px; color: var(--fg2); }
-.sonar-specs { margin-top: 6px; font: 10.5px var(--mono); color: var(--fg2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sonar-card.add {
-  align-items: center; justify-content: center; text-align: center;
-  border-style: dashed; min-height: 108px; gap: 6px; color: var(--fg2);
-}
-.sonar-card.add .plus { font-size: 26px; line-height: 1; font-weight: 300; }
-.sonar-card.add:hover { color: var(--fg); }
+/* ── Echosounder cards ──────────────────────────────────────────
+   Same tile design as the Survey data step (see .tile): product photo in
+   the inset frame, label row, bold name. The pencil floats on the photo. */
+.sonar-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+@media (max-width: 880px) { .sonar-grid { grid-template-columns: repeat(2, 1fr); } }
 
-.drop .drop-fmts { display: block; margin-top: 7px; font-size: 11px; color: var(--fg2); opacity: .85; }
-.drop .drop-fmts b { color: var(--fg2); font-weight: 600; }
+/* product shots are on white, so the frame is white in both themes */
+.sonar-card .tile-thumb.photo { background: #fff; }
+.sonar-card[aria-pressed="true"] { border-color: var(--accent2); box-shadow: 0 0 0 1px var(--accent2), var(--shadow); }
+.sonar-card[aria-pressed="true"] .tile-name::after { content: "\00a0\2713"; color: var(--accent2); }
+.sonar-card[aria-pressed="true"] .tile-meta > span:first-child::after { content: " \00b7  selected"; color: var(--accent2); }
+.sonar-edit {
+  position: absolute; top: 14px; right: 14px; z-index: 2;
+  width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--surface2); color: var(--fg); box-shadow: var(--shadow);
+  transition: background-color .15s ease, color .15s ease, transform .15s ease;
+}
+.sonar-edit:hover { background: var(--accent); color: var(--accent-fg); transform: scale(1.08); }
+.sonar-edit svg { width: 14px; height: 14px; display: block; }
+.tile-specs { font: 10.5px var(--mono); opacity: .9; }
+
+
+/* ── Wireframe-sea background (sign-in and setup screens) ──────────
+   A still image rendered once offline, in the style of elektrokid.be:
+   no script, no WebGL, nothing running. The browser downloads only the
+   image for the active theme (~65 KB light, ~105 KB dark). Its top edge
+   is exactly --bg, so it melts into the page colour above the horizon.
+   If --bg ever changes, re-render the images to match. */
+#auth-overlay, #setup {
+  background: var(--bg) url("assets/bg/waves-light.webp") center bottom / cover no-repeat;
+}
+:root[data-theme="dark"] #auth-overlay,
+:root[data-theme="dark"] #setup { background-image: url("assets/bg/waves-dark.webp"); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) #auth-overlay,
+  :root:not([data-theme="light"]) #setup { background-image: url("assets/bg/waves-dark.webp"); }
+}
+
+/* ── Tile steps sit straight on the background ─────────────────
+   The section wrapping the tiles on Survey data and Echosounder has no
+   fill, border or padding, so the tiles float on the sea. Parameters
+   keeps its cards: form fields need a solid surface behind them. */
+.setup-pane[data-tab="data"] > section,
+.setup-pane[data-tab="sonar"] > section {
+  background: transparent; border-color: transparent; box-shadow: none; padding: 0;
+}
+
+/* Region name: a slim pill beside Open dashboard */
+.setup-foot .setup-actions { gap: 10px; }
+.region-field {
+  display: flex; align-items: center; gap: 8px; flex: 0 1 300px; min-width: 0;
+  height: 38px; padding: 0 14px; cursor: text;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 999px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.region-field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.region-field > span {
+  flex: none; font: 600 10.5px var(--font); letter-spacing: .06em;
+  text-transform: uppercase; color: var(--fg2);
+}
+.setup-card .region-field input {
+  flex: 1; min-width: 0; width: auto; height: 100%; padding: 0;
+  border: 0; outline: 0; background: transparent;
+  font: 13px var(--font); color: var(--fg);
+}
+.setup-card .region-field input::placeholder { color: var(--fg2); opacity: .7; }
+@media (max-width: 520px) { .region-field { flex-basis: 100%; } }
+
+/* Phones: two tiles per row rather than one huge tile per screen, and no
+   email in the top bar, where it ran into the logo. */
+@media (max-width: 520px) {
+  .tile-grid, .sonar-grid { gap: 10px; }
+  .tile { --tile-r: 16px; --tile-gap: 5px; }
+  .tile-name { font-size: 14.5px; }
+  .tb-actions #user-email { display: none; }
+}
+
+/* ── Echosounder editor ─────────────────────────────────────────
+   Normal: model cards in a 4-column grid. Editing: only the card being
+   edited stays, in the first column, and the editor fills the rest. The
+   move itself is animated in app.js (sonarLayout). */
+.sonar-editor {
+  display: none; flex-direction: column; gap: 14px; min-width: 0;
+  padding: 16px 18px 14px;
+  background: color-mix(in srgb, var(--surface2) var(--tile-pct), transparent);
+  -webkit-backdrop-filter: var(--tile-backdrop); backdrop-filter: var(--tile-backdrop);
+  border: 1px solid var(--border2);
+  border-radius: 20px; box-shadow: var(--shadow);
+}
+.sonar-grid.editing { grid-template-columns: minmax(190px, 1fr) minmax(0, 3fr); align-items: start; }
+.sonar-grid.editing > .sonar-card:not(.active) { display: none; }
+.sonar-grid.editing > .sonar-editor { display: flex; }
+.sonar-grid.editing > .sonar-card.active { cursor: default; }
+.sonar-grid.editing > .sonar-card.active:hover { transform: none; }
+.sonar-grid.editing > .sonar-card.active .sonar-edit { display: none; }
+
+.se-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.se-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.se-kind { font: 500 11px var(--font); color: var(--fg2); }
+.setup-card .se-name {
+  width: 100%; padding: 2px 0; border: 0; border-bottom: 1px dashed var(--border);
+  background: transparent; color: var(--fg); outline: 0;
+  font: 700 19px/1.2 var(--font); letter-spacing: -.02em;
+}
+.setup-card .se-name:focus { border-bottom-color: var(--accent); }
+.setup-card .se-name[readonly] { border-bottom-color: transparent; }
+.se-close {
+  flex: none; width: 30px; height: 30px; border-radius: 50%; border: 0; padding: 0;
+  display: grid; place-items: center; cursor: pointer;
+  background: var(--bg); color: var(--fg); font: 400 18px/1 var(--font);
+  transition: background-color .15s ease, color .15s ease;
+}
+.se-close:hover { background: var(--border); }
+.se-params { gap: 12px 14px; }
+.se-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border2); padding-top: 12px; }
+.se-foot #se-done { margin-left: auto; padding: 7px 18px; }
+.se-foot [hidden] { display: none; }
+
+@media (max-width: 720px) {
+  .sonar-grid.editing { grid-template-columns: 1fr; }
+  .sonar-grid.editing > .sonar-card.active { max-width: 240px; }
+}
+
+/* Generic thumbnail for custom models (inline SVG, follows the theme) */
+.tile-thumb.generic {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent2) 4%, var(--bg)) 0%,
+                                       color-mix(in srgb, var(--accent2) 14%, var(--bg)) 100%);
+}
+.sonar-generic { position: absolute; inset: 8%; width: 84%; height: 84%; color: var(--accent2);
+  transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
+.tile:hover .sonar-generic { transform: scale(1.06); }
+.sonar-generic .sg-rays line { stroke: var(--accent2); stroke-opacity: .45; stroke-width: 1.6; }
+.sonar-generic .sg-bed { fill: none; stroke: var(--fg2); stroke-width: 2.5; stroke-dasharray: 2 6; stroke-linecap: round; }
+.sonar-generic .sg-cable { fill: none; stroke: var(--fg); stroke-width: 5; stroke-linecap: round; opacity: .85; }
+.sonar-generic .sg-body { fill: var(--fg); }
+.sonar-generic .sg-plate { fill: color-mix(in srgb, var(--fg) 72%, var(--bg)); }
+.sonar-generic .sg-led { fill: var(--accent2); }
+
+/* ── Optional settings beside Open dashboard ───────────────────── */
+.setup-foot .setup-actions { flex-wrap: wrap; align-items: center; }
+.opt-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.opt-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 999px;
+  font: 500 12.5px var(--font); color: var(--fg); cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease;
+}
+.opt-chip:hover { border-color: var(--accent); }
+.opt-chip input[type=checkbox] { margin: 0; accent-color: var(--accent); }
+.opt-chip em { font-style: normal; font-size: 11px; color: var(--fg2); }
+.opt-chip.on { border-color: var(--accent2); }
+.setup-foot #btn-open { margin-left: auto; }
+@media (max-width: 720px) { .setup-foot #btn-open { margin-left: 0; } }
+
+/* ── ⓘ info buttons and their popover ──────────────────────────
+   Instructions that used to sit on screen live behind these. One shared
+   popover (built in app.js) shows the text: hover with a mouse, tap on
+   touch, focus with the keyboard. */
+.info {
+  position: relative; display: inline-block; flex: none;
+  width: 16px; height: 16px; margin: 0 0 0 5px; padding: 0; border-radius: 50%;
+  /* A button lines up by the text inside it, which is centred in the
+     circle; with the surrounding font inherited, baseline alignment puts the
+     circle on the middle of the letters beside it. */
+  overflow: hidden; vertical-align: baseline;
+  border: 1px solid color-mix(in srgb, var(--fg2) 55%, transparent);
+  background: transparent; color: var(--fg2); cursor: help;
+  font: inherit;                                           /* buttons ignore the text size around them unless told */
+  text-indent: -9999px; white-space: nowrap;               /* the letter is hidden; the glyph below is drawn */
+  letter-spacing: 0; text-transform: none;
+  transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+/* A drawn info glyph (dot + stem with feet) instead of the font's "i",
+   which is only a thin bar at this size. Painted with currentColor, so it
+   follows hover and both themes. */
+.info::before {
+  content: ""; position: absolute; inset: 19%;          /* sized from the circle itself, so it scales with every ⓘ size */
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='3.3' r='2'/%3E%3Cpath d='M5 6.3h4.6v6h1.6V14.4H4.7v-2.1h1.8V8.4H5z'/%3E%3C/svg%3E") center / contain no-repeat;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='3.3' r='2'/%3E%3Cpath d='M5 6.3h4.6v6h1.6V14.4H4.7v-2.1h1.8V8.4H5z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.info:hover, .info[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.info:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.info .info-text { display: none; }
+.setup-card h1 .info { width: 19px; height: 19px; margin-left: 7px; }
+.opt-bar > .info { width: 20px; height: 20px; margin-left: 2px; }
+
+.info-pop {
+  position: fixed; z-index: 100001; left: 0; top: 0;
+  max-width: min(300px, calc(100vw - 16px)); padding: 10px 12px;
+  border-radius: 10px; background: var(--fg); color: var(--bg);
+  box-shadow: var(--shadow-lg);
+  font: 400 12px/1.5 var(--font); letter-spacing: 0; text-transform: none; text-align: left;
+  animation: info-in .14s ease-out;
+}
+.info-pop[hidden] { display: none; }
+.info-pop b { font-weight: 700; }
+/* the little pointer, aimed at the ⓘ */
+.info-pop::before {
+  content: ""; position: absolute; left: var(--arrow-x, 50%); width: 10px; height: 10px;
+  background: inherit; transform: translateX(-50%) rotate(45deg); border-radius: 2px;
+}
+.info-pop[data-side="below"]::before { top: -4px; }
+.info-pop[data-side="above"]::before { bottom: -4px; }
+@keyframes info-in { from { opacity: 0; transform: translateY(-3px); } }
+@media (prefers-reduced-motion: reduce) { .info-pop { animation: none; } }
+/* Measured nudges where baseline alignment can't apply or the font differs:
+   the 3D labels are flex rows (vertical-align is ignored there), and the
+   Region data headings are larger mixed-case text. */
+#v3d .mini .info { top: -4px; }
+.drawer-card h3 .info { top: 1.5px; }

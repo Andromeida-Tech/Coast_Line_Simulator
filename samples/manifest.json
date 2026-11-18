@@ -8,7 +8,8 @@
       "bounds": "7.9–12.0°N · 71.6–74.2°E",
       "elev": "gebco_2026_n12.0_s7.9_w71.6_e74.2.nc",
       "tid": "gebco_2026_tid_n12.0_s7.9_w71.6_e74.2.nc",
-      "size": "1.9 MB"
+      "size": "1.9 MB",
+      "thumb": "thumb_lakshadweep.jpg"
     },
     {
       "id": "maharashtra",
@@ -17,7 +18,8 @@
       "bounds": "15.5–20.5°N · 71.0–74.5°E",
       "elev": "gebco_2026_n20.5_s15.5_w71.0_e74.5.nc",
       "tid": "gebco_2026_tid_n20.5_s15.5_w71.0_e74.5.nc",
-      "size": "3.1 MB"
+      "size": "3.1 MB",
+      "thumb": "thumb_maharashtra.jpg"
     },
     {
       "id": "gujarat",
@@ -26,7 +28,8 @@
       "bounds": "19.5–24.5°N · 65.5–74.0°E",
       "elev": "gebco_2026_n24.5_s19.5_w65.5_e74.0.nc",
       "tid": "gebco_2026_tid_n24.5_s19.5_w65.5_e74.0.nc",
-      "size": "7.4 MB"
+      "size": "7.4 MB",
+      "thumb": "thumb_gujarat.jpg"
     }
   ]
 }

@@ -143,15 +143,15 @@
       <div id="toolpanels">
 
       <div id="panel" class="card">
-        <h2>Survey controls</h2>
+        <h2>Survey controls <button type="button" class="info" aria-label="How to use the map" aria-expanded="false">i<span class="info-text" id="panel-help" hidden></span></button></h2>
         <div class="hint" id="region-name"></div>
         <div class="row">
           <div class="ctrl"><label for="inp-depth">Depth (m)</label><input type="number" id="inp-depth" min="1" max="300" step="1" value="15"></div>
           <div class="ctrl"><label for="inp-speed">Speed (m/s)</label><input type="number" id="inp-speed" min="0.1" max="10" step="0.1" value="0.5"></div>
         </div>
         <div class="row">
-          <div class="ctrl"><label for="inp-simspeed" title="Simulation speed as a multiple of real time">Playback (×)</label><input type="number" id="inp-simspeed" min="1" max="1000" step="10" value="200"></div>
-          <div class="ctrl"><label for="inp-stripx" title="Display only: widens the drawn strips so they stay visible when zoomed out. Stats stay true to scale.">Strip display (×)</label><input type="number" id="inp-stripx" min="1" max="200" step="1" value="1"></div>
+          <div class="ctrl"><label for="inp-simspeed">Playback (×) <button type="button" class="info" aria-label="About playback speed" aria-expanded="false">i<span class="info-text" hidden>Simulation speed as a multiple of real time.</span></button></label><input type="number" id="inp-simspeed" min="1" max="1000" step="10" value="200"></div>
+          <div class="ctrl"><label for="inp-stripx">Strip display (×) <button type="button" class="info" aria-label="About strip display" aria-expanded="false">i<span class="info-text" hidden>Display only: widens the drawn strips so they stay visible when zoomed out. Stats stay true to scale.</span></button></label><input type="number" id="inp-stripx" min="1" max="200" step="1" value="1"></div>
         </div>
         <p class="hint" id="msg"></p>
         <div class="row">
@@ -194,9 +194,9 @@
             <div class="ctrl" id="ms-space-wrap" hidden><label for="ms-space-m">Spacing (m)</label><input type="number" id="ms-space-m" min="2" max="2000" step="1" value="30"></div>
           </div>
           <div class="row">
-            <div class="ctrl"><label for="ms-overlap" title="Share of each swath that overlaps its neighbour">Overlap (%)</label><input type="number" id="ms-overlap" min="0" max="80" step="5" value="20"></div>
-            <div class="ctrl"><label for="ms-turn" title="Vehicle turning rate, used for turn time">Turn rate (°/s)</label><input type="number" id="ms-turn" min="1" max="180" step="1" value="15"></div>
-            <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross" title="Cross-line spacing as a multiple of the main line spacing">Cross-line (×)</label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
+            <div class="ctrl"><label for="ms-overlap">Overlap (%) <button type="button" class="info" aria-label="About overlap" aria-expanded="false">i<span class="info-text" hidden>Share of each swath that overlaps its neighbour.</span></button></label><input type="number" id="ms-overlap" min="0" max="80" step="5" value="20"></div>
+            <div class="ctrl"><label for="ms-turn">Turn rate (°/s) <button type="button" class="info" aria-label="About turn rate" aria-expanded="false">i<span class="info-text" hidden>Vehicle turning rate, used for turn time.</span></button></label><input type="number" id="ms-turn" min="1" max="180" step="1" value="15"></div>
+            <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross">Cross-line (×) <button type="button" class="info" aria-label="About cross-line spacing" aria-expanded="false">i<span class="info-text" hidden>Cross-line spacing as a multiple of the main line spacing.</span></button></label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
           </div>
         </div>
       </div>
@@ -270,18 +270,18 @@
     <!-- 3D patch view -->
     <div id="v3d" class="card" hidden>
       <div class="head">
-        <h3>3D survey patch</h3>
+        <h3>3D survey patch <button type="button" class="info" aria-label="How to use the 3D view" aria-expanded="false">i<span class="info-text" hidden>Drag to rotate · scroll to zoom · double-click to reset.</span></button></h3>
         <div class="seg" role="group" aria-label="3D extent">
           <button type="button" id="btn-3d-follow" aria-pressed="true">Follow</button>
           <button type="button" id="btn-3d-whole" aria-pressed="false">Whole route</button>
         </div>
-        <label class="mini" title="Width of the 3D window while following the vehicle">Span km <input type="number" id="inp-span" min="0.2" max="200" step="0.5" value="3"></label>
-        <label class="mini" title="Vertical exaggeration. Leave empty for automatic.">Vert × <input type="number" id="inp-ve" min="1" max="500" step="1" placeholder="auto"></label>
+        <label class="mini">Span km <button type="button" class="info" aria-label="About span" aria-expanded="false">i<span class="info-text" hidden>Width of the 3D window while following the vehicle.</span></button> <input type="number" id="inp-span" min="0.2" max="200" step="0.5" value="3"></label>
+        <label class="mini">Vert × <button type="button" class="info" aria-label="About vertical exaggeration" aria-expanded="false">i<span class="info-text" hidden>Vertical exaggeration. Leave empty for automatic.</span></button> <input type="number" id="inp-ve" min="1" max="500" step="1" placeholder="auto"></label>
         <button class="btn sm" id="btn-3d-big" type="button" title="Make the 3D panel fill the map area">⤢</button>
         <button class="btn sm" id="btn-3d-close" type="button" aria-label="Close 3D view">✕</button>
       </div>
       <canvas id="cv-3d"></canvas>
-      <div class="lab" id="lab-3d">Drag to rotate · scroll to zoom · double-click to reset</div>
+      <div class="lab" id="lab-3d"></div>
     </div>
 
     <!-- Region data drawer -->
@@ -289,14 +289,11 @@
       <div class="drawer-card" role="dialog" aria-modal="true" aria-label="Region data and notes">
         <div class="drawer-head"><h2 id="dr-title">Region data &amp; notes</h2><button class="btn" id="btn-dr-close" type="button">Close</button></div>
         <section>
-          <h3>How far offshore each depth is</h3>
-          <p>Distance from the nearest land, in km, of seabed cells at each depth, split into latitude bands. Large number is the median, small numbers are the 10th and 90th percentile. Computed from the grid cells, not along profile lines.</p>
+          <h3>How far offshore each depth is <button type="button" class="info" aria-label="How to read this table" aria-expanded="false">i<span class="info-text" hidden>Distance from the nearest land, in km, of seabed cells at each depth, split into latitude bands. Large number is the median, small numbers are the 10th and 90th percentile. Computed from the grid cells, not along profile lines.<br><br>Dashes mean too few cells at that depth in the band, usually because the band runs out of the data box first.</span></button></h3>
           <div class="tablewrap"><table id="tbl-km"></table></div>
-          <p class="foot">Dashes mean too few cells at that depth in the band, usually because the band runs out of the data box first.</p>
         </section>
         <section>
-          <h3>Depth at a fixed distance from shore</h3>
-          <p>Median depth in metres of the cells at that distance from land, with the 10th to 90th percentile below it.</p>
+          <h3>Depth at a fixed distance from shore <button type="button" class="info" aria-label="How to read this table" aria-expanded="false">i<span class="info-text" hidden>Median depth in metres of the cells at that distance from land, with the 10th to 90th percentile below it.</span></button></h3>
           <div class="tablewrap"><table id="tbl-depth"></table></div>
         </section>
         <section>
@@ -336,85 +333,102 @@
             <span class="brand-rule" aria-hidden="true"></span>
             <span class="brand-sub">Maritime Solutions</span>
           </div>
-          <h1>MBES Survey Planner</h1>
-          <p class="sub">Load a GEBCO region, set your echosounder, then open the dashboard. Grids are processed in your browser; once you accept the data-usage terms they are also saved to your account.</p>
+          <h1>MBES Survey Planner </h1>
         </div>
         <nav class="setup-tabs" id="setup-tabs" role="tablist" aria-label="Setup steps">
           <button class="setup-tab" type="button" role="tab" data-tab="data"   aria-selected="true">Survey data</button>
           <button class="setup-tab" type="button" role="tab" data-tab="sonar"  aria-selected="false">Echosounder</button>
-          <button class="setup-tab" type="button" role="tab" data-tab="params" aria-selected="false">Parameters</button>
         </nav>
 
         <div class="setup-pane" data-tab="data">
+        <div class="setup-alert" id="data-alert" hidden role="alert">
+          <span class="setup-alert-icon" aria-hidden="true">!</span>
+          <span id="data-alert-text"></span>
+          <button type="button" class="setup-alert-x" id="data-alert-close" aria-label="Dismiss">×</button>
+        </div>
         <section>
-          <h3>Seabed data</h3>
-          <label class="drop" id="drop">
-            <input type="file" id="in-files" accept=".nc,.nc4,.cdf,.asc,.xyz,.csv,.txt" multiple hidden>
-            <b>Choose your grid files</b> or drop them here<br>
-            <span>The elevation grid and, optionally, the TID (source identifier) grid. Order does not matter.</span>
-            <span class="drop-fmts">NetCDF <b>.nc</b> · Esri ASCII <b>.asc</b> · XYZ <b>.xyz .csv .txt</b> (text grids up to 40&nbsp;MB)</span>
-          </label>
-          <ul class="files" id="file-status"></ul>
-          <div><label class="lbl" for="in-region">Region name (optional)</label><input type="text" id="in-region" placeholder="e.g. Maharashtra west coast"></div>
-        </section>
-        <section id="samples">
-          <h3>Or explore with sample data</h3>
-          <p class="sample-note">
-            Prepared GEBCO extracts for trying the planner without your own grids.
-            Sample data is read in your browser only — nothing is uploaded or saved to your account.
-            Bathymetry from the <a href="https://www.gebco.net" target="_blank" rel="noopener">GEBCO_2026 Grid</a>.
-          </p>
-          <div class="sample-grid" id="sample-grid"></div>
+          <input type="file" id="in-files" accept=".nc,.nc4,.cdf,.asc,.xyz,.csv,.txt" multiple hidden>
+          <div class="tile-grid" id="data-tiles">
+            <!-- wrapper so the clear button can sit on the tile without nesting buttons -->
+            <div class="tile-wrap" id="tile-upload-wrap">
+            <button class="tile-clear" id="tile-clear" type="button" hidden title="Clear your files" aria-label="Clear your files">&times;</button>
+            <button class="tile tile-upload" id="tile-upload" type="button">
+              <span class="tile-thumb">
+                <span class="tile-plus" aria-hidden="true">+</span>
+                <span class="tile-summary" id="tile-upload-summary"></span>
+                <span class="tile-info">
+                  <span class="fmt">NetCDF <b>.nc</b></span>
+                  <span class="fmt">Esri ASCII <b>.asc</b></span>
+                  <span class="fmt">XYZ <b>.xyz .csv .txt</b></span>
+                  <span class="tile-info-sub">text grids up to 40&nbsp;MB</span>
+                </span>
+              </span>
+              <span class="tile-body">
+                <span class="tile-meta"><span>Your data</span><span class="tile-arrow" aria-hidden="true">&#8593;</span></span>
+                <span class="tile-name" id="tile-upload-name">Upload your grids</span>
+              </span>
+            </button>
+            </div>
+            <!-- sample tiles are appended after this by initSamples() -->
+          </div>
           <p class="err" id="sample-err"></p>
         </section>
         </div>
 
         <div class="setup-pane" data-tab="sonar" hidden>
         <section>
-          <h3>Choose an echosounder</h3>
-          <p class="hint">Pick the model you are planning for, or define your own. Every value stays editable on the next step.</p>
-          <div class="sonar-grid" id="sonar-grid"></div>
+          <h3>Choose an echosounder <button type="button" class="info" aria-label="How to choose an echosounder" aria-expanded="false">i<span class="info-text" hidden>Click a model to use it, or its pencil to adjust the parameters. Add your own with +.</span></button></h3>
+          <div class="sonar-grid" id="sonar-grid">
+            <!-- model cards are inserted before the editor by buildSonarCards() -->
+            <!-- a div, not a section: ".setup-card section" would restyle it and keep it visible -->
+            <div class="sonar-editor" id="sonar-editor" role="region" aria-label="Echosounder parameters">
+              <div class="se-head">
+                <div class="se-title">
+                  <span class="se-kind" id="se-kind">Editing</span>
+                  <input class="se-name" id="se-name" type="text" maxlength="60" aria-label="Echosounder name" autocomplete="off">
+                </div>
+                <button class="se-close" id="se-close" type="button" aria-label="Close the editor" title="Close">&times;</button>
+              </div>
+              <div class="params se-params">
+                <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
+                <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
+                <div class="ctrl"><label for="p-cross">Across-track swath (°)</label><input type="number" id="p-cross" value="80" min="5" max="170" step="1"></div>
+                <div class="ctrl"><label for="p-beams">RX beams / elements</label><input type="number" id="p-beams" value="16" min="2" max="512" step="1"></div>
+                <div class="ctrl"><label for="p-range">Max range (m)</label><input type="number" id="p-range" value="100" min="1" step="1"></div>
+                <div class="ctrl"><label for="p-rating">Vehicle depth rating (m)</label><input type="number" id="p-rating" value="300" min="1" step="1"></div>
+                <div class="ctrl"><label for="p-ping">Ping-rate cap (Hz) <button type="button" class="info" aria-label="About the ping-rate cap" aria-expanded="false">i<span class="info-text" hidden>Upper limit on ping rate. The physical limit 1500 / (2 × slant range) is applied as well.</span></button></label><input type="number" id="p-ping" value="10" min="0.1" step="0.5"></div>
+                <div class="ctrl"><label for="p-sound">Sound speed (m/s)</label><input type="number" id="p-sound" value="1500" min="1400" max="1600" step="1"></div>
+              </div>
+              <div class="se-foot">
+                <button class="btn sm" id="se-reset" type="button">Reset to defaults</button>
+                <button class="btn sm danger" id="se-delete" type="button">Delete</button>
+                <button class="btn primary sm" id="se-done" type="button">Done</button>
+              </div>
+            </div>
+          </div>
         </section>
         </div>
 
-        <div class="setup-pane" data-tab="params" hidden>
-        <section>
-          <div class="card-head">
-            <h3>Echosounder parameters</h3>
-            <button class="btn sm" id="btn-sonar-change" type="button">Change model</button>
-          </div>
-          <p class="hint" id="sonar-chosen">No model selected</p>
-          <div class="setup-actions" id="sonar-edit-wrap" hidden>
-            <button class="btn sm" id="btn-sonar-edit" type="button">Edit parameters</button>
-          </div>
-          <div id="sonar-fields" hidden>
-          <div class="params">
-            <div class="ctrl"><label for="p-freq">Frequency (kHz)</label><input type="number" id="p-freq" value="240" min="1" step="1"></div>
-            <div class="ctrl"><label for="p-along">Along-track beam (°)</label><input type="number" id="p-along" value="4" min="0.1" max="90" step="0.1"></div>
-            <div class="ctrl"><label for="p-cross">Across-track swath (°)</label><input type="number" id="p-cross" value="80" min="5" max="170" step="1"></div>
-            <div class="ctrl"><label for="p-beams">RX beams / elements</label><input type="number" id="p-beams" value="16" min="2" max="512" step="1"></div>
-            <div class="ctrl"><label for="p-range">Max range (m)</label><input type="number" id="p-range" value="100" min="1" step="1"></div>
-            <div class="ctrl"><label for="p-rating">Vehicle depth rating (m)</label><input type="number" id="p-rating" value="300" min="1" step="1"></div>
-            <div class="ctrl"><label for="p-ping" title="Upper limit on ping rate. The physical limit 1500 / (2 × slant range) is applied as well.">Ping-rate cap (Hz)</label><input type="number" id="p-ping" value="10" min="0.1" step="0.5"></div>
-            <div class="ctrl"><label for="p-sound">Sound speed (m/s)</label><input type="number" id="p-sound" value="1500" min="1400" max="1600" step="1"></div>
-          </div>
-          <div class="setup-actions"><button class="btn sm" id="btn-reset-sonar" type="button">Reset to 240 kHz default</button></div>
-          </div><!-- /#sonar-fields -->
-        </section>
-        <section>
-          <h3>Place labels (optional)</h3>
-          <label class="check"><input type="checkbox" id="chk-builtin" checked> Use the built-in list of ports and towns (<span id="n-builtin">0</span> places worldwide)</label>
-          <label class="drop" id="drop-places">
-            <input type="file" id="in-places" accept=".json,application/json" hidden>
-            <b>Add your own places.json</b> <span>(optional)</span>
-          </label>
-          <div class="lab" id="places-status"></div>
-        </section>
-        </div>
 
         <footer class="setup-foot">
         <p class="err" id="setup-err" role="alert"></p>
         <div class="setup-actions">
+          <!-- optional settings, all used only when the dashboard opens -->
+          <div class="opt-bar" role="group" aria-label="Optional settings">
+            <label class="region-field" for="in-region">
+              <span>Region</span>
+              <input type="text" id="in-region" placeholder="name (optional)" autocomplete="off">
+            </label>
+            <label class="opt-chip">
+              <input type="checkbox" id="chk-builtin" checked>
+              <span>Ports &amp; towns <em id="n-builtin">0</em></span>
+            </label>
+            <label class="opt-chip" id="drop-places">
+              <input type="file" id="in-places" accept=".json,application/json" hidden>
+              <span id="places-status">+ places.json</span>
+            </label>
+            <button type="button" class="info" aria-label="About these options" aria-expanded="false">i<span class="info-text" hidden>All optional. <b>Region</b> names the area on the dashboard. <b>Ports &amp; towns</b> labels the built-in ports and towns on the map. <b>places.json</b> adds your own place labels: a list of name, lat and lon.</span></button>
+          </div>
           <button class="btn primary" id="btn-open" type="button" disabled>Open dashboard</button>
           <button class="btn" id="btn-setup-cancel" type="button" hidden>Back to dashboard</button>
         </div>
@@ -498,5 +512,7 @@
 <!-- Scripts: auth first, then app logic -->
 <script src="auth.js"></script>
 <script src="app.js"></script>
+<!-- tile-surface tuner: only fetched when the URL contains ?tune -->
+<script>if (/[?&]tune\b/.test(location.search)) { var t = document.createElement("script"); t.src = "tune.js"; document.body.appendChild(t); }</script>
 </body>
 </html>

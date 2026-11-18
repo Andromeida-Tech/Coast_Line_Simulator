@@ -131,9 +131,16 @@ function niceNum(m) {
   var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
   return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
 }
+/* The map instructions sit behind the ⓘ on "Survey controls", and change
+   with the planning mode (waypoints or survey zone). */
+function setPanelHelp() {
+  var h = $("panel-help");
+  if (h) h.innerHTML = DEFAULT_MSG;
+  if (window.mbesInfoRefresh) window.mbesInfoRefresh();
+}
 function flash(text) {
   $("msg").innerHTML = text; clearTimeout(msgTimer);
-  msgTimer = setTimeout(function () { $("msg").innerHTML = DEFAULT_MSG; }, 3000);
+  msgTimer = setTimeout(function () { $("msg").innerHTML = ""; }, 3000);
 }
 function plasma(u) {
   u = clamp(u, 0, 1); var f = u * (PLASMA.length - 1), i = Math.min(PLASMA.length - 2, f | 0), t = f - i;
@@ -558,7 +565,7 @@ function draw3d() {
   var ctx = cv3.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
   var lab = $("lab-3d");
-  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = "Drag to rotate · scroll to zoom · double-click to reset"; return; }
+  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = ""; return; }
   var vd = vehicleDepth(), vp = posAt(curS), lon0, lat0, span, i, j;
   if (v3.mode === "whole") {
     var a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
@@ -950,7 +957,7 @@ function missionApply() {
 function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; } zoneClosed = true; missionRegen(); }
 function zoneHit(xy) { for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10) return i; } return -1; }
 function setMode(m) {
-  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; $("msg").innerHTML = DEFAULT_MSG;
+  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; setPanelHelp(); $("msg").innerHTML = "";
   $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
   if (m === "zone" && zoneClosed) missionRegen(); else renderMission(); requestUi();
 }
@@ -1251,7 +1258,45 @@ function h5open(buf, tag) {
   });
 }
 /* returns { names: [..], kind } quickly, for the file chooser */
+/* ── Grid fingerprint ────────────────────────────────────────
+   Used to decide whether an elevation file and a TID file belong to the
+   same grid. Each file carries what can be known without reading all of
+   it: the size from a NetCDF or Esri ASCII header, the corners from an
+   Esri ASCII header, and the bounds GEBCO writes into its file names
+   (…_n12.0_s7.9_w71.6_e74.2.nc). XYZ and NetCDF-4 files often carry
+   nothing, and are checked when the dashboard opens instead. */
+function nameExtent(name) {
+  var m = /n(-?\d+(?:\.\d+)?)_s(-?\d+(?:\.\d+)?)_w(-?\d+(?:\.\d+)?)_e(-?\d+(?:\.\d+)?)/i.exec(name);
+  return m ? { n: +m[1], s: +m[2], w: +m[3], e: +m[4] } : null;
+}
+
+/* true = same grid, false = different grids, null = cannot tell yet. */
+function sameGrid(a, b) {
+  if (!a || !b) return null;
+  var known = false;
+  if (a.cols && b.cols) {
+    known = true;
+    if (a.cols !== b.cols || a.rows !== b.rows) return false;
+  }
+  if (a.ext && b.ext) {
+    known = true;
+    var TOL = 0.02;           /* ~2 km: requested bounds vs actual cell corners */
+    if (Math.abs(a.ext.n - b.ext.n) > TOL || Math.abs(a.ext.s - b.ext.s) > TOL ||
+        Math.abs(a.ext.w - b.ext.w) > TOL || Math.abs(a.ext.e - b.ext.e) > TOL) return false;
+  }
+  return known ? true : null;
+}
+
 function sniff(file) {
+  return sniffRaw(file).then(function (r) {
+    var g = r.geo || {}, fromName = nameExtent(file.name);
+    if (!g.ext && fromName) g.ext = fromName;
+    r.geo = g;
+    return r;
+  });
+}
+
+function sniffRaw(file) {
   return file.slice(0, 1 << 19).arrayBuffer().then(function (b) {
     if (isHDF5(b)) { var tid = /tid/i.test(file.name); return { fmt: "hdf5", kind: tid ? "tid" : "elev", info: "NetCDF4/HDF5" }; }
     if (!isClassicNC(b)) {
@@ -1268,7 +1313,8 @@ function sniff(file) {
     if (names.some(function (n) { return /^tid$/i.test(n); })) kind = "tid";
     if (!kind) throw new Error("no 'elevation' or 'tid' variable found");
     var v = nc.vars[kind === "tid" ? names.filter(function (n) { return /^tid$/i.test(n); })[0] : names.filter(function (n) { return /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })[0]];
-    return { fmt: "classic", kind: kind, info: v.shape[1] + " × " + v.shape[0] + " cells" };
+    return { fmt: "classic", kind: kind, info: v.shape[1] + " × " + v.shape[0] + " cells",
+             geo: { cols: v.shape[1], rows: v.shape[0] } };
   });
 }
 /* -> { rows, cols, data (top row = north), latTop, lonLeft, step } */
@@ -1429,8 +1475,14 @@ function sniffText(sample, file, extras) {
     if (file.size > TEXT_MAX_MB * 1e6) throw new Error(tooBigMessage(file, "asc"));
     var h = parseAscHeader(sample);
     if (!h.ncols || !h.nrows) throw new Error("Esri ASCII header could not be read");
+    var cell = h.cellsize,
+        w0 = h.xllcorner != null ? h.xllcorner : h.xllcenter - cell / 2,
+        s0 = h.yllcorner != null ? h.yllcorner : h.yllcenter - cell / 2;
     return { fmt: "asc", kind: tid ? "tid" : "elev",
-             info: h.ncols + " × " + h.nrows + " cells, Esri ASCII" };
+             info: h.ncols + " × " + h.nrows + " cells, Esri ASCII",
+             geo: { cols: h.ncols, rows: h.nrows,
+                    ext: (cell && w0 === w0 && s0 === s0)
+                      ? { w: w0, s: s0, e: w0 + h.ncols * cell, n: s0 + h.nrows * cell } : null } };
   }
   /* XYZ: look for a row of at least three numbers */
   var lines = sample.split("\n", 20000), ok = 0, pos = 0, neg = 0;   /* whole sample, not one grid row */
@@ -1607,7 +1659,8 @@ async function loadRegion() {
   $("loading").hidden = false; $("spinner").hidden = false;
   await tick("Reading elevation grid…");
   var E = await readGridFile(chosen.elev), TG = null;
-  if (chosen.tid) { await tick("Reading source (TID) grid…"); try { TG = await readGridFile(chosen.tid); if (TG.rows !== E.rows || TG.cols !== E.cols) { TG = null; $("setup-err").textContent = "The TID grid has a different size than the elevation grid, so it was ignored."; } } catch (e) { TG = null; $("setup-err").textContent = "Could not read the TID grid (" + e.message + "), so it was ignored."; } }
+  loadNote = "";
+  if (chosen.tid) { await tick("Reading source (TID) grid…"); try { TG = await readGridFile(chosen.tid); if (TG.rows !== E.rows || TG.cols !== E.cols) { loadNote = "The TID grid is for a different area than the elevation grid (" + TG.cols + " × " + TG.rows + " cells against " + E.cols + " × " + E.rows + "), so it was ignored."; TG = null; } } catch (e) { TG = null; loadNote = "Could not read the TID grid (" + e.message + "), so it was ignored."; } }
   if (E.rows * E.cols > 40e6) throw new Error("This region has " + (E.rows * E.cols / 1e6).toFixed(0) + " million cells. Please pick a smaller area (up to about 4000 × 4000 cells).");
   stopSim(); waypoints = []; route = null; nDone = 0; curS = 0; hover = null; readoutMode = "cursor"; resetMission();
   grid = { cols: E.cols, rows: E.rows, lat_top: E.latTop, lon_left: E.lonLeft, step: E.step }; D = E.data; T = TG ? TG.data : null; hasT = !!TG;
@@ -1647,44 +1700,133 @@ function applySonar() {
   CROSS_DEG = v("p-cross", 80, 5, 170); ALONG_DEG = v("p-along", 4, 0.1, 90); NUM_BEAMS = Math.round(v("p-beams", 16, 2, 512));
   MAX_RANGE = v("p-range", 100, 1, 5000); VEH_MAX_DEPTH = v("p-rating", 300, 1, 12000); PING_MAX = v("p-ping", 10, 0.1, 200); V_SOUND = v("p-sound", 1500, 1400, 1600);
   $("inp-depth").max = VEH_MAX_DEPTH;
-  try { localStorage.setItem("mbesSonar", JSON.stringify({ f: $("p-freq").value, a: $("p-along").value, c: $("p-cross").value, b: $("p-beams").value, r: $("p-range").value, d: $("p-rating").value, p: $("p-ping").value, s: $("p-sound").value })); } catch (e) {}
-}
-function loadSonarPrefs() {
-  try { var o = JSON.parse(localStorage.getItem("mbesSonar") || "null"); if (o) { $("p-freq").value = o.f; $("p-along").value = o.a; $("p-cross").value = o.c; $("p-beams").value = o.b; $("p-range").value = o.r; $("p-rating").value = o.d; $("p-ping").value = o.p; $("p-sound").value = o.s; } } catch (e) {}
 }
 /* True once the user picks or drops grid files, false again after those
    files have been saved. Re-opening the dashboard with only changed sonar
    parameters leaves it false, so nothing is re-sent. Picking the same file
    again flips it back to true — a deliberate re-upload still counts. */
 var uploadPending = false;
+var loadNote = "";   /* set by loadRegion, shown once the dashboard is up */
 
 function fileKey(f) { return f.name + ":" + f.size + ":" + f.lastModified; }
 function showFiles() {
-  var h = "";
-  ["elev", "tid"].forEach(function (k) {
-    var e = chosen[k], lab = k === "elev" ? "Elevation grid" : "TID (source) grid";
-    h += e ? '<li class="ok">' + lab + ": " + e.file.name + " (" + e.info + (e.sample ? ", sample" : "") + ")</li>" : '<li class="' + (k === "elev" ? "bad" : "") + '">' + lab + (k === "elev" ? " — required" : " — optional, needed for the measured-vs-predicted layer") + "</li>";
-  });
-  $("file-status").innerHTML = h; $("btn-open").disabled = !chosen.elev;
+  var up = $("tile-upload"), sum = $("tile-upload-summary"), nm = $("tile-upload-name"), clr = $("tile-clear");
+  var e = chosen.elev && !chosen.elev.sample ? chosen.elev : null;
+  var t = chosen.tid && !chosen.tid.sample ? chosen.tid : null;
+  var mine = !!(e || t);
+  if (up) {
+    up.classList.toggle("has-files", mine);
+    if (sum) {
+      var lines = [];
+      if (mine) {
+        lines.push("Elevation: " + (e ? e.file.name : "none"));
+        lines.push("TID: " + (t ? t.file.name : "none"));
+        /* Rule 3: say so when the pairing can only be confirmed on open */
+        if (e && t && sameGrid(e.geo, t.geo) === null) lines.push("(sizes checked when you open)");
+      }
+      sum.textContent = lines.join("\n");
+    }
+    if (nm) nm.textContent = !mine ? "Upload your grids"
+      : !e ? "Elevation grid needed"
+      : t ? "Elevation + TID" : "Elevation only";
+  }
+  if (clr) clr.hidden = !mine;
+  /* Always clickable: pressing it with nothing loaded explains what is
+     missing, which is friendlier than a dead button. */
+  var b = $("btn-open");
+  if (b) b.disabled = false;
 }
+
+/* ── Adding files: the pairing rules ─────────────────────────
+   1. A pick with both an elevation and a TID file replaces everything.
+   2. A pick with one kind replaces only that slot; the other file stays
+      if it belongs to the same grid. If not, the elevation grid wins: a new
+      elevation grid removes the old TID, a mismatched new TID is refused.
+   3. "Same grid" uses the fingerprint above; if it cannot be told yet,
+      both are kept and loadRegion checks them when the dashboard opens.
+   4. Two files of the same kind in one pick: refuse it, change nothing.
+   5. Samples and your own files never mix.
+   No timing is involved, so the order and speed of drops never matter. */
+var ROLE = { elev: "elevation", tid: "TID" };
+
 async function addFiles(list) {
   $("setup-err").textContent = "";
+  hideDataAlert();
+  var notes = [], picked = { elev: [], tid: [] };
+
   for (var i = 0; i < list.length; i++) {
     var f = list[i];
     try {
-      var s = await sniff(f);
-      /* A user-picked file is never a sample, so clear any sample of the
-         same kind and drop the highlighted card. */
-      chosen[s.kind] = { file: f, kind: s.kind, info: s.info, key: fileKey(f), fmt: s.fmt };
-      if (s.warn) $("setup-err").textContent = s.warn;
-      clearSampleSelection();
-      uploadPending = true;
-    }
-    catch (e) { $("setup-err").textContent = f.name + ": " + e.message + ". Use the GEBCO download in NetCDF format."; }
+      var r = await sniff(f);
+      picked[r.kind].push({ file: f, kind: r.kind, info: r.info, key: fileKey(f), fmt: r.fmt, geo: r.geo });
+      if (r.warn) notes.push(r.warn);
+    } catch (e) { notes.push(f.name + ": " + e.message); }
   }
+
+  /* Rule 4 */
+  var dupe = picked.elev.length > 1 ? "elev" : picked.tid.length > 1 ? "tid" : null;
+  if (dupe) {
+    showDataAlert("You picked " + picked[dupe].length + " " + ROLE[dupe] + " grids at once (" +
+      picked[dupe].map(function (x) { return x.file.name; }).join(", ") +
+      "). Pick one elevation grid and, optionally, its TID grid. Nothing was changed.");
+    return;
+  }
+  var E = picked.elev[0] || null, T = picked.tid[0] || null;
+  if (!E && !T) { if (notes.length) showDataAlert(notes.join(" ")); return; }
+
+  /* Rule 5: a selection that came from a sample is discarded outright */
+  var base = window.mbesIsSampleSession(chosen) ? { elev: null, tid: null }
+                                                : { elev: chosen.elev, tid: chosen.tid };
+  var next;
+  if (E && T) {                                   /* Rule 1 */
+    next = { elev: E, tid: T };
+    if (sameGrid(E.geo, T.geo) === false) {
+      next.tid = null;
+      notes.push(T.file.name + " is for a different area than " + E.file.name +
+                 ", so it was not used. Pick the TID grid that matches.");
+    }
+  } else {                                        /* Rules 2 and 3 */
+    /* The elevation grid defines the region. A new elevation grid that does
+       not match the current TID means you are changing region, so the TID
+       goes. A new TID that does not match the current elevation grid is
+       simply the wrong file, so it is refused and your elevation stays. */
+    var add = E || T, kind = add.kind, other = kind === "elev" ? "tid" : "elev";
+    var keep = base[other], fits = keep ? sameGrid(add.geo, keep.geo) : null;
+    next = { elev: base.elev, tid: base.tid };
+    if (fits === false && kind === "tid") {
+      notes.push(add.file.name + " is for a different area than " + keep.file.name +
+                 ", so it was not used. Pick the TID grid that matches.");
+      showDataAlert(notes.join(" "));
+      return;                                     /* nothing changed */
+    }
+    next[kind] = add;
+    if (fits === false) {
+      next.tid = null;
+      notes.push("The TID grid " + keep.file.name + " is for a different area than " +
+                 add.file.name + ", so it was removed. Add the matching TID grid if you need it.");
+    }
+  }
+  if (!next.elev && next.tid)
+    notes.push("That is a TID grid on its own. Add the elevation grid too — the planner cannot open without it.");
+
+  chosen = next;
+  clearSampleSelection();
+  setAutoRegion("");
+  uploadPending = true;
+  if (notes.length) showDataAlert(notes.join(" "));
   showFiles();
   advanceFromData();
 }
+
+/* Rule 6: start over */
+function clearOwnFiles() {
+  chosen = { elev: null, tid: null };
+  setAutoRegion("");
+  uploadPending = false;
+  hideDataAlert();
+  showFiles();
+}
+
 $("in-files").addEventListener("change", function (e) {
   /* Copy the FileList into a real array BEFORE touching `value`.
      `input.files` is live: resetting the value empties that same list,
@@ -1695,16 +1837,41 @@ $("in-files").addEventListener("change", function (e) {
   e.target.value = "";
   addFiles(picked);
 });
-["dragover", "dragenter"].forEach(function (ev) { $("drop").addEventListener(ev, function (e) { e.preventDefault(); $("drop").classList.add("over"); }); });
-["dragleave", "drop"].forEach(function (ev) { $("drop").addEventListener(ev, function () { $("drop").classList.remove("over"); }); });
-$("drop").addEventListener("drop", function (e) { e.preventDefault(); if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
+(function () {
+  var tile = $("tile-upload");
+  if (!tile) return;
+  tile.addEventListener("click", function () { $("in-files").click(); });
+  ["dragover", "dragenter"].forEach(function (ev) {
+    tile.addEventListener(ev, function (e) { e.preventDefault(); tile.classList.add("dragover"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    tile.addEventListener(ev, function () { tile.classList.remove("dragover"); });
+  });
+  tile.addEventListener("drop", function (e) {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+  var x = $("data-alert-close");
+  if (x) x.addEventListener("click", hideDataAlert);
+  var clr = $("tile-clear");
+  if (clr) clr.addEventListener("click", clearOwnFiles);
+  var rg = $("in-region");
+  if (rg) rg.addEventListener("input", function () { rg.removeAttribute("data-auto"); });
+})();
 $("in-places").addEventListener("change", function (e) {
   var f = e.target.files[0]; if (!f) return;
   f.text().then(function (t) {
     var j = JSON.parse(t), arr = Array.isArray(j) ? j : (j.places || []);
     placesCustom = arr.filter(function (p) { return p && (p.name || p.n) && isFinite(+p.lat) && isFinite(+p.lon); });
-    $("places-status").textContent = "✓ " + f.name + ": " + placesCustom.length + " places"; 
-  }).catch(function (err) { placesCustom = []; $("places-status").textContent = "✕ " + f.name + ": " + err.message; });
+    $("places-status").textContent = "\u2713 " + placesCustom.length + " custom places";
+    $("drop-places").title = f.name + " \u2014 click to replace";
+    $("drop-places").classList.add("on");
+  }).catch(function (err) {
+    placesCustom = [];
+    $("places-status").textContent = "\u2715 places.json";
+    $("drop-places").title = f.name + ": " + err.message;
+    $("drop-places").classList.remove("on");
+  });
 });
 /* ── Sample regions ───────────────────────────────────────────
    Prepared GEBCO extracts served statically from /samples. They go
@@ -1716,9 +1883,31 @@ function sampleUrl(f) { return "samples/" + f; }
 
 function clearSampleSelection() {
   Array.prototype.forEach.call(
-    document.querySelectorAll(".sample-card"),
+    document.querySelectorAll(".tile-sample"),
     function (c) { c.classList.remove("loaded"); }
   );
+}
+
+/* One strip at the top of the Survey data step carries anything the user
+   must act on, so the tiles themselves stay free of explanatory text. */
+function showDataAlert(msg) {
+  var box = $("data-alert"), txt = $("data-alert-text");
+  if (!box || !txt) return;
+  txt.textContent = msg;
+  box.hidden = false;
+}
+function hideDataAlert() { var b = $("data-alert"); if (b) b.hidden = true; }
+
+/* The region name box is filled in for you when you pick a sample. Remember
+   that, so switching to another sample or to your own files replaces or
+   clears it — but a name you typed yourself is never touched. */
+function setAutoRegion(name) {
+  var box = $("in-region");
+  if (!box) return;
+  var auto = box.getAttribute("data-auto");
+  if (box.value.trim() && box.value !== auto) return;      /* user's own text */
+  box.value = name || "";
+  if (name) box.setAttribute("data-auto", name); else box.removeAttribute("data-auto");
 }
 
 async function fetchSampleFile(name, label) {
@@ -1731,6 +1920,7 @@ async function fetchSampleFile(name, label) {
 async function loadSample(r, card) {
   $("sample-err").textContent = "";
   $("setup-err").textContent = "";
+  hideDataAlert();
   card.disabled = true;
   card.classList.add("loading");
   try {
@@ -1755,7 +1945,7 @@ async function loadSample(r, card) {
         $("sample-err").textContent = "Loaded without the TID grid (" + e.message + ").";
       }
     }
-    if (!$("in-region").value.trim()) $("in-region").value = r.name;
+    setAutoRegion(r.name);
     uploadPending = false;          /* samples are never uploaded */
     showFiles();
     clearSampleSelection();
@@ -1775,42 +1965,83 @@ async function flagIfMissing(r, card, btn) {
     if (res.status === 404) {
       card.classList.add("unavailable");
       btn.disabled = true;
-      var m = document.createElement("p");
-      m.className = "sample-missing";
-      m.textContent = "Data file not added yet.";
-      card.appendChild(m);
     }
   } catch (e) { /* offline or file:// — let the click surface the error instead */ }
 }
 
 async function initSamples() {
-  var grid = $("sample-grid"), section = $("samples");
-  if (!grid || !section) return;
+  var grid = $("data-tiles");
+  if (!grid) return;
+  /* If the manifest cannot be read, the upload tile is left on its own
+     rather than the whole step disappearing. */
   var manifest;
   try {
     var res = await fetch(sampleUrl("manifest.json"), { cache: "no-cache" });
     if (!res.ok) throw new Error(String(res.status));
     manifest = await res.json();
-  } catch (e) { section.hidden = true; return; }
+  } catch (e) { return; }
 
   var regions = (manifest && manifest.regions) || [];
-  if (!regions.length) { section.hidden = true; return; }
+  if (!regions.length) return;
 
-  grid.innerHTML = "";
+  /* Replace only the sample tiles; the upload tile is markup, not generated. */
+  Array.prototype.forEach.call(grid.querySelectorAll(".tile-sample"), function (n) { n.remove(); });
+
   regions.forEach(function (r) {
     if (!r || !r.id || !r.elev) return;
     var card = document.createElement("button");
     card.type = "button";
-    card.className = "sample-card";
+    card.className = "tile tile-sample";
     card.setAttribute("data-id", r.id);
 
-    var h = document.createElement("span"); h.className = "sample-name"; h.textContent = r.name || r.id;
-    var sub = document.createElement("span"); sub.className = "sample-sub"; sub.textContent = r.subtitle || "";
-    var bn = document.createElement("span"); bn.className = "sample-bounds"; bn.textContent = r.bounds || "";
+    var thumb = document.createElement("span");
+    thumb.className = "tile-thumb";
+    if (r.thumb) {
+      var img = document.createElement("img");
+      img.src = sampleUrl(r.thumb);
+      img.alt = "";
+      img.loading = "lazy";
+      thumb.appendChild(img);
+    }
 
-    card.appendChild(h);
-    if (r.subtitle) card.appendChild(sub);
-    if (r.bounds) card.appendChild(bn);
+    /* Hidden until hover, so the resting tile shows only the region name. */
+    var info = document.createElement("span");
+    info.className = "tile-info";
+    if (r.subtitle) {
+      var sb = document.createElement("span");
+      sb.textContent = r.subtitle;
+      info.appendChild(sb);
+    }
+    if (r.bounds) {
+      var bd = document.createElement("span");
+      bd.className = "tile-bounds";
+      bd.textContent = r.bounds;
+      info.appendChild(bd);
+    }
+    thumb.appendChild(info);
+
+    /* Label row + bold title under the image, as on the reference design. */
+    var body = document.createElement("span");
+    body.className = "tile-body";
+    var meta = document.createElement("span");
+    meta.className = "tile-meta";
+    var kind = document.createElement("span");
+    kind.textContent = "Sample region";
+    var arrow = document.createElement("span");
+    arrow.className = "tile-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "↗";
+    meta.appendChild(kind);
+    meta.appendChild(arrow);
+    var nm = document.createElement("span");
+    nm.className = "tile-name";
+    nm.textContent = r.name || r.id;
+    body.appendChild(meta);
+    body.appendChild(nm);
+
+    card.appendChild(thumb);
+    card.appendChild(body);
+    /* Samples follow the upload tile, which is first in the markup. */
     grid.appendChild(card);
 
     card.addEventListener("click", function () { loadSample(r, card); });
@@ -1818,9 +2049,14 @@ async function initSamples() {
   });
 }
 
-$("btn-reset-sonar").addEventListener("click", function () { [["p-freq", 240], ["p-along", 4], ["p-cross", 80], ["p-beams", 16], ["p-range", 100], ["p-rating", 300], ["p-ping", 10], ["p-sound", 1500]].forEach(function (x) { $(x[0]).value = x[1]; }); syncSonarSelection(); });
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
+
+  if (!chosen.elev) {
+    setSetupTab("data");
+    showDataAlert("Add an elevation grid first \u2014 click the + tile to choose your files, or pick one of the sample regions.");
+    return;
+  }
 
   /* Sample data is never stored, and re-opening the dashboard after only
      changing sonar parameters sends nothing. Either way there is nothing
@@ -1843,6 +2079,13 @@ $("btn-open").addEventListener("click", async function () {
     if (key !== dataKey) { await loadRegion(); }
     else { stopSim(); applyPlaces(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
+    /* The setup screen is gone now, so anything loadRegion had to say goes
+       to the dashboard's message line, and stays long enough to read. */
+    if (loadNote) {
+      $("msg").innerHTML = "<b>Note:</b> " + loadNote;
+      clearTimeout(msgTimer);
+      msgTimer = setTimeout(function () { $("msg").innerHTML = ""; }, 15000);
+    }
 
     /* Push this session's grids + parameters to the backend.
        Deliberately not awaited: the dashboard stays responsive.
@@ -1955,20 +2198,101 @@ Array.prototype.forEach.call(document.querySelectorAll(".setup-tab"), function (
   b.addEventListener("click", function () { setSetupTab(b.getAttribute("data-tab")); });
 });
 
-/* ── Echosounder presets ─────────────────────────────────────
-   Only models with published figures belong here. Add an entry and a
-   card appears; nothing else needs changing. */
+/* ── Echosounder models ──────────────────────────────────────
+   The Echosounder step lists models: the presets below, plus any custom
+   ones made in this session. Each card selects its model; the pencil opens
+   the parameter editor beside it. Models (custom ones and any edits to a
+   preset) are kept for the browser session, so a refresh does not lose
+   them. Only models with published figures belong in SONAR_PRESETS. */
 var SONAR_PRESETS = [
   {
     id: "cerulean-240-16",
     name: "Cerulean Surveyor 240-16",
-    sub: "240 kHz \u00b7 16-element receive array",
+    sub: "240 kHz · 16-element receive array",
+    thumb: "assets/sonar_images/240_16_thumb.jpg",
     vals: { "p-freq": 240, "p-along": 4, "p-cross": 80, "p-beams": 16,
             "p-range": 100, "p-rating": 300, "p-ping": 10, "p-sound": 1500 },
   },
 ];
 var PENCIL_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="M14.5 6.5l3 3"/></svg>';
 var SONAR_IDS = ["p-freq", "p-along", "p-cross", "p-beams", "p-range", "p-rating", "p-ping", "p-sound"];
+
+/* Generic thumbnail for custom models: a transducer over a multibeam
+   swath. Inline SVG so it follows the light/dark theme. */
+var genericSeq = 0;
+function genericSonarSVG() {
+  var g = "sgf" + (++genericSeq), rays = "";
+  for (var i = 0; i <= 8; i++) {
+    var a = (-40 + i * 10) * Math.PI / 180;
+    rays += '<line x1="160" y1="150" x2="' + (160 + Math.sin(a) * 128).toFixed(1) +
+            '" y2="' + (150 + Math.cos(a) * 128).toFixed(1) + '"/>';
+  }
+  return '<svg class="sonar-generic" viewBox="0 0 320 320" aria-hidden="true">' +
+    '<defs><linearGradient id="' + g + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="currentColor" stop-opacity=".42"/>' +
+    '<stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>' +
+    '<path d="M160 150 L77.7 248 A128 128 0 0 0 242.3 248 Z" fill="url(#' + g + ')"/>' +
+    '<g class="sg-rays">' + rays + '</g>' +
+    '<path class="sg-bed" d="M28 268 C78 254 118 284 170 270 S258 258 292 274"/>' +
+    '<path class="sg-cable" d="M108 126 C84 126 76 98 46 92"/>' +
+    '<rect class="sg-body" x="108" y="104" width="104" height="46" rx="11"/>' +
+    '<rect class="sg-plate" x="120" y="94" width="80" height="14" rx="6"/>' +
+    '<circle class="sg-led" cx="196" cy="127" r="4"/></svg>';
+}
+
+function sameVals(a, b) {
+  return SONAR_IDS.every(function (k) { return Number(a[k]) === Number(b[k]); });
+}
+function copyVals(v) { var o = {}; SONAR_IDS.forEach(function (k) { o[k] = Number(v[k]); }); return o; }
+
+var sonarModels = SONAR_PRESETS.map(function (p) {
+  return { id: p.id, name: p.name, sub: p.sub, thumb: p.thumb, preset: true,
+           base: copyVals(p.vals), vals: copyVals(p.vals) };
+});
+var activeSonar = sonarModels[0].id, sonarEditId = null, customSeq = 0;
+
+function sonarById(id) { for (var i = 0; i < sonarModels.length; i++) if (sonarModels[i].id === id) return sonarModels[i]; return null; }
+function activeModel() { return sonarById(activeSonar) || sonarModels[0]; }
+
+function saveSonarSession() {
+  try {
+    sessionStorage.setItem("mbesSonarModels", JSON.stringify({
+      active: activeSonar, seq: customSeq,
+      models: sonarModels.map(function (m) { return { id: m.id, name: m.name, preset: m.preset, vals: m.vals }; }),
+    }));
+  } catch (e) {}
+}
+function loadSonarSession() {
+  try {
+    var o = JSON.parse(sessionStorage.getItem("mbesSonarModels") || "null");
+    if (!o || !o.models) return;
+    o.models.forEach(function (m) {
+      if (m.preset) { var p = sonarById(m.id); if (p) p.vals = copyVals(m.vals); }
+      else sonarModels.push({ id: m.id, name: m.name, preset: false, vals: copyVals(m.vals) });
+    });
+    customSeq = o.seq || 0;
+    if (sonarById(o.active)) activeSonar = o.active;
+  } catch (e) {}
+}
+
+function writeFields(vals) { SONAR_IDS.forEach(function (k) { if ($(k)) $(k).value = vals[k]; }); }
+function readFields() {
+  var o = {};
+  SONAR_IDS.forEach(function (k) { var v = parseFloat($(k).value); o[k] = isFinite(v) ? v : activeModel().vals[k]; });
+  return o;
+}
+
+function specLine(v) {
+  return v["p-freq"] + " kHz · " + v["p-beams"] + " beams · " + v["p-cross"] + "° swath · " + v["p-range"] + " m";
+}
+
+function selectSonar(id) {
+  activeSonar = id;
+  writeFields(activeModel().vals);
+  applySonar();
+  refreshSonarCards();
+  saveSonarSession();
+}
 
 /* Step 1 is complete once an elevation grid is loaded. Only advances when
    the user is actually looking at step 1, so reopening Setup later never
@@ -1983,107 +2307,205 @@ function advanceFromData() {
   }, 450);
 }
 
-/* The parameter fields only appear when the user asked to edit — via the
-   pencil on a model card, the "+" card, or the button on step 3. */
-var sonarEditing = false;
-
-function updateSonarFields() {
-  var f = $("sonar-fields");    if (f) f.hidden = !sonarEditing;
-  var w = $("sonar-edit-wrap"); if (w) w.hidden = sonarEditing;
-}
-
-/* Which preset, if any, the current field values correspond to. Keeps the
-   label honest when values are restored from localStorage or hand-edited. */
-function matchSonarPreset() {
-  for (var i = 0; i < SONAR_PRESETS.length; i++) {
-    var pre = SONAR_PRESETS[i], ok = true;
-    for (var k = 0; k < SONAR_IDS.length; k++) {
-      var id = SONAR_IDS[k];
-      if (!$(id) || parseFloat($(id).value) !== pre.vals[id]) { ok = false; break; }
-    }
-    if (ok) return pre;
-  }
-  return null;
-}
-
-function syncSonarSelection() {
-  var pre = matchSonarPreset();
-  var id = pre ? pre.id : "custom";
-  var label = $("sonar-chosen");
-  if (label) label.textContent = pre ? pre.name + " \u2014 " + pre.sub : "Custom echosounder";
-  Array.prototype.forEach.call(document.querySelectorAll(".sonar-card"), function (c) {
-    c.setAttribute("aria-pressed", String(c.getAttribute("data-sonar") === id));
-  });
-}
-
-function pickSonar(pre, edit) {
-  if (pre) SONAR_IDS.forEach(function (id) { if ($(id)) $(id).value = pre.vals[id]; });
-  applySonar();
-  sonarEditing = !!edit;
-  syncSonarSelection();
-  updateSonarFields();
-  setSetupTab("params");
-}
-
 function buildSonarCards() {
-  var g = $("sonar-grid");
+  var g = $("sonar-grid"), editor = $("sonar-editor");
   if (!g) return;
-  g.innerHTML = "";
-  SONAR_PRESETS.forEach(function (pre) {
-    /* A div, not a button: it contains the pencil button and nesting
-       buttons is invalid. role/tabindex/keydown restore the behaviour. */
-    var b = document.createElement("div");
-    b.className = "sonar-card";
-    b.setAttribute("role", "button");
-    b.setAttribute("tabindex", "0");
-    b.setAttribute("data-sonar", pre.id);
-    b.setAttribute("aria-pressed", "false");
+  Array.prototype.forEach.call(g.querySelectorAll(".sonar-card"), function (n) { n.remove(); });
 
-    var top = document.createElement("div"); top.className = "sonar-top";
-    var n = document.createElement("span"); n.className = "sonar-name"; n.textContent = pre.name;
-    var ed = document.createElement("button");
-    ed.type = "button"; ed.className = "sonar-edit";
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function body(kindText, arrowText, nameText) {
+    var bd = el("span", "tile-body"), meta = el("span", "tile-meta");
+    var arrow = el("span", "tile-arrow", arrowText);
+    arrow.setAttribute("aria-hidden", "true");
+    meta.appendChild(el("span", "tile-kind", kindText));
+    meta.appendChild(arrow);
+    bd.appendChild(meta);
+    bd.appendChild(el("span", "tile-name", nameText));
+    return bd;
+  }
+
+  sonarModels.forEach(function (m) {
+    /* A div, not a button: it holds the pencil button, and nesting buttons
+       is invalid. role/tabindex/keydown restore button behaviour. */
+    var card = el("div", "tile sonar-card");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("data-sonar", m.id);
+
+    var thumb = el("span", "tile-thumb " + (m.thumb ? "photo" : "generic"));
+    if (m.thumb) {
+      var img = el("img");
+      img.src = m.thumb; img.alt = ""; img.loading = "lazy";
+      thumb.appendChild(img);
+    } else {
+      thumb.insertAdjacentHTML("beforeend", genericSonarSVG());
+    }
+    var info = el("span", "tile-info");
+    if (m.sub) info.appendChild(el("span", null, m.sub));
+    info.appendChild(el("span", "tile-specs", specLine(m.vals)));
+    thumb.appendChild(info);
+
+    var ed = el("button", "sonar-edit");
+    ed.type = "button";
     ed.title = "Edit parameters";
-    ed.setAttribute("aria-label", "Edit " + pre.name + " parameters");
+    ed.setAttribute("aria-label", "Edit " + m.name + " parameters");
     ed.innerHTML = PENCIL_SVG;
-    top.appendChild(n); top.appendChild(ed);
 
-    var sub = document.createElement("div"); sub.className = "sonar-sub"; sub.textContent = pre.sub;
-    var sp = document.createElement("div"); sp.className = "sonar-specs";
-    sp.textContent = pre.vals["p-cross"] + "\u00b0 \u00b7 " + pre.vals["p-beams"] +
-                     " beams \u00b7 " + pre.vals["p-range"] + " m";
-    b.appendChild(top); b.appendChild(sub); b.appendChild(sp);
+    card.appendChild(ed);
+    card.appendChild(thumb);
+    card.appendChild(body(m.preset ? "Echosounder" : "Custom", "↗", m.name));
 
-    b.addEventListener("click", function () { pickSonar(pre, false); });
-    b.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickSonar(pre, false); }
+    card.addEventListener("click", function () { if (!sonarEditId) selectSonar(m.id); });
+    card.addEventListener("keydown", function (e) {
+      if (e.target !== card || sonarEditId) return;
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); selectSonar(m.id); }
     });
-    ed.addEventListener("click", function (e) { e.stopPropagation(); pickSonar(pre, true); });
-    g.appendChild(b);
+    ed.addEventListener("click", function (e) { e.stopPropagation(); openSonarEditor(m.id); });
+    g.insertBefore(card, editor);
   });
 
-  var add = document.createElement("button");
-  add.type = "button"; add.className = "sonar-card add";
-  add.setAttribute("data-sonar", "custom");
-  add.setAttribute("aria-pressed", "false");
-  var plus = document.createElement("span"); plus.className = "plus"; plus.textContent = "+";
-  var txt = document.createElement("span"); txt.className = "sonar-sub"; txt.textContent = "Add your own parameters";
-  add.appendChild(plus); add.appendChild(txt);
-  add.addEventListener("click", function () { pickSonar(null, true); });
-  g.appendChild(add);
+  /* "+": the same dashed well and round + as the upload tile */
+  var add = el("button", "tile tile-upload sonar-card sonar-add");
+  add.type = "button";
+  add.setAttribute("data-sonar", "add");
+  var well = el("span", "tile-thumb"), plus = el("span", "tile-plus", "+");
+  plus.setAttribute("aria-hidden", "true");
+  well.appendChild(plus);
+  add.appendChild(well);
+  add.appendChild(body("Custom", "+", "Add your own echosounder"));
+  add.addEventListener("click", addCustomSonar);
+  g.insertBefore(add, editor);
+  refreshSonarCards();
 }
 
-$("btn-sonar-change").addEventListener("click", function () { setSetupTab("sonar"); });
-$("btn-sonar-edit").addEventListener("click", function () {
-  sonarEditing = true;
-  updateSonarFields();
-});
-SONAR_IDS.forEach(function (id) {
-  if ($(id)) $(id).addEventListener("input", syncSonarSelection);
-});
+/* Selection, "edited" marks and names, without rebuilding the cards. */
+function refreshSonarCards() {
+  Array.prototype.forEach.call(document.querySelectorAll(".sonar-card[data-sonar]"), function (c) {
+    var m = sonarById(c.getAttribute("data-sonar"));
+    if (!m) return;
+    var on = m.id === activeSonar;
+    c.setAttribute("aria-pressed", String(on));
+    c.classList.toggle("active", m.id === sonarEditId);
+    var kind = c.querySelector(".tile-kind"), name = c.querySelector(".tile-name"), spec = c.querySelector(".tile-specs");
+    if (kind) kind.textContent = m.preset ? (sameVals(m.vals, m.base) ? "Echosounder" : "Echosounder · edited") : "Custom";
+    if (name) name.textContent = m.name;
+    if (spec) spec.textContent = specLine(m.vals);
+  });
+}
 
-$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarPrefs(); buildSonarCards(); syncSonarSelection(); updateSonarFields(); showFiles(); initSamples();
-$("msg").innerHTML = DEFAULT_MSG; updateCbar(); buildLegend(); setSizes();
+function addCustomSonar() {
+  customSeq++;
+  var m = { id: "custom-" + Date.now().toString(36) + customSeq, preset: false,
+            name: "Custom echosounder " + customSeq, vals: copyVals(activeModel().vals) };
+  sonarModels.push(m);
+  buildSonarCards();
+  openSonarEditor(m.id);
+}
+
+/* ── Editor: the model card moves left, the parameters slide in ── */
+var reduceMotion = !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+var EASE = "cubic-bezier(.2,.7,.2,1)";
+
+/* The layout changes at once; the animation is only decoration on top
+   (FLIP: note where each card was, switch the layout, then glide it from
+   the old place to the new one). The state never waits for an animation,
+   so a throttled background tab cannot leave the editor half open. */
+function sonarLayout(change, opening) {
+  var g = $("sonar-grid"), editor = $("sonar-editor");
+  var cards = [].slice.call(g.querySelectorAll(".sonar-card"));
+  var first = cards.map(function (c) { return c.getBoundingClientRect(); });
+  change();
+  if (reduceMotion || !Element.prototype.animate) return;
+  var shown = 0;
+  cards.forEach(function (c, i) {
+    if (!c.offsetParent) return;                         /* hidden in this layout */
+    var f = first[i], l = c.getBoundingClientRect();
+    if (!f.width) {                                      /* reappearing: rise in, staggered */
+      c.animate([{ opacity: 0, transform: "translateY(10px) scale(.98)" }, { opacity: 1, transform: "none" }],
+                { duration: 300, delay: 70 + (shown++) * 45, easing: EASE, fill: "backwards" });
+      return;
+    }
+    var dx = f.left - l.left, dy = f.top - l.top, sx = f.width / (l.width || 1);
+    if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5 || Math.abs(sx - 1) > 0.01)
+      c.animate([{ transform: "translate(" + dx + "px," + dy + "px) scale(" + sx + ")", transformOrigin: "top left" },
+                 { transform: "none", transformOrigin: "top left" }], { duration: 380, easing: EASE });
+  });
+  if (opening)
+    editor.animate([{ opacity: 0, transform: "translateX(36px)" }, { opacity: 1, transform: "none" }],
+                   { duration: 380, delay: 70, easing: EASE, fill: "backwards" });
+}
+
+function openSonarEditor(id) {
+  if (sonarEditId) return;
+  selectSonar(id);
+  var m = activeModel();
+  sonarEditId = id;
+  var nm = $("se-name");
+  nm.value = m.name;
+  nm.readOnly = !!m.preset;            /* preset names are the real product names */
+  $("se-kind").textContent = m.preset ? "Editing preset" : "Editing custom echosounder";
+  $("se-reset").hidden = !m.preset;
+  $("se-delete").hidden = !!m.preset;
+  sonarLayout(function () {
+    $("sonar-grid").classList.add("editing");
+    refreshSonarCards();
+  }, true);
+  setTimeout(function () { var f = m.preset ? $("p-freq") : $("se-name"); if (f) f.focus({ preventScroll: true }); }, 380);
+}
+
+function closeSonarEditor() {
+  if (!sonarEditId) return;
+  sonarLayout(function () {
+    sonarEditId = null;
+    $("sonar-grid").classList.remove("editing");
+    refreshSonarCards();
+  }, false);
+  saveSonarSession();
+}
+
+/* Editing is live: each change updates the model, the card and the planner. */
+SONAR_IDS.forEach(function (k) {
+  if ($(k)) $(k).addEventListener("input", function () {
+    activeModel().vals = readFields();
+    applySonar();
+    refreshSonarCards();
+    saveSonarSession();
+  });
+});
+$("se-name").addEventListener("input", function () {
+  var m = activeModel();
+  if (m.preset) return;
+  m.name = this.value.trim() || "Custom echosounder";
+  refreshSonarCards();
+  saveSonarSession();
+});
+$("se-reset").addEventListener("click", function () {
+  var m = activeModel();
+  if (!m.preset) return;
+  m.vals = copyVals(m.base);
+  writeFields(m.vals); applySonar(); refreshSonarCards(); saveSonarSession();
+});
+$("se-delete").addEventListener("click", function () {
+  var m = activeModel();
+  if (m.preset) return;
+  sonarModels = sonarModels.filter(function (x) { return x.id !== m.id; });
+  sonarEditId = null;
+  $("sonar-grid").classList.remove("editing");
+  activeSonar = sonarModels[0].id;
+  buildSonarCards();
+  selectSonar(activeSonar);
+});
+$("se-done").addEventListener("click", closeSonarEditor);
+$("se-close").addEventListener("click", closeSonarEditor);
+$("sonar-editor").addEventListener("keydown", function (e) { if (e.key === "Escape") closeSonarEditor(); });
+
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples();
+$("msg").innerHTML = ""; setPanelHelp(); updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 
@@ -2366,4 +2788,94 @@ async function loadSurveyList() {
   } else {
     wire();
   }
+})();
+
+
+/* ═══════════════════════════════════════════════════════════════
+   ⓘ INFO POPOVERS
+   Any <button class="info"> with a hidden <span class="info-text"> shows
+   that text in one shared popover. Mouse: hover. Touch: tap, tap again or
+   tap elsewhere to close. Keyboard: focus shows it, Esc closes. The
+   popover lives on <body>, so panels with overflow cannot clip it.
+   ═══════════════════════════════════════════════════════════════ */
+(function () {
+  var pop = null, current = null, pinned = false, showT = 0, hideT = 0, quiet = false;
+  var hoverable = !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
+
+  function ensure() {
+    if (pop) return pop;
+    pop = document.createElement("div");
+    pop.id = "info-pop"; pop.className = "info-pop"; pop.hidden = true;
+    pop.setAttribute("role", "tooltip");
+    pop.addEventListener("pointerenter", function () { clearTimeout(hideT); });
+    pop.addEventListener("pointerleave", function () { if (!pinned) hideSoon(); });
+    document.body.appendChild(pop);
+    return pop;
+  }
+  function textOf(btn) { var t = btn.querySelector(".info-text"); return t ? t.innerHTML : ""; }
+  function place(btn) {
+    var r = btn.getBoundingClientRect(), m = 8;
+    pop.style.left = "0px"; pop.style.top = "0px";
+    var w = pop.offsetWidth, h = pop.offsetHeight;
+    var left = Math.min(innerWidth - w - m, Math.max(m, r.left + r.width / 2 - w / 2));
+    var below = r.bottom + 9, above = r.top - h - 9;
+    var useBelow = below + h <= innerHeight - m || above < m;
+    pop.style.left = left + "px";
+    pop.style.top = (useBelow ? below : above) + "px";
+    pop.setAttribute("data-side", useBelow ? "below" : "above");
+    pop.style.setProperty("--arrow-x", Math.max(12, Math.min(w - 12, r.left + r.width / 2 - left)) + "px");
+  }
+  function show(btn, pin) {
+    ensure(); clearTimeout(hideT); clearTimeout(showT);
+    if (current && current !== btn) current.setAttribute("aria-expanded", "false");
+    current = btn; pinned = !!pin;
+    pop.innerHTML = textOf(btn);
+    pop.hidden = false;
+    place(btn);
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-describedby", "info-pop");
+  }
+  function hide() {
+    clearTimeout(hideT); clearTimeout(showT);
+    if (pop) pop.hidden = true;
+    if (current) { current.setAttribute("aria-expanded", "false"); current.removeAttribute("aria-describedby"); }
+    current = null; pinned = false;
+  }
+  function hideSoon() { clearTimeout(hideT); hideT = setTimeout(hide, 160); }
+  function infoOf(t) { return t && t.closest ? t.closest(".info") : null; }
+
+  document.addEventListener("pointerover", function (e) {
+    var b = infoOf(e.target);
+    if (!hoverable || !b || pinned) return;
+    clearTimeout(hideT); clearTimeout(showT);
+    showT = setTimeout(function () { show(b, false); }, 110);
+  });
+  document.addEventListener("pointerout", function (e) {
+    var b = infoOf(e.target);
+    if (!hoverable || !b) return;
+    clearTimeout(showT);
+    if (!pinned && !(pop && e.relatedTarget && pop.contains(e.relatedTarget))) hideSoon();
+  });
+  /* capture phase: the ⓘ must not also toggle the label, card or panel it sits in */
+  document.addEventListener("click", function (e) {
+    var b = infoOf(e.target);
+    if (b) {
+      e.preventDefault(); e.stopPropagation();
+      if (current === b && pinned) hide(); else show(b, true);
+      return;
+    }
+    if (pop && !pop.hidden && !pop.contains(e.target)) hide();
+  }, true);
+  document.addEventListener("focusin", function (e) { var b = infoOf(e.target); if (b && !pinned && !quiet) show(b, false); });
+  document.addEventListener("focusout", function (e) { var b = infoOf(e.target); if (b && !pinned) hideSoon(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && pop && !pop.hidden) {
+      /* hand focus back to the ⓘ without that focus re-opening it */
+      var c = current; hide();
+      if (c) { quiet = true; c.focus({ preventScroll: true }); quiet = false; }
+    }
+  });
+  addEventListener("scroll", function () { if (current && pop && !pop.hidden) place(current); }, true);
+  addEventListener("resize", function () { if (current && pop && !pop.hidden) place(current); });
+  window.mbesInfoRefresh = function () { if (current && pop && !pop.hidden) { pop.innerHTML = textOf(current); place(current); } };
 })();
