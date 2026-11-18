@@ -302,15 +302,32 @@ function clStyle(lv, dark) {
   if (lv === "200") return { c: src ? (dark ? "rgba(255,255,255,0.45)" : "rgba(10,40,70,0.5)") : (dark ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.72)"), w: 1.6 };
   return { c: src ? (dark ? "rgba(255,255,255,0.45)" : "rgba(10,40,70,0.5)") : (dark ? "rgba(255,255,255,0.7)" : "rgba(255,255,255,0.72)"), w: 0.9 };
 }
+/* Map surroundings come from CSS (--map-bg plus a dot grid), so the canvas
+   is cleared, not filled. The theme tokens are read once per theme. */
+var mapTok = null;
+function mapTokens() {
+  if (!mapTok) { var cs = getComputedStyle(wrap); mapTok = { bg: cs.getPropertyValue("--map-bg").trim(), edge: cs.getPropertyValue("--map-edge").trim(), shade: cs.getPropertyValue("--map-shade").trim() }; }
+  return mapTok;
+}
 function drawBase() {
-  setupCtx(cBase); cBase.fillStyle = "#060d16"; cBase.fillRect(0, 0, cssW, cssH);
+  setupCtx(cBase); cBase.clearRect(0, 0, cssW, cssH);
+  /* the dot grid moves and scales with the map, so it reads as part of it */
+  var gs = 24 * Math.pow(2, ((Math.log(view.z) / Math.LN2) % 1 + 1) % 1);
+  wrap.style.backgroundSize = gs + "px " + gs + "px";
+  wrap.style.backgroundPosition = ((cssW / 2 - view.cx * view.z) % gs) + "px " + ((cssH / 2 - view.cy * view.z) % gs) + "px";
   if (!grid) return;
+  /* the data area: a sheet with a soft shadow and a hairline edge */
+  var T = mapTokens(), g0 = toScr(0, 0), g1 = toScr(MW, MH);
+  cBase.save(); cBase.shadowColor = T.shade; cBase.shadowBlur = 28; cBase.shadowOffsetY = 6;
+  cBase.fillStyle = T.bg; cBase.fillRect(g0[0], g0[1], g1[0] - g0[0], g1[1] - g0[1]); cBase.restore();
   var z = view.z, x0 = Math.max(0, view.cx - cssW / 2 / z), y0 = Math.max(0, view.cy - cssH / 2 / z);
   var x1 = Math.min(MW, view.cx + cssW / 2 / z), y1 = Math.min(MH, view.cy + cssH / 2 / z);
   if (x1 > x0 && y1 > y0) {
     var d = toScr(x0, y0); cBase.imageSmoothingEnabled = true; cBase.imageSmoothingQuality = "high";
     cBase.drawImage(baseCv, x0, y0, x1 - x0, y1 - y0, d[0], d[1], (x1 - x0) * z, (y1 - y0) * z);
   }
+  cBase.strokeStyle = T.edge; cBase.lineWidth = 1;
+  cBase.strokeRect(Math.round(g0[0]) - 0.5, Math.round(g0[1]) - 0.5, Math.round(g1[0] - g0[0]) + 1, Math.round(g1[1] - g0[1]) + 1);
   if (!showContours) return;
   var ox = cssW / 2 - view.cx * z, oy = cssH / 2 - view.cy * z, dark = isDark();
   cBase.lineJoin = "round"; cBase.lineCap = "round";
@@ -397,9 +414,13 @@ function drawUi() {
     if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 46) ht(kmf(ct.d) + " km", (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 - 7, "center", "600 11px 'Geist Mono', ui-monospace, monospace");
   }
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
-  c.fillStyle = "rgba(6,13,22,0.7)"; c.fillRect(bx - 6, by - 20, len + 12, 28);
-  c.strokeStyle = "#e6f1f7"; c.lineWidth = 2; c.beginPath(); c.moveTo(bx, by - 4); c.lineTo(bx, by); c.lineTo(bx + len, by); c.lineTo(bx + len, by - 4); c.stroke();
-  c.fillStyle = "#e6f1f7"; c.font = "10px 'Geist Mono', ui-monospace, monospace"; c.textAlign = "left"; c.fillText(nice >= 1000 ? (nice / 1000) + " km" : nice + " m", bx, by - 8);
+  /* scale bar: theme ink with a halo in the map background colour, so it
+     reads both over the data and over the empty surroundings */
+  var ink = isDark() ? "#e6f1f7" : "#1b2a3d", halo = mapTokens().bg, sl = nice >= 1000 ? (nice / 1000) + " km" : nice + " m";
+  c.lineCap = "round"; c.lineJoin = "round"; c.beginPath(); c.moveTo(bx, by - 4); c.lineTo(bx, by); c.lineTo(bx + len, by); c.lineTo(bx + len, by - 4);
+  c.strokeStyle = halo; c.lineWidth = 5; c.stroke(); c.strokeStyle = ink; c.lineWidth = 1.6; c.stroke();
+  c.font = "500 10px 'Geist Mono', ui-monospace, monospace"; c.textAlign = "left";
+  c.lineWidth = 3; c.strokeStyle = halo; c.strokeText(sl, bx, by - 8); c.fillStyle = ink; c.fillText(sl, bx, by - 8);
 }
 function drawAll() { drawQueued = false; drawBase(); drawCov(); drawUi(); }
 function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawAll); } }
@@ -547,7 +568,7 @@ function drawCoast() {
 /* ---------- 3D view of the surveyed patch ---------- */
 var cv3 = $("cv-3d"), v3 = { az: 205 * Math.PI / 180, el: 40 * Math.PI / 180, dist: 1, mode: "follow", queued: false, drag: null, closed: false };
 function request3d() { if ($("v3d").hidden || v3.queued) return; v3.queued = true; requestAnimationFrame(draw3d); }
-function open3d(on) { $("v3d").hidden = !on; $("btn-3d").textContent = on ? "Hide 3D patch view" : "3D patch view"; if (on) request3d(); }
+function open3d(on) { $("v3d").hidden = !on; var b = $("btn-3d"); b.setAttribute("aria-pressed", String(on)); b.title = on ? "Hide the 3D patch view" : "3D patch view"; if (on) request3d(); }
 function set3dMode(m) { v3.mode = m; $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole"); request3d(); }
 function rgbOf(s) { var m = s.match(/\d+/g); return [+m[0], +m[1], +m[2]]; }
 var LX = -0.45, LY = -0.35, LZ = 0.82;
@@ -697,6 +718,18 @@ function updateReadCard(lon, lat, who, name) {
     $("ro-coast").innerHTML = d < 0.3 ? "<b>At the coast</b> (within 0.3 km)" : (e > 0 ? "<b>" + kmf(d) + " km</b> inland from the coast" : "<b>" + kmf(d) + " km</b> from the nearest coast");
   }
 }
+/* Pointer beyond the loaded grid: say so, and blank the numbers rather than
+   repeat the edge cell. During a simulation the stats bar keeps the vehicle. */
+function readoutOutside(lon, lat, stats) {
+  $("ro-who").textContent = "cursor"; $("ro-name").textContent = "Outside the loaded map";
+  $("ro-coord").textContent = fmtLL(lat, lon);
+  $("ro-depth").textContent = "–"; $("ro-unit").textContent = "";
+  $("ro-src").textContent = "No data here"; $("ro-sw").style.background = "transparent"; $("ro-coast").innerHTML = "";
+  if (!stats) return;
+  $("st-mode").textContent = "cursor";
+  ["st-seabed", "st-alt", "st-swath", "st-along"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; });
+  $("st-along").title = ""; readoutMode = "cursor";
+}
 function readoutAt(lon, lat, mode, name) {
   var vd = vehicleDepth(), speed = vehicleSpeed(), e = elevAt(lon, lat), seabed = e > 0 ? 0 : -e, sp = sonar(seabed, vd, speed);
   $("st-mode").textContent = mode; $("st-seabed").textContent = e > 0 ? "land" : seabed.toFixed(0) + " m";
@@ -713,13 +746,16 @@ function readoutAt(lon, lat, mode, name) {
 }
 function updateCbar() {
   var kind = heatMode === "depth" ? "seabed depth" : "altitude above seabed";
-  $("cbar-title").textContent = "Heat map: " + kind;
+  $("cbar-title").textContent = "Route heat";
+  $("cbar-title").title = "Route colour: " + kind;
+  $("legend-dock").classList.toggle("has-route", !!route);
+  $("btn-heatlegend").disabled = !route;
   var stops = []; for (var i = 0; i <= 8; i++) { var c = plasma(1 - i / 8); stops.push("rgb(" + c[0] + "," + c[1] + "," + c[2] + ") " + (i * 12.5) + "%"); }
   $("cbar").style.background = "linear-gradient(90deg," + stops.join(",") + ")";
   if (route) {
     $("cbar-min").textContent = route.hr.lo[heatMode].toFixed(0) + " m"; $("cbar-max").textContent = route.hr.hi[heatMode].toFixed(0) + " m";
     $("cbar-mid").textContent = heatMode === "depth" ? "shallow → deep" : "close → high";
-  } else { $("cbar-min").textContent = "—"; $("cbar-max").textContent = "—"; $("cbar-mid").textContent = "place 2+ waypoints"; }
+  } else { $("cbar-min").textContent = "—"; $("cbar-max").textContent = "—"; $("cbar-mid").textContent = ""; }
 }
 function updateRouteStats() {
   if (!route) { ["st-track", "st-time", "st-area", "st-usable"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; }); $("st-area-lab").textContent = "Swept area"; return; }
@@ -728,9 +764,36 @@ function updateRouteStats() {
   var pct = route.okLen / route.total * 100, u = $("st-usable"); u.textContent = pct.toFixed(0) + "%";
   u.className = "stat-val" + (pct < 99.5 ? (pct < 50 ? " danger" : " warn") : ""); u.title = "Below seabed: " + fmtDist(route.belowLen) + " · out of range: " + fmtDist(route.rangeLen);
 }
-function updateWpList() {
-  $("wp-list").innerHTML = waypoints.length > 12 ? "<b>" + waypoints.length + " waypoints</b> from the " + (mode === "zone" ? PAT[msSel].toLowerCase() + " plan" : "route") + "<br>WP1 " + fmtLL(waypoints[0].lat, waypoints[0].lon) + "<br>WP" + waypoints.length + " " + fmtLL(waypoints[waypoints.length - 1].lat, waypoints[waypoints.length - 1].lon) : waypoints.length ? waypoints.map(function (w, i) { return "<b>WP" + (i + 1) + "</b> " + fmtLL(w.lat, w.lon); }).join("<br>") : "";
+/* play / stop: one round button; the icon swaps through aria-pressed (CSS) */
+function setSimBtn(on) { $("btn-sim").setAttribute("aria-pressed", String(on)); $("sim-label").textContent = on ? "Stop" : "Simulate"; }
+
+/* Waypoints: the count sits in the transport strip; clicking it opens a small
+   sub-card with each point's position, seabed depth there and leg length. */
+function legLen(a, b) {
+  var kx = 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), e = (b.lon - a.lon) * kx, n = (b.lat - a.lat) * 110570;
+  return Math.sqrt(e * e + n * n);
 }
+function wpRow(w, i) {
+  var e = grid ? elevAt(w.lon, w.lat) : NaN, dep = !isFinite(e) ? "—" : e > 0 ? "land" : Math.round(-e) + " m";
+  var leg = i ? "leg " + fmtDist(legLen(waypoints[i - 1], w)) : "start";
+  return '<div class="wp-row"><b>WP' + (i + 1) + '</b><span class="ll">' + fmtLL(w.lat, w.lon) + '</span>' +
+    '<span class="wp-meta"><span title="Seabed depth at this waypoint">seabed <em>' + dep + '</em></span><span class="lg" title="Distance from the previous waypoint">' + leg + '</span></span></div>';
+}
+function updateWpList() {
+  var n = waypoints.length, h = "";
+  if (n > 12) {
+    h = '<div class="wp-sum"><b>' + n + ' waypoints</b> from the ' + (mode === "zone" ? PAT[msSel].toLowerCase() + " plan" : "route") + (route ? " · " + fmtDist(route.total) : "") + '</div>' +
+        wpRow(waypoints[0], 0) + '<div class="wp-gap">⋯ ' + (n - 2) + ' more</div>' +
+        wpRow(waypoints[n - 1], n - 1).replace(/<span class="lg"[^>]*>[^<]*<\/span>/, '<span class="lg">end</span>');
+  } else waypoints.forEach(function (w, i) { h += wpRow(w, i); });
+  $("wp-list").innerHTML = h;
+  $("wp-n").textContent = n;
+  var b = $("btn-wps"); b.disabled = !n; b.title = n ? n + " waypoint" + (n === 1 ? "" : "s") + ": show details" : "No waypoints yet";
+  if (!n) showWpCard(false);
+}
+function showWpCard(on) { $("wp-card").hidden = !on; $("btn-wps").setAttribute("aria-expanded", String(on)); }
+$("btn-wps").addEventListener("click", function () { showWpCard($("wp-card").hidden); });
+$("wp-close").addEventListener("click", function () { showWpCard(false); });
 function refreshPanels() {
   drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats();
   if (route && readoutMode === "vehicle") { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); }
@@ -963,7 +1026,7 @@ function setMode(m) {
 }
 function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDrag = -1; if (mode !== "wp") setMode("wp"); else renderMission(); }
 function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
-function tile(l, v, sub) { return '<div class="tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
+function tile(l, v, sub) { return '<div class="ms-tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
 function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
 function renderMission() {
   var body = $("ms-body"); body.hidden = mode !== "zone";
@@ -1046,10 +1109,10 @@ $("ms-pattern").addEventListener("change", function () { msSel = this.value; if 
 })();
 window.__mbes = { get mission() { return mission; }, get zone() { return zone; }, inPoly: inPoly };
 /* ---------- Simulation ---------- */
-function stopSim() { simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; $("btn-sim").textContent = "▶ Simulate"; }
+function stopSim() { simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; setSimBtn(false); }
 function startSim() {
   if (!route) { flash("Place at least 2 waypoints first."); return; }
-  stopSim(); nDone = 0; curS = 0; simRunning = true; $("btn-sim").textContent = "⏹ Stop";
+  stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true);
   if (!v3.closed) open3d(true);
   var last = null;
   function step(ts) {
@@ -1086,6 +1149,8 @@ cvUi.addEventListener("pointermove", function (e) {
   var xy = localXY(e), m = fromScr(xy[0], xy[1]), g = unmp(m[0], m[1]);
   hover = (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) ? null : { lon: g[0], lat: g[1] };
   requestUi();
+  /* off the grid there is no data: elevAt would clamp to the nearest edge cell */
+  if (!hover) { readoutOutside(g[0], g[1], !simRunning); return; }
   if (simRunning) { updateReadCard(g[0], g[1], "pointer"); return; }
   readoutAt(g[0], g[1], "cursor");
 });
@@ -1121,18 +1186,25 @@ svProf.addEventListener("pointerup", function () { profDown = false; });
 svProf.addEventListener("pointercancel", function () { profDown = false; });
 
 /* ---------- Legend, tables, controls ---------- */
+/* Legend strip on the map: a segmented depth bar with its band edges below,
+   or colour chips for the measured-vs-predicted layer. Land is a chip in both. */
 function buildLegend() {
   var t = th(), h = "";
+  var lo = LAND[t], hi = t === "dark" ? [86, 94, 98] : [188, 182, 168];
+  var land = '<span class="ls-chip"><i style="background:linear-gradient(90deg,rgb(' + lo.join(",") + '),rgb(' + hi.join(",") + '))"></i>Land</span>';
   if (layer === "depth") {
-    BAND_LABELS.forEach(function (lab, i) { h += '<div class="leg"><span class="sw" style="background:' + SEA[t][i] + '"></span>' + lab + '</div>'; });
-    var lo = LAND[t], hi = t === "dark" ? [86, 94, 98] : [188, 182, 168];
-    h += '<div class="leg"><span class="sw" style="background:linear-gradient(90deg,rgb(' + lo.join(",") + '),rgb(' + hi.join(",") + '))"></span>Land</div>';
+    h += '<span class="ls-label">Depth</span><div class="ls-depth"><div class="dbar">';
+    SEA[t].forEach(function (c, i) { h += '<i style="background:' + c + '" title="' + BAND_LABELS[i] + '"></i>'; });
+    h += '</div><div class="dticks">';
+    ["0", "10", "20", "50", "100", "200", "500", "1k", "2k", "m"].forEach(function (k, i) { h += '<span style="left:' + (i / 9 * 100).toFixed(2) + '%">' + k + "</span>"; });
+    h += '</div></div>' + land;
   } else {
     var P = PAL_SRC[t];
-    h += '<div class="leg"><span class="sw" style="background:' + P.measured + '"></span>Measured (soundings, optical)</div>';
-    h += '<div class="leg"><span class="sw" style="background:' + P.multi + '"></span>Combined sources</div>';
-    h += '<div class="leg"><span class="sw" style="background:' + P.predicted + '"></span>Predicted from gravity</div>';
-    h += '<div class="leg"><span class="sw" style="background:' + P.land + '"></span>Land</div>';
+    h += '<span class="ls-label">Source</span>';
+    h += '<span class="ls-chip" title="Soundings, optical"><i style="background:' + P.measured + '"></i>Measured</span>';
+    h += '<span class="ls-chip"><i style="background:' + P.multi + '"></i>Combined</span>';
+    h += '<span class="ls-chip" title="Predicted from satellite gravity"><i style="background:' + P.predicted + '"></i>Predicted</span>';
+    h += '<span class="ls-chip"><i style="background:' + P.land + '"></i>Land</span>';
   }
   $("lg-base").innerHTML = h;
 }
@@ -1187,6 +1259,10 @@ $("btn-heat-depth").addEventListener("click", function () { setHeat("depth"); })
 $("btn-heat-alt").addEventListener("click", function () { setHeat("alt"); });
 $("chk-contours").addEventListener("change", function (e) { showContours = e.target.checked; requestDraw(); });
 $("chk-labels").addEventListener("change", function (e) { showLabels = e.target.checked; requestDraw(); });
+$("btn-heatlegend").addEventListener("click", function () {
+  var on = $("legend-dock").classList.toggle("heat-on"); this.setAttribute("aria-pressed", on);
+  this.setAttribute("aria-label", on ? "Hide the route heat legend" : "Show the route heat legend");
+});
 $("btn-data").addEventListener("click", function () { $("drawer").hidden = false; });
 $("btn-dr-close").addEventListener("click", function () { $("drawer").hidden = true; });
 $("drawer").addEventListener("pointerdown", function (e) { if (e.target === $("drawer")) $("drawer").hidden = true; });
@@ -1202,7 +1278,7 @@ function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function
 $("inp-depth").addEventListener("input", onParams);
 $("inp-speed").addEventListener("input", onParams);
 $("inp-stripx").addEventListener("input", requestDraw);
-function onTheme() { buildBase(); buildLegend(); requestDraw(); }
+function onTheme() { mapTok = null; buildBase(); buildLegend(); requestDraw(); }
 if (window.matchMedia) { var mq = window.matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", onTheme); }
 new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -2136,10 +2212,10 @@ function syncDockOffset() {
 }
 
 function renderTools() {
-  Array.prototype.forEach.call(document.querySelectorAll("#toolpanels > .card"), function (c) {
+  Array.prototype.forEach.call(document.querySelectorAll("#toolpanels > .card:not(.sub-card)"), function (c) {
     c.hidden = openTools.indexOf(c.id) < 0;
   });
-  Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
+  Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"), function (b) {
     b.setAttribute("aria-pressed", String(openTools.indexOf(b.getAttribute("data-panel")) >= 0));
   });
   $("toolpanels").hidden = openTools.length === 0;
@@ -2163,10 +2239,27 @@ function toggleTool(id) {
   renderTools();
 }
 
-Array.prototype.forEach.call(document.querySelectorAll(".rail-btn"), function (b) {
+Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"), function (b) {
   b.addEventListener("click", function () { toggleTool(b.getAttribute("data-panel")); });
 });
 renderTools();
+
+/* Rail buttons with data-toggle open a panel on the right-hand side. They
+   are plain on/off switches, separate from openTools, so they never count
+   towards MAX_OPEN_TOOLS or push a left panel out. Hidden until clicked. */
+function setRailToggle(id, on) {
+  var card = $(id), b = document.querySelector('.rail-btn[data-toggle="' + id + '"]');
+  if (!card) return;
+  card.hidden = !on;
+  if (b) b.setAttribute("aria-pressed", String(on));
+  /* a canvas that was hidden has no size, so redraw once it is visible */
+  if (on) requestAnimationFrame(function () { refreshPanels(); });
+}
+Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-toggle]"), function (b) {
+  var id = b.getAttribute("data-toggle");
+  b.addEventListener("click", function () { setRailToggle(id, $(id).hidden); });
+});
+$("sv-close").addEventListener("click", function () { setRailToggle("sv-panel", false); });
 
 /* ── Setup screen chrome ─────────────────────────────────────
    Setup covers the map, so the stats bar has nothing to report and the
@@ -2770,7 +2863,10 @@ async function loadSurveyList() {
   }
   function relabel() {
     var b = document.getElementById("theme-btn");
-    if (b) b.textContent = current() ? "Light" : "Dark";
+    if (!b) return;
+    var dark = current();
+    b.setAttribute("aria-checked", String(dark));
+    b.title = dark ? "Switch to light mode" : "Switch to dark mode";
   }
   function wire() {
     var b = document.getElementById("theme-btn");

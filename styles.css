@@ -22,6 +22,13 @@
      optional frosted blur behind it. Try values live with ?tune in the URL. */
   --tile-pct:      30%;
   --tile-backdrop: blur(1px);
+  /* dashboard panels float over the busy map, so they stay mostly solid */
+  --card-pct:      14%;
+  --card-backdrop: blur(4px);
+  /* glass: the colour translucent tiles/cards are mixed from; line: their outline */
+  --glass:     var(--surface2);
+  --line:      var(--border2);
+  --glass-floor: transparent;
   --border:    #d6d9e3;
   --border2:   #e9ebf1;
   /* ink */
@@ -37,7 +44,10 @@
   --warn:      #8a5d05;
   --measured:  #c46f12;   /* keep in sync with PAL_SRC in app.js */
   /* canvases */
-  --map-bg:    #e9edf3;
+  --map-bg:    #e6ebf1;
+  --map-dot:   rgba(20, 40, 80, .13);
+  --map-edge:  rgba(15, 30, 60, .16);
+  --map-shade: rgba(15, 30, 60, .16);
   --plot-bg:   #08233a;
   --scrim:     rgba(0, 21, 59, 0.45);
   /* elevation */
@@ -55,26 +65,40 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg:        #030914;
-    --surface:   rgba(7, 16, 38, 0.93);
-    --surface2:  #0b1430;
+    --bg:        #1c1e21;
+    --surface:   rgba(255, 255, 255, 0.06);
+    --surface2:  #26292d;
     /* tile surface: how solid the card body is (100% = opaque), and an
        optional frosted blur behind it. Try values live with ?tune in the URL. */
     --tile-pct:      30%;
     --tile-backdrop: blur(1px);
-    --border:    #1e2b50;
-    --border2:   #16213f;
-    --fg:        #e8ecf5;
-    --fg2:       #94a2c2;
-    --accent:    #0099ff;
-    --accent-fg: #00122b;
-    --accent2:   #3fb9c9;
+    /* dashboard panels float over the busy map, so they stay mostly solid */
+    --card-pct:      14%;
+    --card-backdrop: blur(4px) brightness(.55) saturate(.8);
+    /* surfaces float as whitish glass with white outlines */
+    --glass:     rgba(255, 255, 255, 0.5);
+    /* dashboard glass sits on a thin charcoal floor so light icons keep
+       their contrast over bright parts of the map */
+    --glass-floor: rgba(24, 26, 29, 0.45);
+    --line:      rgba(255, 255, 255, 0.85);
+    --border:    #3a3e44;
+    --border2:   #2e3136;
+    --fg:        #eef0f3;
+    --fg2:       #a9aeb7;
+    --accent:    #ffffff;
+    --accent-fg: #1c1e21;
+    /* selection colour (ticks, "selected", chosen-tile border): the light
+       theme's teal #0e5e6a, brightened to read on charcoal */
+    --accent2:   #3fc4ad;
     --danger:    #ee6a4a;
     --danger-fg: #2a0b03;
     --warn:      #e8b04a;
     --measured:  #f0a04b;
-    --map-bg:    #060d16;
-    --scrim:     rgba(1, 5, 14, 0.68);
+    --map-bg:    #202226;
+    --map-dot:   rgba(255, 255, 255, .08);
+    --map-edge:  rgba(255, 255, 255, .22);
+    --map-shade: rgba(0, 0, 0, .45);
+    --scrim:     rgba(12, 13, 15, 0.66);
     --shadow:    0 1px 2px rgba(0, 0, 0, .30), 0 6px 18px rgba(0, 0, 0, .34);
     --shadow-lg: 0 2px 8px rgba(0, 0, 0, .38), 0 20px 48px rgba(0, 0, 0, .50);
     color-scheme: dark;
@@ -82,26 +106,39 @@
 }
 
 :root[data-theme="dark"] {
-  --bg:        #030914;
-  --surface:   rgba(7, 16, 38, 0.93);
-  --surface2:  #0b1430;
+  --bg:        #1c1e21;
+  --surface:   rgba(255, 255, 255, 0.06);
+  --surface2:  #26292d;
   /* tile surface: how solid the card body is (100% = opaque), and an
      optional frosted blur behind it. Try values live with ?tune in the URL. */
   --tile-pct:      30%;
   --tile-backdrop: blur(1px);
-  --border:    #1e2b50;
-  --border2:   #16213f;
-  --fg:        #e8ecf5;
-  --fg2:       #94a2c2;
-  --accent:    #0099ff;
-  --accent-fg: #00122b;
-  --accent2:   #3fb9c9;
+  /* dashboard panels float over the busy map, so they stay mostly solid */
+  --card-pct:      14%;
+  --card-backdrop: blur(4px) brightness(.55) saturate(.8);
+  /* surfaces float as whitish glass with white outlines */
+  --glass:     rgba(255, 255, 255, 0.5);
+  /* dashboard glass sits on a thin charcoal floor so light icons keep
+     their contrast over bright parts of the map */
+  --glass-floor: rgba(24, 26, 29, 0.45);
+  --line:      rgba(255, 255, 255, 0.85);
+  --border:    #3a3e44;
+  --border2:   #2e3136;
+  --fg:        #eef0f3;
+  --fg2:       #a9aeb7;
+  --accent:    #ffffff;
+  --accent-fg: #1c1e21;
+  /* selection colour: the light theme's teal, brightened for charcoal */
+  --accent2:   #3fc4ad;
   --danger:    #ee6a4a;
   --danger-fg: #2a0b03;
   --warn:      #e8b04a;
   --measured:  #f0a04b;
-  --map-bg:    #060d16;
-  --scrim:     rgba(1, 5, 14, 0.68);
+  --map-bg:    #202226;
+  --map-dot:   rgba(255, 255, 255, .08);
+  --map-edge:  rgba(255, 255, 255, .22);
+  --map-shade: rgba(0, 0, 0, .45);
+  --scrim:     rgba(12, 13, 15, 0.66);
   --shadow:    0 1px 2px rgba(0, 0, 0, .30), 0 6px 18px rgba(0, 0, 0, .34);
   --shadow-lg: 0 2px 8px rgba(0, 0, 0, .38), 0 20px 48px rgba(0, 0, 0, .50);
   color-scheme: dark;
@@ -132,7 +169,11 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 /* ── Map canvas layer stack ─────────────────────────────────── */
-#map-wrap { --left-offset: 352px; position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--map-bg); touch-action: none; }
+#map-wrap { --left-offset: 352px; position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none;
+  /* outside the data: a calm tone with a faint dot grid (app.js pans and scales it with the map) */
+  background-color: var(--map-bg);
+  background-image: radial-gradient(circle, var(--map-dot) 1px, transparent 1.4px);
+  background-size: 24px 24px; }
 #map-wrap canvas.layer { position: absolute; inset: 0; display: block; }
 #cv-base { z-index: 1; }
 #cv-cov  { z-index: 2; pointer-events: none; opacity: 0.9; }
@@ -171,7 +212,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #right { right: 10px; width: min(540px, 46vw); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); padding: 11px 13px; backdrop-filter: blur(10px); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; flex: none; }
 .card > * { flex: none; }
-#layers { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
 h2, h3 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
 .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ctrl { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
@@ -192,7 +232,6 @@ input[type=number]:focus { border-color: var(--accent); }
 .btn.danger { background: var(--danger); color: var(--danger-fg); }
 .hint { margin: 0; font-size: 11px; color: var(--fg2); }
 .hint b { color: var(--accent); font-weight: 600; }
-#wp-list { max-height: 56px; overflow-y: auto; font: 10px/1.5 var(--mono); color: var(--fg2); }
 
 /* ── Segmented controls & checkboxes ────────────────────────── */
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
@@ -204,11 +243,8 @@ input[type=number]:focus { border-color: var(--accent); }
 .check input { accent-color: var(--accent); margin: 0; }
 
 /* ── Legend ─────────────────────────────────────────────────── */
-.lg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
-.leg { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .sw { width: 13px; height: 9px; border-radius: 2px; flex: none; border: 1px solid rgba(0,0,0,.15); }
-.lg-list { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 10.5px; color: var(--fg2); }
-#cbar { height: 10px; border-radius: 3px; border: 1px solid rgba(0,0,0,.2); }
+#cbar { height: 8px; border-radius: 999px; }
 .cbar-lab { display: flex; justify-content: space-between; font: 10px var(--mono); color: var(--fg2); }
 
 /* ── Readout card ───────────────────────────────────────────── */
@@ -280,8 +316,8 @@ td.rowname { font-weight: 500; white-space: nowrap; }
 ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); display: flex; flex-direction: column; gap: 4px; }
 
 /* ── Responsive breakpoints ─────────────────────────────────── */
-@media (max-width: 900px) { #right { width: 330px; } .lg-grid { display: none; } #v3d { right: 350px; } }
-@media (max-width: 640px) { #toolpanels { width: 196px; } #right { width: 260px; } #v3d { right: 280px; } }
+@media (max-width: 900px) { #right { width: 330px; } #v3d, #legend-dock { right: 350px; } }
+@media (max-width: 640px) { #toolpanels { width: 196px; } #right { width: 260px; } #v3d, #legend-dock { right: 280px; } }
 
 /* ── Setup screen ───────────────────────────────────────────── */
 .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
@@ -323,7 +359,7 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 #ms-summary { position: absolute; z-index: 11; left: var(--left-offset); top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
 #ms-sbody { display: flex; flex-direction: column; gap: 8px; }
 #ms-res .tiles { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#ms-res .tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+#ms-res .ms-tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
 #ms-res .tl { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg2); }
 #ms-res .tv { font: 600 14px var(--mono); color: var(--accent2); white-space: nowrap; }
 #ms-res .ts { font: 10px var(--mono); color: var(--fg2); }
@@ -432,12 +468,12 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   font-size: 11.5px; color: var(--fg2);
   max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-#btn-setup, #logout-btn, #theme-btn {
+#btn-setup, #logout-btn {
   background: var(--border); color: var(--fg); border: 0;
   border-radius: var(--r-sm); padding: 5px 10px; font: 500 11.5px var(--font);
   cursor: pointer; transition: background-color .13s ease;
 }
-#btn-setup:hover, #logout-btn:hover, #theme-btn:hover { background: color-mix(in srgb, var(--border) 60%, var(--fg) 16%); }
+#btn-setup:hover, #logout-btn:hover { background: color-mix(in srgb, var(--border) 60%, var(--fg) 16%); }
 
 @media (max-width: 860px) {
   .tb-brand .brand-rule, .tb-brand .tb-app { display: none; }
@@ -507,12 +543,28 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 }
 .setup-card .brand { margin-bottom: 10px; }
 
-/* ── Theme toggle (sits in the user pill) ───────────────────── */
+/* ── Theme switch: a sun / moon slider, as tall as its neighbours ── */
 #theme-btn {
-  background: var(--border); color: var(--fg); border: 0;
-  border-radius: 5px; padding: 3px 8px; font: 500 11px var(--font);
-  cursor: pointer;
+  position: relative; flex: none; width: 52px; height: 26px; padding: 0; margin: 0;
+  border: 0; border-radius: 999px; cursor: pointer; background: var(--border);
+  transition: background-color .2s ease;
 }
+#theme-btn:hover { background: color-mix(in srgb, var(--border) 60%, var(--fg) 16%); }
+#theme-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#theme-btn .ts-knob {
+  position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--surface2); box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  transition: transform .22s cubic-bezier(.3, .7, .4, 1);
+}
+#theme-btn svg {
+  position: absolute; top: 6px; width: 14px; height: 14px; pointer-events: none;
+  color: var(--fg2); transition: color .2s ease;
+}
+#theme-btn .ts-sun { left: 6px; color: #d48a06; }
+#theme-btn .ts-moon { right: 6px; }
+#theme-btn[aria-checked="true"] .ts-knob { transform: translateX(26px); background: #ffffff; }
+#theme-btn[aria-checked="true"] .ts-sun { color: var(--fg2); }
+#theme-btn[aria-checked="true"] .ts-moon { color: #1c1e21; }
 
 
 /* ── Survey-data tiles ──────────────────────────────────────────
@@ -529,10 +581,10 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   --tile-r: 20px; --tile-gap: 6px;
   position: relative; display: flex; flex-direction: column; min-width: 0;
   padding: var(--tile-gap); margin: 0;
-  background: color-mix(in srgb, var(--surface2) var(--tile-pct), transparent);
+  background: color-mix(in srgb, var(--glass) var(--tile-pct), transparent);
   -webkit-backdrop-filter: var(--tile-backdrop); backdrop-filter: var(--tile-backdrop);
   color: inherit; font: inherit; text-align: left;
-  border: 1px solid var(--border2); border-radius: var(--tile-r);
+  border: 1px solid var(--line); border-radius: var(--tile-r);
   box-shadow: var(--shadow); cursor: pointer;
   transition: transform .2s ease, box-shadow .2s ease, border-color .2s ease;
 }
@@ -795,9 +847,9 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .sonar-editor {
   display: none; flex-direction: column; gap: 14px; min-width: 0;
   padding: 16px 18px 14px;
-  background: color-mix(in srgb, var(--surface2) var(--tile-pct), transparent);
+  background: color-mix(in srgb, var(--glass) var(--tile-pct), transparent);
   -webkit-backdrop-filter: var(--tile-backdrop); backdrop-filter: var(--tile-backdrop);
-  border: 1px solid var(--border2);
+  border: 1px solid var(--line);
   border-radius: 20px; box-shadow: var(--shadow);
 }
 .sonar-grid.editing { grid-template-columns: minmax(190px, 1fr) minmax(0, 3fr); align-items: start; }
@@ -834,20 +886,23 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   .sonar-grid.editing > .sonar-card.active { max-width: 240px; }
 }
 
-/* Generic thumbnail for custom models (inline SVG, follows the theme) */
+/* Generic thumbnail for custom models (inline SVG). It is a picture, like
+   the photo on the built-in model, so it keeps the light-theme colours in
+   both themes instead of inverting. */
 .tile-thumb.generic {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent2) 4%, var(--bg)) 0%,
-                                       color-mix(in srgb, var(--accent2) 14%, var(--bg)) 100%);
+  --sg-bg: #f7f8fa; --sg-ink: #00153b; --sg-ink2: #5b6478; --sg-accent: #0e5e6a;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--sg-accent) 4%, var(--sg-bg)) 0%,
+                                       color-mix(in srgb, var(--sg-accent) 14%, var(--sg-bg)) 100%);
 }
-.sonar-generic { position: absolute; inset: 8%; width: 84%; height: 84%; color: var(--accent2);
+.sonar-generic { position: absolute; inset: 8%; width: 84%; height: 84%; color: var(--sg-accent);
   transition: transform .45s cubic-bezier(.2, .7, .2, 1); }
 .tile:hover .sonar-generic { transform: scale(1.06); }
-.sonar-generic .sg-rays line { stroke: var(--accent2); stroke-opacity: .45; stroke-width: 1.6; }
-.sonar-generic .sg-bed { fill: none; stroke: var(--fg2); stroke-width: 2.5; stroke-dasharray: 2 6; stroke-linecap: round; }
-.sonar-generic .sg-cable { fill: none; stroke: var(--fg); stroke-width: 5; stroke-linecap: round; opacity: .85; }
-.sonar-generic .sg-body { fill: var(--fg); }
-.sonar-generic .sg-plate { fill: color-mix(in srgb, var(--fg) 72%, var(--bg)); }
-.sonar-generic .sg-led { fill: var(--accent2); }
+.sonar-generic .sg-rays line { stroke: var(--sg-accent); stroke-opacity: .45; stroke-width: 1.6; }
+.sonar-generic .sg-bed { fill: none; stroke: var(--sg-ink2); stroke-width: 2.5; stroke-dasharray: 2 6; stroke-linecap: round; }
+.sonar-generic .sg-cable { fill: none; stroke: var(--sg-ink); stroke-width: 5; stroke-linecap: round; opacity: .85; }
+.sonar-generic .sg-body { fill: var(--sg-ink); }
+.sonar-generic .sg-plate { fill: color-mix(in srgb, var(--sg-ink) 72%, var(--sg-bg)); }
+.sonar-generic .sg-led { fill: var(--sg-accent); }
 
 /* ── Optional settings beside Open dashboard ───────────────────── */
 .setup-foot .setup-actions { flex-wrap: wrap; align-items: center; }
@@ -922,3 +977,237 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
    Region data headings are larger mixed-case text. */
 #v3d .mini .info { top: -4px; }
 .drawer-card h3 .info { top: 1.5px; }
+
+
+/* ═══════════════════════════════════════════════════════════════
+   DASHBOARD IN THE SURVEY-PLANNER STYLE
+   Same visual language as the setup tiles: 20px nested corners, hairline
+   borders, bold titles, rounded fields, pill switches, round icon buttons.
+   Layout, widths and behaviour are unchanged. Panels sit over the map, so
+   their surface uses --card-pct / --card-backdrop (tune with ?tune).
+   ═══════════════════════════════════════════════════════════════ */
+.card {
+  border-radius: 20px; padding: 14px 16px; gap: 10px;
+  background: linear-gradient(color-mix(in srgb, var(--glass) var(--card-pct), transparent), color-mix(in srgb, var(--glass) var(--card-pct), transparent)), var(--glass-floor);
+  -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
+}
+/* card titles: the planner's bold title; sub-headings: its small label */
+.card h2, #v3d .head h3 {
+  font: 700 15px/1.2 var(--font); letter-spacing: -.02em; text-transform: none; color: var(--fg);
+}
+.card h3 { font: 500 11.5px/1.3 var(--font); letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.card-head { gap: 10px; }
+
+/* buttons, fields, switches */
+.btn { border-radius: 10px; padding: 7px 10px; }
+.btn.sm { border-radius: 8px; }
+input[type=number], select.sel {
+  height: 32px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: var(--surface2); color: var(--fg);
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+input[type=number]:focus, select.sel:focus {
+  outline: none; border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+#v3d .mini input { height: 28px; padding: 0 8px; }
+.seg {
+  border: 0; border-radius: 999px; padding: 3px; gap: 2px; overflow: visible;
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.seg button { border-radius: 999px; padding: 5px 11px; }
+.seg button + button { border-left: 0; }
+.seg button[aria-pressed="true"] { box-shadow: var(--shadow); }
+
+/* left icon rail: same nested-corner card */
+#toolrail {
+  border-radius: 20px; padding: 6px; border: 1px solid var(--line);
+  background: linear-gradient(color-mix(in srgb, var(--glass) var(--card-pct), transparent), color-mix(in srgb, var(--glass) var(--card-pct), transparent)), var(--glass-floor);
+  -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+}
+.rail-btn { border-radius: 14px; }
+
+/* round collapse buttons, like the planner's x and pencil */
+.card-min {
+  width: 26px; height: 26px; border-radius: 50%; border: 0;
+  background: var(--bg); color: var(--fg); font-size: 15px;
+}
+.card-min:hover { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+
+/* charts nest inside the card's curve (20px card, ~16px gutter) */
+#sv-panel canvas, #coastcard canvas, #cv-3d { border-radius: 12px; }
+
+/* Region data & notes */
+.drawer-card { border-radius: 20px; padding: 20px 22px; border-color: var(--line); }
+.drawer-card h3 { font: 700 14px/1.3 var(--font); letter-spacing: -.01em; }
+.drawer-head h2 { font: 700 17px/1.2 var(--font); letter-spacing: -.02em; text-transform: none; color: var(--fg); }
+/* measured: the bold 15px card titles need the ⓘ 2px lower to centre on their capitals */
+.card h2 .info, #v3d .head h3 .info { top: 2px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   MAP LAYERS: one-row icon toolbar + legend strip on the map
+   The toolbar sits at the top of the right column; the legend it
+   drives is docked bottom-centre of the free map area, moves above the
+   3D panel when that is open, and hides while the 3D panel is enlarged.
+   ═══════════════════════════════════════════════════════════════ */
+#layers.layers-bar {
+  flex-direction: row; align-items: center; align-self: flex-end;
+  gap: 2px; padding: 5px; border-radius: 18px;
+}
+.ib-group { display: flex; gap: 2px; }
+.ib-sep { width: 1px; height: 20px; margin: 0 5px; background: var(--border); flex: none; }
+.ib {
+  position: relative; flex: none; width: 34px; height: 34px; padding: 0; margin: 0;
+  display: inline-grid; place-items: center; border: 0; border-radius: 13px;
+  background: transparent; color: var(--fg2); cursor: pointer;
+  transition: background-color .13s ease, color .13s ease;
+}
+.ib svg { width: 18px; height: 18px; display: block; }
+.ib:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+/* base layer (one of two): solid; on/off overlays: a soft tint */
+.ib[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); box-shadow: var(--shadow); }
+.ib[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent) 86%, var(--fg)); color: var(--accent-fg); }
+.ib-toggle:has(input:checked), #btn-heatlegend[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); box-shadow: none;
+}
+.ib-toggle:has(input:checked):hover, #btn-heatlegend[aria-pressed="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 26%, transparent); color: var(--accent);
+}
+.ib:disabled, #btn-heatlegend:disabled { opacity: .35; cursor: not-allowed; background: transparent; color: var(--fg2); }
+.ib-toggle input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.ib:focus-visible, .ib-toggle:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#legend-dock {
+  position: absolute; z-index: 11; bottom: 10px;
+  left: var(--left-offset); right: calc(min(540px, 46vw) + 20px);
+  display: flex; justify-content: center; pointer-events: none;
+}
+#v3d:not([hidden]) ~ #legend-dock { bottom: calc(max(46%, 230px) + 20px); }
+#v3d.big:not([hidden]) ~ #legend-dock { display: none; }
+.legend-strip {
+  pointer-events: auto; width: min(500px, 100%);
+  display: flex; flex-direction: column; gap: 8px; padding: 9px 13px;
+  border-radius: 16px; border: 1px solid var(--line); box-shadow: var(--shadow);
+  background: linear-gradient(color-mix(in srgb, var(--glass) var(--card-pct), transparent), color-mix(in srgb, var(--glass) var(--card-pct), transparent)), var(--glass-floor);
+  -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+  font-size: 10.5px; color: var(--fg2);
+}
+.ls-base, .ls-heat { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ls-label { flex: none; font: 600 11px var(--font); color: var(--fg); }
+.ls-depth { flex: 1; min-width: 0; padding-bottom: 12px; }
+.dbar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; }
+.dbar i { flex: 1; }
+.dticks { position: relative; height: 0; }
+.dticks span { position: absolute; top: 3px; transform: translateX(-50%); font: 9.5px/1 var(--mono); white-space: nowrap; }
+.dticks span:first-child { transform: none; }
+.dticks span:last-child { transform: translateX(-100%); }
+.ls-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; white-space: nowrap; }
+.ls-chip i, .key i { width: 12px; height: 8px; border-radius: 3px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.ls-base .ls-chip + .ls-chip { margin-left: 2px; }
+/* route heat row: only once there is a route, and while the toolbar's flame is on */
+.ls-heat { display: none; padding-top: 8px; border-top: 1px solid var(--border); }
+#legend-dock.has-route.heat-on .ls-heat { display: flex; }
+.ls-heat .seg.sm button { padding: 3px 9px; font-size: 10.5px; }
+.ls-bar { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.ls-bar .cbar-lab { font-size: 9.5px; }
+.key { display: flex; align-items: center; gap: 7px; }
+.key + .key { margin-top: 5px; }
+@media (max-width: 640px) { .legend-strip { padding: 8px 10px; } .ls-label { display: none; } }
+
+/* rail: divider before the right-hand panel switches (Side views) */
+.rail-sep { height: 1px; margin: 2px 8px; background: var(--border); flex: none; }
+/* round close button on panels opened from the rail */
+.card-x {
+  width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; flex: none;
+  display: inline-grid; place-items: center; cursor: pointer;
+  background: var(--bg); color: var(--fg); font: 17px/1 var(--font);
+  transition: background-color .13s ease, color .13s ease;
+}
+.card-x:hover { background: var(--accent); color: var(--accent-fg); }
+.card-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   SURVEY CONTROLS (compact): icon fields, a player-style transport
+   strip with the waypoint count, a waypoint sub-card, an icon tool row
+   ═══════════════════════════════════════════════════════════════ */
+/* value strip (from option B): label over value; the value is the input */
+.sc-vals {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px;
+  border-radius: 14px; background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.sv {
+  display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0;
+  padding: 6px 2px 5px; border-radius: 11px; cursor: text;
+  transition: background-color .13s ease, box-shadow .13s ease;
+}
+.sv:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+.sv:focus-within { background: var(--surface2); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.sv .k { font: 500 9.5px var(--font); letter-spacing: .02em; color: var(--fg2); white-space: nowrap; }
+.sv .v { display: flex; align-items: baseline; justify-content: center; gap: 1px; max-width: 100%; }
+.sv small { font: 10px var(--mono); color: var(--fg2); }
+#panel .sv input[type=number] {
+  width: 3.6ch; min-width: 1ch; height: auto; padding: 0; border: 0; border-radius: 0; text-align: center;
+  background: transparent; box-shadow: none; outline: none;
+  font: 600 14px var(--mono); color: var(--fg); -moz-appearance: textfield;
+}
+@supports (field-sizing: content) { #panel .sv input[type=number] { field-sizing: content; width: auto; max-width: 6ch; } }
+#panel .sv input::-webkit-inner-spin-button, #panel .sv input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+#panel #msg:empty { display: none; }
+
+/* actions (from option A): a wide Simulate, then icon buttons */
+.sc-actions { display: flex; gap: 6px; align-items: center; }
+.sc-play {
+  flex: 1; height: 36px; border: 0; border-radius: 11px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  background: var(--accent); color: var(--accent-fg); font: 600 12.5px var(--font);
+  transition: background-color .13s ease;
+}
+.sc-play:hover { background: color-mix(in srgb, var(--accent) 86%, var(--fg)); }
+.sc-play svg { width: 14px; height: 14px; }
+.sc-play .i-stop, .sc-play[aria-pressed="true"] .i-play { display: none; }
+.sc-play[aria-pressed="true"] .i-stop { display: block; }
+.sc-play[aria-pressed="true"] { background: var(--danger); color: var(--danger-fg); }
+.ibtn.solid { width: 36px; height: 36px; border-radius: 11px; background: color-mix(in srgb, var(--fg) 7%, transparent); color: var(--fg); }
+.ibtn.solid:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); }
+.ibtn.danger { color: var(--danger); }
+.ibtn.danger:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+.wp-count {
+  height: 28px; padding: 0 9px 0 7px; border-radius: 999px; flex: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 4px;
+  border: 1px solid var(--border); background: transparent; color: var(--fg);
+  font: 600 11.5px var(--mono); transition: background-color .13s ease, border-color .13s ease;
+}
+.wp-count svg { width: 13px; height: 13px; color: var(--accent); }
+.wp-count:hover:not(:disabled) { border-color: var(--accent); }
+.wp-count[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
+.wp-count:disabled { opacity: .45; cursor: default; }
+.wp-count:disabled svg { color: var(--fg2); }
+.sc-play:focus-visible, .wp-count:focus-visible, .ibtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* waypoint card: its own card under Survey controls; goes when that panel closes */
+#panel[hidden] + #wp-card { display: none; }
+#wp-card { padding: 12px 12px 10px 16px; gap: 6px; }
+#wp-card h2 { font-size: 13.5px; }
+#wp-list { max-height: 150px; overflow-y: auto; padding-right: 6px; font: 10.5px/1.4 var(--mono); color: var(--fg2); }
+.wp-row { display: grid; grid-template-columns: 34px 1fr; column-gap: 6px; row-gap: 1px; align-items: baseline; padding: 5px 0; }
+.wp-row .ll { color: var(--fg); white-space: nowrap; }
+.wp-meta { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; font-size: 10px; }
+.wp-meta em { font-style: normal; color: var(--fg); }
+.wp-row + .wp-row, .wp-gap + .wp-row { border-top: 1px solid var(--border); }
+.wp-row b { color: var(--fg); font-weight: 600; }
+.wp-sum { font: 500 11px var(--font); color: var(--fg); padding: 2px 0 4px; }
+.wp-gap { text-align: center; padding: 2px 0; }
+
+.sc-tools { display: flex; align-items: center; gap: 2px; margin: 0 -4px -4px; }
+.sc-tools .grow { flex: 1; }
+.ibtn {
+  width: 34px; height: 32px; border-radius: 10px; border: 0; padding: 0; flex: none;
+  display: grid; place-items: center; cursor: pointer; background: transparent; color: var(--fg2);
+  transition: background-color .13s ease, color .13s ease;
+}
+.ibtn svg { width: 16px; height: 16px; }
+.ibtn:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); color: var(--fg); }
+.ibtn[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+
