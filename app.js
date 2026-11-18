@@ -1254,7 +1254,15 @@ function h5open(buf, tag) {
 function sniff(file) {
   return file.slice(0, 1 << 19).arrayBuffer().then(function (b) {
     if (isHDF5(b)) { var tid = /tid/i.test(file.name); return { fmt: "hdf5", kind: tid ? "tid" : "elev", info: "NetCDF4/HDF5" }; }
-    if (!isClassicNC(b)) return sniffText(new TextDecoder("utf-8", { fatal: false }).decode(b), file);
+    if (!isClassicNC(b)) {
+      var dec = new TextDecoder("utf-8", { fatal: false }), head = dec.decode(b);
+      if (file.size <= 4 * (1 << 19)) return sniffText(head, file);
+      /* Large file: also read 64 KB at 25 %, 50 % and 75 % for the sign check. */
+      return Promise.all([0.25, 0.5, 0.75].map(function (q) {
+        var at = Math.floor(file.size * q);
+        return file.slice(at, at + 65536).arrayBuffer().then(function (x) { return dec.decode(x); });
+      })).then(function (extras) { return sniffText(head, file, extras); });
+    }
     var nc = ncParse(b), names = Object.keys(nc.vars), kind = null, d;
     if (names.some(function (n) { return /^(elevation|z|bathymetry|depth|band1)$/i.test(n); })) kind = "elev";
     if (names.some(function (n) { return /^tid$/i.test(n); })) kind = "tid";
@@ -1415,7 +1423,7 @@ function parseAsc(text, kind) {
 }
 
 /* Decide what a non-binary file is, from a sample of its first bytes. */
-function sniffText(sample, file) {
+function sniffText(sample, file, extras) {
   var tid = /tid/i.test(file.name);
   if (/^\s*ncols\s+\d+/i.test(sample)) {
     if (file.size > TEXT_MAX_MB * 1e6) throw new Error(tooBigMessage(file, "asc"));
@@ -1425,7 +1433,7 @@ function sniffText(sample, file) {
              info: h.ncols + " × " + h.nrows + " cells, Esri ASCII" };
   }
   /* XYZ: look for a row of at least three numbers */
-  var lines = sample.split("\n", 80), ok = 0, pos = 0, neg = 0;
+  var lines = sample.split("\n", 20000), ok = 0, pos = 0, neg = 0;   /* whole sample, not one grid row */
   for (var i = 0; i < lines.length; i++) {
     var f = lines[i].trim().split(/[,;\t ]+/);
     if (f.length < 3) continue;
@@ -1436,10 +1444,23 @@ function sniffText(sample, file) {
   if (file.size > TEXT_MAX_MB * 1e6) throw new Error(tooBigMessage(file, "xyz"));
   var out = { fmt: "xyz", kind: tid ? "tid" : "elev",
               info: "XYZ text, " + (file.size / 1e6).toFixed(1) + " MB" };
+  /* Extra slices from deeper in the file. The head of a grid is one edge of
+     the map, which may be all land, so judging the sign from it alone gives
+     false alarms. Each slice starts mid-line, so its first line is dropped. */
+  (extras || []).forEach(function (chunk) {
+    var ls = chunk.split("\n"); ls.shift();
+    for (var j = 0; j < ls.length; j++) {
+      var g = ls[j].trim().split(/[,;\t ]+/);
+      if (g.length < 3) continue;
+      var v = +g[2];
+      if (v === v) { if (v > 0) pos++; else if (v < 0) neg++; }
+    }
+  });
   /* Depth is usually positive-down; elevation is negative below sea level.
+     A file with almost no negative values is therefore probably depth.
      Guessing wrong inverts the whole map, so say so rather than silently flip. */
-  if (!tid && pos > neg * 4 && pos > 5)
-    out.warn = "Most values in " + file.name + " are positive. If this file stores depth " +
+  if (!tid && pos >= 20 && neg <= 0.02 * (pos + neg))
+    out.warn = "Almost every value in " + file.name + " is positive. If this file stores depth " +
                "(positive downwards) rather than elevation, the map will come out inverted.";
   return out;
 }
