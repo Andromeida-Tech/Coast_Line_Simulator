@@ -1,0 +1,15 @@
+# Files kept in the repo but not published by Vercel.
+# None of these are loaded by the site.
+
+# offline tools and repo housekeeping
+tools/
+.github/
+README .md
+samples/README.md
+
+# tile-surface tuner: local testing only (python3 -m http.server, then ?tune)
+tune.js
+
+# originals; the site uses the trimmed / web-sized copies
+assets/sonar_images/240_16.jpg
+assets/ANDROMEIDA logo.png
