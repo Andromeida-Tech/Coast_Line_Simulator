@@ -1045,6 +1045,13 @@ function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDra
 function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
 function tile(l, v, sub) { return '<div class="ms-tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
 function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
+/* distances in the summary: short, and with thousands separators when long */
+function msDist(m) { var k = m / 1000; return m < 1000 ? m.toFixed(0) + " m" : k < 10 ? k.toFixed(2) + " km" : k < 100 ? k.toFixed(1) + " km" : Math.round(k).toLocaleString("en-US") + " km"; }
+/* Which summary sections are open survives the re-render after every change. */
+var msOpen = { zone: false, pat: false, cmp: true };
+function msSection(key, title, inner) {
+  return '<details class="ms-sec" data-sec="' + key + '"' + (msOpen[key] ? " open" : "") + '><summary>' + title + '</summary><div class="ms-rows">' + inner + '</div></details>';
+}
 function renderMission() {
   var body = $("ms-body"); body.hidden = mode !== "zone";
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
@@ -1054,43 +1061,57 @@ function renderMission() {
   var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
   $("ms-summary").hidden = !(mode === "zone" && mission);
   if (mode !== "zone" || !mission) return;
-  if (mission.err) { res.innerHTML = '<div class="ms-warn" style="grid-column:1/-1">' + mission.err + '</div>'; return; }
+  if (mission.err) { res.innerHTML = '<div class="ms-warn">' + mission.err + '</div>'; return; }
   var m = mission, s = m.samp, R = m.res[msSel], h = "";
   var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
-  if (R && !R.err) h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") + tile(msSel === "spiral" ? "Loops" : "Sweeps", msSel === "cross" ? R.nMain + "+" + R.nCross : R.passes, msSel === "cross" ? "lines + cross-lines" : "survey passes") + tile("Area per sweep", fmtArea(R.perSweepGross), "net new " + fmtArea(R.perSweepNet)) + tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + fmtDist(R.total)) + '</div>';
-  h += '<div class="hd">Zone</div>' + row("Zone area", fmtArea(m.A)) + row("Can be surveyed", okPct.toFixed(0) + "% of zone");
-  h += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
-  h += row("Mean altitude", s.ok ? (s.altSum / s.ok).toFixed(1) + " m" : "—");
-  h += row("Swath width", s.sw.length ? "median " + pct(s.sw, 0.5).toFixed(0) + " m (" + s.sw[0].toFixed(0) + "–" + s.sw[s.sw.length - 1].toFixed(0) + ")" : "—");
-  h += row("Line spacing", m.spacing.toFixed(1) + " m" + (m.basis === "manual" ? " (manual)" : " · " + Math.round(m.ov * 100) + "% overlap"));
+  if (R && !R.err) h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") + tile(msSel === "spiral" ? "Loops" : "Sweeps", msSel === "cross" ? R.nMain + "+" + R.nCross : R.passes, msSel === "cross" ? "lines + cross-lines" : "survey passes") + tile("Area per sweep", fmtArea(R.perSweepGross), "net new " + fmtArea(R.perSweepNet)) + tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + msDist(R.total)) + '</div>';
+  else if (R) h += '<div class="ms-warn">' + R.err + '</div>';
+  var z = row("Zone area", fmtArea(m.A)) + row("Can be surveyed", okPct.toFixed(0) + "% of zone");
+  z += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
+  z += row("Mean altitude", s.ok ? (s.altSum / s.ok).toFixed(1) + " m" : "—");
+  z += row("Swath width", s.sw.length ? "median " + pct(s.sw, 0.5).toFixed(0) + " m (" + s.sw[0].toFixed(0) + "–" + s.sw[s.sw.length - 1].toFixed(0) + ")" : "—");
+  z += row("Line spacing", m.spacing.toFixed(1) + " m" + (m.basis === "manual" ? " (manual)" : " · " + Math.round(m.ov * 100) + "% overlap"));
+  var pt = "";
   if (R && !R.err) {
-    h += '<div class="hd">' + PAT[msSel] + '</div>';
-    h += row("Sweeps (lines)", msSel === "cross" ? R.nMain + " + " + R.nCross + " cross" : (msSel === "spiral" ? R.passes + " loops" : R.passes));
-    if (msSel === "lawn" || msSel === "cross") h += row("Heading", hdg + "° / " + ((hdg + 180) % 360) + "°");
-    h += row("Survey line length", fmtDist(R.lineLen)) + row("Turns and links", fmtDist(R.linkLen) + " · " + R.corners + " corners");
-    h += row("Track length", fmtDist(R.total));
-    h += row("Survey time", msTime(R.tSurvey)) + row("Turn time", msTime(R.tTurn));
-    h += row("Total mission time", msTime(R.tTotal), "big");
-    h += row("Avg area per sweep", fmtArea(R.perSweepGross)) + row("Net new per sweep", fmtArea(R.perSweepNet));
-    h += row("Coverage rate", (R.avgSwath * m.speed * 0.0036).toFixed(3) + " km²/h");
-    h += row("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "big") + row("Of surveyable part", (R.covSurv * 100).toFixed(0) + "%");
-    h += row("Overlap / wasted swath", (R.waste * 100).toFixed(0) + "%");
+    pt += row("Sweeps (lines)", msSel === "cross" ? R.nMain + " + " + R.nCross + " cross" : (msSel === "spiral" ? R.passes + " loops" : R.passes));
+    if (msSel === "lawn" || msSel === "cross") pt += row("Heading", hdg + "° / " + ((hdg + 180) % 360) + "°");
+    pt += row("Survey lines", msDist(R.lineLen)) + row("Turns and links", msDist(R.linkLen) + " · " + R.corners.toLocaleString("en-US") + " corners");
+    pt += row("Track length", msDist(R.total));
+    pt += row("Survey time", msTime(R.tSurvey)) + row("Turn time", msTime(R.tTurn));
+    pt += row("Total mission time", msTime(R.tTotal), "big");
+    pt += row("Avg area per sweep", fmtArea(R.perSweepGross)) + row("Net new per sweep", fmtArea(R.perSweepNet));
+    pt += row("Coverage rate", (R.avgSwath * m.speed * 0.0036).toFixed(3) + " km²/h");
+    pt += row("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "big") + row("Of surveyable part", (R.covSurv * 100).toFixed(0) + "%");
+    pt += row("Overlap / wasted swath", (R.waste * 100).toFixed(0) + "%");
     if (R.note) m.warn = m.warn.filter(function (w) { return w !== R.note; }).concat([R.note]);
-  } else if (R) h += '<div class="ms-warn" style="grid-column:1/-1">' + R.err + '</div>';
+  }
+  /* compare: one row per pattern, its numbers on a second line that may wrap */
+  var c = "";
+  Object.keys(PAT).forEach(function (k) {
+    var q = m.res[k], nm = PAT[k].replace("Lawnmower + cross-lines", "Lawn + cross").replace(" inward", "").replace(" only", "");
+    c += '<button type="button" class="ms-pat' + (k === msSel ? " pick" : "") + '" data-p="' + k + '" aria-pressed="' + (k === msSel) + '">' +
+      '<span class="mp-top"><span class="mp-name">' + nm + '</span><span class="mp-cov">' + (q.err ? "—" : (q.covPct * 100).toFixed(0) + "%") + '</span></span>' +
+      '<span class="mp-sub">' + (q.err ? "not possible for this zone" : q.passes.toLocaleString("en-US") + (k === "spiral" ? " loops" : " lines") + " · " + msDist(q.total) + " · " + msTime(q.tTotal).replace(/ \d+ s$/, "")) + '</span></button>';
+  });
+  h += msSection("cmp", "Compare patterns", c);
+  h += msSection("zone", "Zone", z);
+  if (pt) h += msSection("pat", PAT[msSel] + " details", pt);
   res.innerHTML = h;
   var warns = m.warn.slice();
   if (okPct < 50) warns.push("Over half of the zone is land, shallower than the vehicle depth, or beyond sonar range. Check the Depth setting.");
   else if (R && !R.err && R.covSurv < 0.9 && (msSel === "lawn" || msSel === "cross")) warns.push("Gaps remain where the seabed is shallow and the swath narrows. Try Narrow swath (P10) or lower the overlap target to raise coverage.");
-  var t = "<table><thead><tr><th>Pattern</th><th>Lines</th><th>Track</th><th>Time</th><th>Cover</th></tr></thead><tbody>";
-  Object.keys(PAT).forEach(function (k) {
-    var q = m.res[k];
-    t += '<tr data-p="' + k + '"' + (k === msSel ? ' class="pick"' : '') + '><td>' + PAT[k].replace("Lawnmower + cross-lines", "Lawn + cross").replace("Lawnmower", "Lawnmower").replace(" inward", "").replace(" only", "") + '</td>' +
-      (q.err ? '<td colspan="4">—</td>' : '<td>' + q.passes + '</td><td>' + (q.total / 1000).toFixed(1) + ' km</td><td>' + msTime(q.tTotal).replace(/ \d+ s$/, "") + '</td><td>' + (q.covPct * 100).toFixed(0) + '%</td>') + '</tr>';
-  });
-  cmp.innerHTML = '<div class="hd" style="font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--fg2);margin-bottom:3px">Compare patterns</div>' + t + '</tbody></table>' + warns.map(function (w) { return '<div class="ms-warn" style="margin-top:6px">' + w + '</div>'; }).join("");
-  Array.prototype.forEach.call(cmp.querySelectorAll("tr[data-p]"), function (tr) { tr.addEventListener("click", function () { msSel = tr.getAttribute("data-p"); missionApply(); }); });
+  cmp.innerHTML = warns.map(function (w) { return '<div class="ms-warn">' + w + '</div>'; }).join("");
+  Array.prototype.forEach.call(res.querySelectorAll(".ms-pat"), function (b) { b.addEventListener("click", function () { msSel = b.getAttribute("data-p"); missionApply(); }); });
+  Array.prototype.forEach.call(res.querySelectorAll("details.ms-sec"), function (d) { d.addEventListener("toggle", function () { msOpen[d.getAttribute("data-sec")] = d.open; msFade(); }); });
+  msFade();
+}
+/* a soft fade at the bottom while there is more to scroll */
+function msFade() {
+  var b = $("ms-sbody"); if (!b) return;
+  requestAnimationFrame(function () { b.classList.toggle("more", b.scrollHeight - b.scrollTop - b.clientHeight > 4); });
 }
 function msDebounce() { clearTimeout(msTimer); msTimer = setTimeout(function () { if (mode === "zone" && zoneClosed) missionRegen(); else renderMission(); }, 250); }
+$("ms-sbody").addEventListener("scroll", msFade);
 $("btn-mode-wp").addEventListener("click", function () { setMode("wp"); });
 $("btn-mode-zone").addEventListener("click", function () { setMode("zone"); });
 $("btn-zone-close").addEventListener("click", closeZone);
@@ -2143,9 +2164,9 @@ async function initSamples() {
 
     card.appendChild(thumb);
     card.appendChild(body);
-    /* Samples follow the upload tile (first in the markup) and come
-       before the recent sets, whichever of the two lists loads first. */
-    grid.insertBefore(card, grid.querySelector(".tile-recent"));
+    /* Order: the upload tile (first in the markup), the user's recent
+       sets, then the samples — samples always go last. */
+    grid.appendChild(card);
 
     card.addEventListener("click", function () { loadSample(r, card); });
     flagIfMissing(r, card, card);
@@ -2181,9 +2202,11 @@ async function initRecent() {
   var sets = (data && data.sets) || [];
   /* keep the tile that is currently in use marked as selected */
   var inUse = isSavedSelection() ? (chosen.elev && chosen.elev.savedGroup) : null;
-  /* recent sets go after the upload tile and the samples, in the next rows */
+  /* recent sets go right after the upload tile, before the samples,
+     whichever of the two lists loads first */
   Array.prototype.forEach.call(grid.querySelectorAll(".tile-recent"), function (n) { n.remove(); });
-  sets.forEach(function (st) { grid.appendChild(recentTile(st, st.group_id === inUse)); });
+  var before = grid.querySelector(".tile-sample");
+  sets.forEach(function (st) { grid.insertBefore(recentTile(st, st.group_id === inUse), before); });
 }
 
 function recentTile(st, selected) {

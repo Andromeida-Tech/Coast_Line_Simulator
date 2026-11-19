@@ -24,11 +24,13 @@
   --tile-backdrop: blur(1px);
   /* dashboard panels float over the busy map, so they stay mostly solid */
   --card-pct:      14%;
-  --card-backdrop: blur(4px);
+  --card-backdrop: blur(4px) brightness(1.12) saturate(.8);
   /* glass: the colour translucent tiles/cards are mixed from; line: their outline */
   --glass:     var(--surface2);
   --line:      var(--border2);
-  --glass-floor: transparent;
+  /* dashboard glass sits on a thin light floor, and dims/softens what shows
+     through, so dark text stays readable over deep-blue sea */
+  --glass-floor: rgba(247, 248, 250, 0.5);
   --border:    #d6d9e3;
   --border2:   #e9ebf1;
   /* ink */
@@ -346,24 +348,73 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 /* ── Mission panel ──────────────────────────────────────────── */
 #mission .seg { display: flex; } #mission .seg button { flex: 1; }
 #ms-body { display: flex; flex-direction: column; gap: 8px; }
-#ms-res { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; font-size: 11.5px; }
-#ms-res .k { color: var(--fg2); } #ms-res .v { font: 11.5px var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
-#ms-res .hd { grid-column: 1 / -1; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--fg2); }
-#ms-res .big .k { color: var(--fg); font-weight: 600; } #ms-res .big .v { font-size: 14px; color: var(--accent2); }
-.ms-warn { color: var(--warn); font-size: 11px; line-height: 1.35; }
-#ms-cmp table { width: 100%; border-collapse: collapse; font-size: 11px; }
-#ms-cmp th { text-align: right; font-weight: 500; color: var(--fg2); font-size: 10px; padding: 2px 3px; } #ms-cmp th:first-child, #ms-cmp td:first-child { text-align: left; }
-#ms-cmp td { padding: 4px 3px; text-align: right; font: 11px var(--mono); border-top: 1px solid var(--border); }
-#ms-cmp td:first-child { font: 500 11px var(--font); }
-#ms-cmp tr.pick td { background: color-mix(in srgb, var(--accent) 18%, transparent); } #ms-cmp tbody tr { cursor: pointer; }
-#ms-summary { position: absolute; z-index: 11; left: var(--left-offset); top: 10px; width: 300px; max-height: min(52%, 470px); overflow-y: auto; }
-#ms-sbody { display: flex; flex-direction: column; gap: 8px; }
-#ms-res .tiles { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#ms-res .ms-tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+/* Mission summary: header fixed, body scrolls vertically only. Headline
+   tiles, then folding sections; patterns are a list, not a wide table. */
+#ms-summary {
+  position: absolute; z-index: 11; left: var(--left-offset); top: 10px;
+  width: 320px; max-height: min(60%, 520px); overflow: hidden;
+}
+#ms-summary:not(.collapsed) { padding-right: 8px; }
+#ms-summary .card-head { padding-right: 8px; }
+#ms-sbody {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  display: flex; flex-direction: column; gap: 10px; padding-right: 6px;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent;
+}
+#ms-sbody::-webkit-scrollbar { width: 6px; }
+#ms-sbody::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 22%, transparent); border-radius: 99px; }
+#ms-sbody.more { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+                         mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+#ms-res { display: flex; flex-direction: column; gap: 10px; font-size: 11.5px; min-width: 0; }
+#ms-cmp { display: flex; flex-direction: column; gap: 6px; }
+#ms-cmp:empty { display: none; }
+
+#ms-res .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#ms-res .ms-tile { background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 7px 9px; min-width: 0; }
 #ms-res .tl { font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--fg2); }
-#ms-res .tv { font: 600 14px var(--mono); color: var(--accent2); white-space: nowrap; }
-#ms-res .ts { font: 10px var(--mono); color: var(--fg2); }
-@media (max-width: 640px) { #ms-summary { width: 250px; } }
+#ms-res .tv { font: 600 14px var(--mono); color: var(--accent2); overflow-wrap: anywhere; }
+#ms-res .ts { font: 10px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
+
+/* folding sections */
+.ms-sec { border-top: 1px solid var(--border); padding-top: 8px; }
+.ms-sec > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between;
+  font: 600 10px var(--font); letter-spacing: .06em; text-transform: uppercase; color: var(--fg2);
+}
+.ms-sec > summary::-webkit-details-marker { display: none; }
+.ms-sec > summary::after {
+  content: ""; width: 7px; height: 7px; margin-right: 3px; border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg) translateY(-2px); transition: transform .18s ease;
+}
+.ms-sec[open] > summary::after { transform: rotate(-135deg) translateY(-1px); }
+.ms-sec > summary:hover { color: var(--fg); }
+.ms-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ms-rows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 3px 10px; margin-top: 7px; align-items: baseline; }
+#ms-res .k { color: var(--fg2); min-width: 0; }
+#ms-res .v { font: 11.5px var(--mono); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; min-width: 0; }
+#ms-res .big .k { color: var(--fg); font-weight: 600; } #ms-res .big .v { font-size: 13px; color: var(--accent2); }
+#ms-res .ms-rows:has(.ms-pat) { display: flex; flex-direction: column; gap: 5px; }
+
+/* compare patterns: one tappable row each */
+.ms-pat {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; min-width: 0; text-align: left;
+  padding: 7px 10px; border-radius: 10px; cursor: pointer; font: inherit; color: var(--fg);
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--surface2) 55%, transparent);
+  transition: border-color .13s ease, background-color .13s ease;
+}
+.ms-pat:hover { border-color: color-mix(in srgb, var(--accent2) 55%, var(--border)); }
+.ms-pat.pick { border-color: var(--accent2); background: color-mix(in srgb, var(--accent2) 12%, transparent); }
+.ms-pat:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mp-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.mp-name { font: 600 12px var(--font); }
+.mp-cov { font: 600 12px var(--mono); color: var(--accent2); }
+.mp-sub { font: 10.5px var(--mono); color: var(--fg2); overflow-wrap: anywhere; }
+
+.ms-warn {
+  color: var(--warn); font-size: 11px; line-height: 1.4; padding: 7px 9px; border-radius: 9px;
+  background: color-mix(in srgb, var(--warn) 10%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
+}
+@media (max-width: 640px) { #ms-summary { width: 260px; } }
 
 /* ════════════════════════════════════════════════════════════
    AUTH OVERLAY  (login / register / verify screens)
