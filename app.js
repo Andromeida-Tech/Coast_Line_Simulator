@@ -1787,8 +1787,8 @@ var loadNote = "";   /* set by loadRegion, shown once the dashboard is up */
 function fileKey(f) { return f.name + ":" + f.size + ":" + f.lastModified; }
 function showFiles() {
   var up = $("tile-upload"), sum = $("tile-upload-summary"), nm = $("tile-upload-name"), clr = $("tile-clear");
-  var e = chosen.elev && !chosen.elev.sample ? chosen.elev : null;
-  var t = chosen.tid && !chosen.tid.sample ? chosen.tid : null;
+  var e = chosen.elev && !chosen.elev.sample && !chosen.elev.saved ? chosen.elev : null;
+  var t = chosen.tid && !chosen.tid.sample && !chosen.tid.saved ? chosen.tid : null;
   var mine = !!(e || t);
   if (up) {
     up.classList.toggle("has-files", mine);
@@ -1821,7 +1821,7 @@ function showFiles() {
    3. "Same grid" uses the fingerprint above; if it cannot be told yet,
       both are kept and loadRegion checks them when the dashboard opens.
    4. Two files of the same kind in one pick: refuse it, change nothing.
-   5. Samples and your own files never mix.
+   5. Samples and your own files never mix; nor do a recent set and new files.
    No timing is involved, so the order and speed of drops never matter. */
 var ROLE = { elev: "elevation", tid: "TID" };
 
@@ -1851,8 +1851,8 @@ async function addFiles(list) {
   if (!E && !T) { if (notes.length) showDataAlert(notes.join(" ")); return; }
 
   /* Rule 5: a selection that came from a sample is discarded outright */
-  var base = window.mbesIsSampleSession(chosen) ? { elev: null, tid: null }
-                                                : { elev: chosen.elev, tid: chosen.tid };
+  var base = window.mbesIsSampleSession(chosen) || isSavedSelection() ? { elev: null, tid: null }
+                                                                      : { elev: chosen.elev, tid: chosen.tid };
   var next;
   if (E && T) {                                   /* Rule 1 */
     next = { elev: E, tid: T };
@@ -1958,8 +1958,9 @@ $("in-places").addEventListener("change", function (e) {
 function sampleUrl(f) { return "samples/" + f; }
 
 function clearSampleSelection() {
+  var rn = $("recent-note"); if (rn && !isSavedSelection()) rn.textContent = "";
   Array.prototype.forEach.call(
-    document.querySelectorAll(".tile-sample"),
+    document.querySelectorAll(".tile-sample, .tile-recent"),
     function (c) { c.classList.remove("loaded"); }
   );
 }
@@ -2114,15 +2115,212 @@ async function initSamples() {
     nm.textContent = r.name || r.id;
     body.appendChild(meta);
     body.appendChild(nm);
+    var tag = document.createElement("span");
+    tag.className = "tile-tag"; tag.textContent = "Sample";
+    body.appendChild(tag);
 
     card.appendChild(thumb);
     card.appendChild(body);
-    /* Samples follow the upload tile, which is first in the markup. */
-    grid.appendChild(card);
+    /* Samples follow the upload tile (first in the markup) and come
+       before the recent sets, whichever of the two lists loads first. */
+    grid.insertBefore(card, grid.querySelector(".tile-recent"));
 
     card.addEventListener("click", function () { loadSample(r, card); });
     flagIfMissing(r, card, card);
   });
+}
+
+/* ── Your recent data ─────────────────────────────────────────
+   Sets the user uploaded in the last 7 days (the server applies the limit).
+   Only their metadata is fetched to draw the tiles; a set's files are
+   downloaded when its tile is clicked, then go through the same sniff() /
+   `chosen` path as a sample. Entries are tagged `saved: true`: they are
+   already stored, so opening the dashboard with them uploads nothing.  */
+var RECENT_THUMB = "assets/thumbs/recent-data.webp";   /* generic picture for every set */
+var recentReq = 0;
+
+function isSavedSelection() { return !!((chosen.elev && chosen.elev.saved) || (chosen.tid && chosen.tid.saved)); }
+
+function agoText(iso) {
+  var d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d + " days ago";
+}
+function fmtBytes(n) { return !n ? "" : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
+
+async function initRecent() {
+  var grid = $("data-tiles"), req = ++recentReq;
+  if (!grid || !window.apiFetch) return;
+  var data = null;
+  try {
+    var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/recent/");
+    if (res && res.ok) data = await res.json();
+  } catch (e) { /* offline or signed out: the section simply stays hidden */ }
+  if (req !== recentReq) return;                       /* a newer refresh won */
+  var sets = (data && data.sets) || [];
+  /* keep the tile that is currently in use marked as selected */
+  var inUse = isSavedSelection() ? (chosen.elev && chosen.elev.savedGroup) : null;
+  /* recent sets go after the upload tile and the samples, in the next rows */
+  Array.prototype.forEach.call(grid.querySelectorAll(".tile-recent"), function (n) { n.remove(); });
+  sets.forEach(function (st) { grid.appendChild(recentTile(st, st.group_id === inUse)); });
+}
+
+function recentTile(st, selected) {
+  var elev = st.files.filter(function (f) { return f.role === "elevation"; })[0] || st.files[0];
+  var hasTid = st.files.some(function (f) { return f.role === "tid"; });
+  var card = document.createElement("button");
+  card.type = "button";
+  card.className = "tile tile-recent" + (selected ? " loaded" : "");
+  card.setAttribute("data-group", st.group_id);
+
+  var thumb = document.createElement("span");
+  thumb.className = "tile-thumb recent-thumb";
+  var img = document.createElement("img");
+  img.src = RECENT_THUMB; img.alt = ""; img.loading = "lazy";
+  img.addEventListener("error", function () { img.remove(); });   /* CSS fallback shows instead */
+  thumb.appendChild(img);
+  var badge = document.createElement("span");
+  badge.className = "recent-badge";
+  badge.textContent = hasTid ? "Elevation + TID" : "Elevation only";
+  thumb.appendChild(badge);
+
+  /* hover detail: the files, then the settings that session used */
+  var info = document.createElement("span");
+  info.className = "tile-info";
+  function line(text, cls) { if (!text) return; var x = document.createElement("span"); if (cls) x.className = cls; x.textContent = text; info.appendChild(x); }
+  st.files.forEach(function (f) { line((f.role === "tid" ? "TID " : "Elevation ") + f.name + (f.size ? " · " + fmtBytes(f.size) : ""), "tile-bounds recent-file"); });
+  if (elev && elev.info) line(elev.info, "tile-bounds");
+  var so = st.sonar || {}, sbits = [];
+  if (so.frequency_khz) sbits.push(so.frequency_khz + " kHz");
+  if (so.rx_beams) sbits.push(so.rx_beams + " beams");
+  if (so.max_range_m) sbits.push(so.max_range_m + " m range");
+  if (so.name || sbits.length) line((so.name ? so.name + (sbits.length ? ": " : "") : "") + sbits.join(" · "));
+  var ve = st.vehicle || {};
+  if (ve.depth_m || ve.speed_ms) line("Vehicle " + (ve.depth_m ? ve.depth_m + " m deep" : "") + (ve.depth_m && ve.speed_ms ? " · " : "") + (ve.speed_ms ? ve.speed_ms + " m/s" : ""));
+  thumb.appendChild(info);
+  var prog = document.createElement("span");
+  prog.className = "recent-progress"; prog.hidden = true;
+  thumb.appendChild(prog);
+
+  var body = document.createElement("span");
+  body.className = "tile-body";
+  var meta = document.createElement("span");
+  meta.className = "tile-meta";
+  var kind = document.createElement("span");
+  var left = Math.ceil((Date.parse(st.expires_at) - Date.now()) / 86400000);
+  kind.textContent = "Uploaded " + agoText(st.uploaded_at) + (left <= 2 ? " · " + (left <= 1 ? "last day" : left + " days left") : "");
+  kind.title = "Listed here until " + new Date(st.expires_at).toLocaleDateString();
+  var arrow = document.createElement("span");
+  arrow.className = "tile-arrow"; arrow.setAttribute("aria-hidden", "true"); arrow.textContent = "↗";
+  meta.appendChild(kind); meta.appendChild(arrow);
+  var nm = document.createElement("span");
+  nm.className = "tile-name";
+  /* no region name given: fall back to the file name, without its extension */
+  nm.textContent = st.region || (elev && elev.name ? elev.name.replace(/\.[^.]+$/, "") : "") || "Your data";
+  if (!st.region && elev) nm.title = elev.name;
+  body.appendChild(meta); body.appendChild(nm);
+  var tag = document.createElement("span");
+  tag.className = "tile-tag"; tag.textContent = "You";
+  body.appendChild(tag);
+
+  card.appendChild(thumb); card.appendChild(body);
+  card.addEventListener("click", function () { loadRecent(st, card, prog); });
+  return card;
+}
+
+/* Put back the echosounder and vehicle settings a set was used with.
+   A model that already has exactly those values is selected; otherwise a
+   custom model is made from them (once: picking the set again reuses it).
+   Older uploads without complete sonar values leave the selection alone. */
+var SONAR_META = { "p-freq": "frequency_khz", "p-along": "along_track_deg", "p-cross": "across_track_deg",
+                   "p-beams": "rx_beams", "p-range": "max_range_m", "p-rating": "depth_rating_m",
+                   "p-ping": "ping_cap_hz", "p-sound": "sound_speed_ms" };
+function restoreSessionSettings(st) {
+  var so = st.sonar || {}, vals = {}, done = [];
+  var complete = SONAR_IDS.every(function (k) { var x = Number(so[SONAR_META[k]]); vals[k] = x; return isFinite(x) && x > 0; });
+  if (complete) {
+    var hit = sonarModels.filter(function (m) { return sameVals(m.vals, vals); });
+    /* prefer the model it was saved under, if that one still matches */
+    var pick = hit.filter(function (m) { return so.name && m.name === so.name; })[0] || hit[0];
+    if (!pick) {
+      var day = new Date(st.uploaded_at).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      customSeq++;
+      pick = { id: "custom-" + Date.now().toString(36) + customSeq, preset: false,
+               name: (so.name || "Saved settings") + " · " + day, vals: copyVals(vals) };
+      sonarModels.push(pick);
+      buildSonarCards();
+    }
+    selectSonar(pick.id);
+    done.push("echosounder " + pick.name);
+  }
+  var ve = st.vehicle || {}, dep = Number(ve.depth_m), spd = Number(ve.speed_ms);
+  if (isFinite(dep) && dep > 0) { $("inp-depth").value = Math.min(dep, VEH_MAX_DEPTH); done.push("depth " + $("inp-depth").value + " m"); }
+  if (isFinite(spd) && spd > 0) { $("inp-speed").value = spd; done.push("speed " + spd + " m/s"); }
+  var note = $("recent-note");
+  if (note) note.textContent = done.length ? "Restored the settings this data was used with: " + done.join(", ") + "." : "";
+}
+
+/* download one stored file, reporting progress on the tile */
+async function fetchSaved(f, onBytes) {
+  var res = await fetch(f.url);
+  if (!res.ok) throw new Error(f.name + " could not be downloaded (" + res.status + ")");
+  var total = +res.headers.get("content-length") || f.size || 0;
+  if (!res.body || !res.body.getReader) { var b = await res.blob(); onBytes(b.size, total); return new File([b], f.name, { type: "application/octet-stream" }); }
+  var reader = res.body.getReader(), parts = [], got = 0;
+  for (;;) {
+    var r = await reader.read();
+    if (r.done) break;
+    parts.push(r.value); got += r.value.length; onBytes(got, total);
+  }
+  return new File(parts, f.name, { type: "application/octet-stream" });
+}
+
+async function loadRecent(st, card, prog) {
+  if (card.classList.contains("loading")) return;
+  $("recent-err").textContent = ""; $("sample-err").textContent = ""; $("setup-err").textContent = "";
+  var rn = $("recent-note"); if (rn) rn.textContent = "";
+  hideDataAlert();
+  card.classList.add("loading"); card.setAttribute("aria-busy", "true");
+  prog.hidden = false; prog.textContent = "Preparing…";
+  try {
+    var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/sets/" + encodeURIComponent(st.group_id) + "/download/");
+    if (!res || !res.ok) {
+      var msg = "This data could not be opened.";
+      try { var j = await res.json(); if (j && j.error) msg = j.error; } catch (_) {}
+      if (res && res.status === 404) initRecent();      /* it has expired: refresh the row */
+      throw new Error(msg);
+    }
+    var links = (await res.json()).files || [];
+    var grand = links.reduce(function (a, f) { return a + (f.size || 0); }, 0), done = 0;
+    var next = { elev: null, tid: null };
+    for (var i = 0; i < links.length; i++) {
+      var f = links[i], base = done;
+      var file = await fetchSaved(f, function (got, total) {
+        var all = grand || total; prog.textContent = all ? "Downloading " + Math.min(99, Math.round((base + got) / all * 100)) + "%" : "Downloading…";
+      });
+      done += file.size;
+      var sn = await sniff(file);
+      var entry = { file: file, kind: sn.kind, info: sn.info, fmt: sn.fmt, geo: sn.geo,
+                    key: "saved:" + st.group_id + ":" + sn.kind, saved: true, savedGroup: st.group_id };
+      if (f.role === "tid" && sn.kind !== "tid") throw new Error(f.name + " is not a TID grid.");
+      if (f.role === "elevation" && sn.kind !== "elev") throw new Error(f.name + " is not an elevation grid.");
+      next[sn.kind] = entry;
+    }
+    if (!next.elev) throw new Error("The elevation grid of this set is missing.");
+    /* Replace the whole selection, as a sample does (rule 5). */
+    chosen = next;
+    setAutoRegion(st.region || "");
+    restoreSessionSettings(st);
+    uploadPending = false;              /* already stored: nothing to upload */
+    showFiles();
+    clearSampleSelection();
+    card.classList.add("loaded");
+    advanceFromData();
+  } catch (e) {
+    $("recent-err").textContent = e.message;
+  } finally {
+    card.classList.remove("loading"); card.removeAttribute("aria-busy");
+    prog.hidden = true;
+  }
 }
 
 $("btn-open").addEventListener("click", async function () {
@@ -2173,6 +2371,7 @@ $("btn-open").addEventListener("click", async function () {
     if (willUpload) window.mbesUploadSession(chosen, {
       region: $("in-region").value.trim(),
       sonar: {
+        name:            activeModel().name,
         frequency_khz:   parseFloat($("p-freq").value) || null,
         along_track_deg: ALONG_DEG,
         across_track_deg: CROSS_DEG,
@@ -2194,7 +2393,7 @@ $("btn-open").addEventListener("click", async function () {
 
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
 });
-$("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; });
+$("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; initRecent(); });
 $("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; });
 
 /* ── Left tool rail ──────────────────────────────────────────
@@ -2597,7 +2796,8 @@ $("se-done").addEventListener("click", closeSonarEditor);
 $("se-close").addEventListener("click", closeSonarEditor);
 $("sonar-editor").addEventListener("keydown", function (e) { if (e.key === "Escape") closeSonarEditor(); });
 
-$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples();
+$("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples(); initRecent();
+document.addEventListener("mbes:auth:ready", initRecent);   /* a later sign-in, possibly as someone else */
 $("msg").innerHTML = ""; setPanelHelp(); updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
