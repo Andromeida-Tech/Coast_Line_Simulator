@@ -1296,14 +1296,25 @@ function simProgUpdate(force) {
 }
 function simProgEnd(done) {
   if (!simProg) return; simProg = null;
-  $("sim-edge").hidden = true; $("sim-chip").hidden = true;
+  $("sim-edge").hidden = true; $("sim-chip").hidden = true; $("sim-chip").classList.remove("open");
   var b = $("btn-sim"); b.classList.remove("running"); b.style.removeProperty("--p"); b.title = ""; $("sim-pct").textContent = "";
   if (done) mbesNotify("Simulation complete \u2713 " + fmtDist(route.total) + " \u00b7 mission time " + msTime(route.total / vehicleSpeed()), { kind: "ok", key: "sim", ms: 6000, scope: "dash" });
   else mbesNotify("Simulation stopped at " + Math.floor(route && route.total ? curS / route.total * 100 : 0) + "%. Press Simulate to start again.", { kind: "info", key: "sim", ms: 4000, scope: "dash" });
 }
 $("sim-chip-stop").addEventListener("click", function (e) { e.stopPropagation(); stopSim(); });
 $("sim-chip-finish").addEventListener("click", function (e) { e.stopPropagation(); instant(); });
-$("sim-chip").addEventListener("click", function () { this.classList.toggle("open"); });
+/* Details (.sc-more) show on mouse hover / keyboard focus via CSS. Touch has no hover,
+   so a tap on the chip toggles them; a tap elsewhere closes them. */
+var simChipPtr = "";
+$("sim-chip").addEventListener("pointerdown", function (e) { simChipPtr = e.pointerType; });
+$("sim-chip").addEventListener("click", function () {
+  if (simChipPtr === "touch") this.classList.toggle("open");
+  simChipPtr = "";
+});
+document.addEventListener("pointerdown", function (e) {
+  var chip = $("sim-chip");
+  if (chip.classList.contains("open") && !chip.contains(e.target)) chip.classList.remove("open");
+}, true);
 function startSim() {
   if (!route) { flash("Place at least 2 waypoints first."); return; }
   stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true); simProgStart();
@@ -2607,6 +2618,59 @@ function syncDockOffset() {
   wrap.style.setProperty("--left-offset", Math.round(10 + w + 10) + "px");
 }
 
+/* Legend strip: centred between the rail and the map's right edge (or the
+   Side views card), whatever is open in the left column. It slides right
+   only when its box would actually overlap the open tool panels, and
+   narrows down to its minimum width before giving up (then it stays put,
+   drawn above them). Phones lay it out in mobile-map.css instead. */
+var LEGEND_GAP = 12, LEGEND_MAX_W = 500;
+function placeLegend() {
+  var dock = $("legend-dock"), strip = dock && dock.querySelector(".legend-strip");
+  if (!dock || !strip) return;
+  function clear() { dock.style.left = dock.style.right = dock.style.width = ""; }
+  if (window.matchMedia("(max-width: 640px)").matches || document.documentElement.classList.contains("mmap-on")) return clear();
+  var s = strip.getBoundingClientRect();
+  if (!s.height) return;                         /* hidden (big 3D view) */
+  var w = wrap.getBoundingClientRect();
+  function vis(el) { return el && !el.hidden && el.offsetParent !== null; }
+  function hits(r) { return r.width > 0 && r.top < s.bottom + LEGEND_GAP && r.bottom > s.top - LEGEND_GAP; }
+  var rail = $("toolrail"), tp = $("toolpanels"), sv = $("sv-panel");
+  var lo = (vis(rail) ? rail.getBoundingClientRect().right : w.left) + LEGEND_GAP;
+  var hi = w.right - 10;
+  var minW = Math.min(300, window.innerWidth - 32);
+  var width = Math.max(minW, Math.min(LEGEND_MAX_W, hi - lo));
+  var x = lo + (hi - lo - width) / 2;            /* the resting place */
+  /* the free band left by whatever the legend's row would touch */
+  var a = lo, b = hi;
+  if (vis(tp)) { var t = tp.getBoundingClientRect(); if (hits(t)) a = Math.max(a, t.right + LEGEND_GAP); }
+  if (vis(sv)) { var r = sv.getBoundingClientRect(); if (hits(r)) b = Math.min(b, r.left - LEGEND_GAP); }
+  if (x < a || x + width > b) {
+    if (b - a >= width) x = Math.min(Math.max(x, a), b - width);   /* slide just clear */
+    else if (b - a >= minW) { width = b - a; x = a; }             /* narrow to fit */
+    /* no room at all: stay centred, drawn above the panels */
+  }
+  dock.style.right = "auto";
+  dock.style.left = Math.round(x - w.left) + "px";
+  dock.style.width = Math.round(width) + "px";
+}
+(function () {
+  var t = 0;
+  function soon() { clearTimeout(t); t = setTimeout(placeLegend, 30); }
+  window.addEventListener("resize", soon);
+  if (window.ResizeObserver) {
+    var ro = new ResizeObserver(soon);
+    ["toolpanels", "toolrail", "sv-panel", "v3d", "map-wrap"].forEach(function (id) { if ($(id)) ro.observe($(id)); });
+  }
+  if (window.MutationObserver) {
+    var mo = new MutationObserver(soon);
+    ["toolpanels", "sv-panel", "v3d", "legend-dock"].forEach(function (id) {
+      if ($(id)) mo.observe($(id), { attributes: true, attributeFilter: ["hidden", "class"] });
+    });
+    if ($("toolpanels")) mo.observe($("toolpanels"), { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
+  }
+  setTimeout(placeLegend, 0);
+})();
+
 function renderTools() {
   Array.prototype.forEach.call(document.querySelectorAll("#toolpanels > .card:not(.sub-card)"), function (c) {
     c.hidden = openTools.indexOf(c.id) < 0;
@@ -2617,6 +2681,7 @@ function renderTools() {
   $("toolpanels").hidden = openTools.length === 0;
   requestAnimationFrame(function () {
     syncDockOffset();
+    placeLegend();
     /* A canvas that was hidden has no size, so redraw once it is visible. */
     if (openTools.length) refreshPanels();
     requestDraw();
