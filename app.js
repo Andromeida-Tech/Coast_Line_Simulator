@@ -96,7 +96,7 @@ var baseCv = document.createElement("canvas");
 /* ---------- State ---------- */
 var grid, D, T, hasT = false, PLACES = [], contMP = {}, ctLabels = [], SEG = null, region = { name: "", files: "" }, stats = null;
 var GEO, KX = 1, MW = 1, MH = 1, cssW = 1, cssH = 1, dpr = 1;
-var view = { cx: 0, cy: 0, z: 1 }, zFit = 1, touched = false;
+var view = { cx: 0, cy: 0, z: 1 }, zFit = 1, zCover = 1, touched = false, viewMode = "fill";
 var layer = "depth", showContours = true, showLabels = true, heatMode = "depth";
 var waypoints = [], route = null, nDone = 0, curS = 0;
 var simRunning = false, animId = 0, readoutMode = "cursor", hover = null, uiQueued = false;
@@ -160,8 +160,14 @@ function mp(lon, lat) { return [(lon - GEO.lonL) * KX * SCALE, (GEO.latTop - lat
 function unmp(x, y)   { return [GEO.lonL + x / (KX * SCALE), GEO.latTop - y / SCALE]; }
 function toScr(mx, my) { return [(mx - view.cx) * view.z + cssW / 2, (my - view.cy) * view.z + cssH / 2]; }
 function fromScr(sx, sy) { return [(sx - cssW / 2) / view.z + view.cx, (sy - cssH / 2) / view.z + view.cy]; }
-function fitView() {
-  // fit the grid into the free area between the tool dock and the right column
+/* The map fills the whole canvas by default ("fill"): zoomed so the region
+   covers it, panels floating on top, and you pan to reach the rest. "whole"
+   shows the entire region in the free area between the panels, as before.
+   zFit stays the whole-region zoom: it is the zoom-out limit and the
+   reference for how many place labels fit. */
+function fitView(mode) {
+  if (mode) viewMode = mode;
+  // whole-region zoom: the grid inside the free area between the tool dock and the right column
   var wr = wrap.getBoundingClientRect();
   var dock = $("leftdock"), rcol = $("right");
   var lr = dock ? dock.getBoundingClientRect() : { right: wr.left };
@@ -169,9 +175,20 @@ function fitView() {
   var padL = Math.max(0, lr.right - wr.left + 12), padR = Math.max(0, wr.right - rr.left + 12), availW = cssW - padL - padR;
   if (availW < 300) { padL = 0; padR = 0; availW = cssW; }
   zFit = Math.min(availW / MW, (cssH - 24) / MH) * 0.95;
-  view.z = zFit; view.cy = MH / 2; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z;
+  zCover = Math.max(cssW / MW, cssH / MH);
+  if (viewMode === "fill") { view.z = zCover; view.cx = MW / 2; view.cy = MH / 2; }
+  else { view.z = zFit; view.cy = MH / 2; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z; }
+  var b = $("btn-fit");
+  if (b) { b.title = viewMode === "fill" ? "Show the whole region" : "Fill the map area"; b.setAttribute("aria-label", b.title); }
 }
-function clampView() { view.z = clamp(view.z, zFit * 0.8, MAX_ZOOM); view.cx = clamp(view.cx, 0, MW); view.cy = clamp(view.cy, 0, MH); }
+/* Zoom never goes below the whole-region view. Panning keeps the map on
+   screen: when it is larger than the canvas its edges cannot be dragged
+   inside (no empty canvas); when smaller, it cannot be dragged off. */
+function clampView() {
+  view.z = clamp(view.z, zFit, MAX_ZOOM);
+  function axis(c, size, span) { var a = span / 2 / view.z, b = size - a; return clamp(c, Math.min(a, b), Math.max(a, b)); }
+  view.cx = axis(view.cx, MW, cssW); view.cy = axis(view.cy, MH, cssH);
+}
 
 /* ---------- Grid sampling ---------- */
 function elevAt(lon, lat) {
@@ -1133,7 +1150,7 @@ function instant() { if (!route) { flash("Place at least 2 waypoints first."); r
 var drag = null;
 function localXY(e) { var r = cvUi.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function zoomAt(sx, sy, f) {
-  var before = fromScr(sx, sy); view.z = clamp(view.z * f, zFit * 0.8, MAX_ZOOM);
+  var before = fromScr(sx, sy); view.z = clamp(view.z * f, zFit, MAX_ZOOM);
   view.cx = before[0] - (sx - cssW / 2) / view.z; view.cy = before[1] - (sy - cssH / 2) / view.z; touched = true; clampView(); requestDraw();
 }
 cvUi.addEventListener("pointerdown", function (e) { if (e.button !== 0 || !grid) return; cvUi.setPointerCapture(e.pointerId); if (mode === "zone" && !simRunning) { var zi = zoneHit(localXY(e)); if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; } } drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false }; });
@@ -1252,7 +1269,12 @@ $("btn-undo").addEventListener("click", function () { if (simRunning) stopSim();
 $("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; if (mode === "zone") { zone = []; zoneClosed = false; mission = null; renderMission(); requestUi(); } buildRoute(); });
 $("btn-zin").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1.6); });
 $("btn-zout").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1 / 1.6); });
-$("btn-fit").addEventListener("click", function () { touched = false; fitView(); requestDraw(); });
+/* Fit: from the filled view go to the whole region, and back again. After
+   you pan or zoom, Fit returns to the filled view first. */
+$("btn-fit").addEventListener("click", function () {
+  var next = touched || viewMode === "whole" ? "fill" : "whole";
+  touched = false; fitView(next); requestDraw();
+});
 $("btn-depth").addEventListener("click", function () { setLayer("depth"); });
 $("btn-source").addEventListener("click", function () { setLayer("source"); });
 $("btn-heat-depth").addEventListener("click", function () { setHeat("depth"); });
@@ -1766,7 +1788,7 @@ async function loadRegion() {
   stats = computeStats();
   applyPlaces(); buildTables(); buildLegend();
   $("btn-source").disabled = !hasT; if (!hasT && layer === "source") setLayer("depth");
-  buildBase(); touched = false; setSizes(); fitView(); requestDraw();
+  buildBase(); touched = false; setSizes(); fitView("fill"); requestDraw();
   dataKey = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
   refreshAll(); updateWpList();
   var cLat = (GEO.latTop + GEO.latBot) / 2, cLon = (GEO.lonL + GEO.lonR) / 2; readoutAt(cLon, cLat, "cursor", "Region centre");
