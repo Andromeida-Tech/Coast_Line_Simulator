@@ -3138,6 +3138,13 @@ $("sonar-editor").addEventListener("keydown", function (e) { if (e.key === "Esca
 $("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples(); initRecent();
 document.addEventListener("mbes:auth:ready", initRecent);   /* a later sign-in, possibly as someone else */
 setPanelHelp(); updateCbar(); buildLegend(); setSizes();
+/* Hooks for the phone layout (mobile-map.js, mobile-sheet.js), which live
+   outside this closure. relayout: after the layout around the map changes;
+   refreshPanels: after a panel with canvases becomes visible; renderTools:
+   re-apply the desktop rail state (after cards return to #toolpanels). */
+window.mbesRelayout = function () { setSizes(); syncDockOffset(); placeLegend(); refreshPanels(); requestDraw(); };
+window.mbesRefreshPanels = function () { refreshPanels(); requestDraw(); };
+window.mbesRenderTools = function () { renderTools(); };
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 

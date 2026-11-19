@@ -1,0 +1,256 @@
+/* mobile-sheet.js — phone layout: bottom tab bar + bottom sheet.
+   ─────────────────────────────────────────────────────────────────
+   On screens up to 640 px wide the left tool rail goes away. A tab bar
+   at the bottom (Controls, Mission, Readout, Coast, Views) opens one
+   panel at a time in a bottom sheet that snaps to three heights:
+     peek  ~150 px  — the title and the first controls
+     half          — the sheet's top at half the screen
+     full          — the top just under the top bar
+   Drag the grab handle or the panel title to resize (snaps on release,
+   with a flick carrying it on); tap a tab to open its panel at half, tap
+   the open tab again to switch between peek and half.
+
+   The cards themselves (#panel + #wp-card, #mission, #readout,
+   #coastcard, #sv-panel) are moved into the sheet, and put back exactly
+   where they were (comment placeholders mark the spots) when the screen
+   gets wider; the desktop rail state is then re-applied by app.js.
+
+   --m-sheet-h on <html> = px covered at the bottom (tab bar + visible
+   sheet) while on a phone, unset on desktop; mobile-map.* uses it.
+   window.mbesSheet = { open(tab, snap), snap(name), state() } for others.
+   Ids and classes here are prefixed msheet-. */
+(function () {
+  "use strict";
+  var MQ = window.matchMedia("(max-width: 640px)");
+  var TABS = [
+    { id: "panel",     label: "Controls", cards: ["panel", "wp-card"], icon: '.rail-btn[data-panel="panel"]' },
+    { id: "mission",   label: "Mission",  cards: ["mission"],          icon: '.rail-btn[data-panel="mission"]' },
+    { id: "readout",   label: "Readout",  cards: ["readout"],          icon: '.rail-btn[data-panel="readout"]' },
+    { id: "coastcard", label: "Coast",    cards: ["coastcard"],        icon: '.rail-btn[data-panel="coastcard"]' },
+    { id: "sv-panel",  label: "Views",    cards: ["sv-panel"],         icon: '.rail-btn[data-toggle="sv-panel"]' },
+  ];
+  var ALL_CARDS = ["panel", "wp-card", "mission", "readout", "coastcard", "sv-panel"];
+  /* the part of each card that also works as a drag handle */
+  var TITLE_SEL = "#panel > h2, #mission > h2, #readout > h2, #coastcard > h3:first-of-type, #sv-panel > .card-head";
+  var PEEK = 150, DUR = 260;
+
+  var on = false, built = false, active = "panel", snap = "peek", curH = 0;
+  var sheet, grab, body, tabbar, places = {}, refreshT = 0;
+
+  function $(id) { return document.getElementById(id); }
+  function call(fn) { if (typeof window[fn] === "function") { try { window[fn](); } catch (e) { console.error(e); } } }
+
+  /* ── build the sheet and the tab bar (once) ─────────────────────── */
+  function build() {
+    if (built) return true;
+    var host = $("app-root") || document.body;
+    if (!$("panel")) return false;
+    sheet = document.createElement("section");
+    sheet.id = "msheet"; sheet.className = "msheet"; sheet.setAttribute("aria-label", "Panel");
+    sheet.dataset.snap = snap;
+    grab = document.createElement("div");
+    grab.className = "msheet-grab";
+    grab.setAttribute("role", "button"); grab.tabIndex = 0;
+    grab.setAttribute("aria-label", "Resize the panel");
+    grab.innerHTML = '<span class="msheet-handle" aria-hidden="true"></span>';
+    body = document.createElement("div");
+    body.className = "msheet-body"; body.id = "msheet-body";
+    sheet.appendChild(grab); sheet.appendChild(body);
+
+    tabbar = document.createElement("nav");
+    tabbar.id = "msheet-tabs"; tabbar.className = "msheet-tabs";
+    tabbar.setAttribute("role", "tablist"); tabbar.setAttribute("aria-label", "Panels");
+    TABS.forEach(function (t) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "msheet-tab"; b.dataset.tab = t.id;
+      b.setAttribute("role", "tab"); b.setAttribute("aria-selected", "false"); b.setAttribute("aria-controls", "msheet-body");
+      var src = document.querySelector(t.icon), svg = src && src.querySelector("svg");
+      b.innerHTML = '<span class="msheet-pill" aria-hidden="true">' + (svg ? svg.outerHTML : "") + '</span><span class="msheet-lab">' + t.label + "</span>";
+      b.addEventListener("click", function () { tapTab(t.id); });
+      tabbar.appendChild(b);
+    });
+    host.appendChild(sheet); host.appendChild(tabbar);
+
+    initDrag();
+    grab.addEventListener("keydown", function (e) {
+      var order = ["peek", "half", "full"], i = order.indexOf(snap);
+      if (e.key === "ArrowUp") { setSnap(order[Math.min(2, i + 1)]); e.preventDefault(); }
+      else if (e.key === "ArrowDown") { setSnap(order[Math.max(0, i - 1)]); e.preventDefault(); }
+      else if (e.key === "Enter" || e.key === " ") { setSnap(snap === "peek" ? "half" : "peek"); e.preventDefault(); }
+    });
+    /* the Side views close button folds the sheet down instead */
+    var x = $("sv-close");
+    if (x) x.addEventListener("click", function (e) {
+      if (!on) return;
+      e.stopImmediatePropagation(); setSnap("peek");
+    }, true);
+    /* a running simulation wants the map: fold to peek when it starts */
+    var sim = $("btn-sim");
+    if (sim && window.MutationObserver) new MutationObserver(function () {
+      if (on && sim.getAttribute("aria-pressed") === "true" && snap !== "peek") setSnap("peek");
+    }).observe(sim, { attributes: true, attributeFilter: ["aria-pressed"] });
+    built = true;
+    return true;
+  }
+
+  /* ── heights ─────────────────────────────────────────────────────── */
+  function tabH() { return tabbar ? tabbar.getBoundingClientRect().height || 64 : 64; }
+  function topY() {
+    var tb = $("topbar"), y = 0;
+    if (tb && tb.offsetParent !== null) y = tb.getBoundingClientRect().bottom;
+    return Math.max(56, Math.round(y) + 6);
+  }
+  function heights() {
+    var vh = window.innerHeight, t = tabH();
+    var full = Math.max(PEEK, Math.round(vh - t - topY()));
+    var half = Math.min(full, Math.max(PEEK + 60, Math.round(vh * 0.5 - t)));
+    return { peek: Math.min(PEEK, full), half: half, full: full };
+  }
+  function setVar(h) {
+    document.documentElement.style.setProperty("--m-sheet-h", Math.round(tabH() + h) + "px");
+  }
+  function applyHeight(h, animate) {
+    curH = h;
+    sheet.classList.toggle("msheet-anim", !!animate);
+    sheet.style.height = Math.round(h) + "px";
+    setVar(h);
+  }
+  function setSnap(name, noAnim) {
+    if (!on) { snap = name; return; }
+    snap = name;
+    sheet.dataset.snap = name;
+    applyHeight(heights()[name], !noAnim);
+    scheduleRefresh(noAnim ? 0 : DUR + 20);
+  }
+  /* canvases read their size when drawn: redraw once things have settled */
+  function scheduleRefresh(ms) {
+    clearTimeout(refreshT);
+    refreshT = setTimeout(function () { if (on) call("mbesRefreshPanels"); }, ms || 0);
+  }
+
+  /* ── tabs ────────────────────────────────────────────────────────── */
+  function showTab(id) {
+    active = id;
+    TABS.forEach(function (t) {
+      var c = $(t.cards[0]); if (c) c.hidden = t.id !== id;   /* #wp-card follows #panel via CSS */
+    });
+    Array.prototype.forEach.call(tabbar.querySelectorAll(".msheet-tab"), function (b) {
+      b.setAttribute("aria-selected", String(b.dataset.tab === id));
+    });
+    var c = $(id); sheet.setAttribute("aria-label", (c && c.querySelector("h2, h3") || {}).textContent || "Panel");
+    body.scrollTop = 0;
+    call("mbesRefreshPanels");
+  }
+  function tapTab(id) {
+    if (!on) return;
+    if (id === active) { setSnap(snap === "peek" ? "half" : "peek"); return; }
+    showTab(id); setSnap("half");
+  }
+
+  /* ── dragging the handle / title ─────────────────────────────────── */
+  function initDrag() {
+    var st = null;
+    function interactive(t) { return t.closest && t.closest("button:not(.msheet-grab), input, select, textarea, a, label, .info"); }
+    sheet.addEventListener("pointerdown", function (e) {
+      if (!on || (e.button !== undefined && e.button !== 0)) return;
+      var t = e.target, onGrab = !!(t.closest && t.closest(".msheet-grab"));
+      if (!onGrab && !(t.closest && t.closest(TITLE_SEL) && body.contains(t))) return;
+      if (!onGrab && interactive(t)) return;
+      st = { id: e.pointerId, y0: e.clientY, h0: curH, moved: false, grab: onGrab, pts: [[e.timeStamp || Date.now(), e.clientY]] };
+      try { (e.target.setPointerCapture ? e.target : sheet).setPointerCapture(e.pointerId); } catch (_) {}
+      sheet.classList.add("msheet-drag");
+      sheet.classList.remove("msheet-anim");
+    });
+    sheet.addEventListener("pointermove", function (e) {
+      if (!st || e.pointerId !== st.id) return;
+      var dy = e.clientY - st.y0;
+      if (!st.moved && Math.abs(dy) < 5) return;
+      st.moved = true;
+      var H = heights(), h = st.h0 - dy;
+      /* a little give past the ends */
+      if (h > H.full) h = H.full + (h - H.full) * 0.25;
+      if (h < H.peek) h = H.peek - (H.peek - h) * 0.25;
+      applyHeight(h, false);
+      st.pts.push([e.timeStamp || Date.now(), e.clientY]);
+      if (st.pts.length > 6) st.pts.shift();
+      e.preventDefault();
+    });
+    function end(e) {
+      if (!st || (e && e.pointerId !== st.id)) return;
+      var s = st; st = null;
+      sheet.classList.remove("msheet-drag");
+      if (!s.moved) {
+        if (s.grab && e && e.type === "pointerup") setSnap(snap === "peek" ? "half" : "peek");
+        return;
+      }
+      /* velocity over the last few moves, px/ms (positive = downwards) */
+      var a = s.pts[0], b = s.pts[s.pts.length - 1], dt = Math.max(1, b[0] - a[0]);
+      var v = (b[1] - a[1]) / dt; if (!isFinite(v) || dt > 300) v = 0;
+      var H = heights(), aim = curH - v * 180, best = "peek", bd = Infinity;
+      ["peek", "half", "full"].forEach(function (k) { var d = Math.abs(H[k] - aim); if (d < bd) { bd = d; best = k; } });
+      setSnap(best);
+    }
+    sheet.addEventListener("pointerup", end);
+    sheet.addEventListener("pointercancel", end);
+    sheet.addEventListener("lostpointercapture", end);
+  }
+
+  /* ── entering / leaving the phone layout ─────────────────────────── */
+  function enter() {
+    if (on || !build()) return;
+    ALL_CARDS.forEach(function (id) {
+      var c = $(id); if (!c) return;
+      if (!places[id]) { places[id] = document.createComment(" msheet: #" + id + " "); c.parentNode.insertBefore(places[id], c); }
+      body.appendChild(c);                       /* in order, so #wp-card stays right after #panel */
+    });
+    on = true;
+    document.documentElement.classList.add("msheet-on");
+    showTab(active);
+    setSnap(snap, true);
+    call("mbesRelayout");
+    scheduleRefresh(60);
+  }
+  function leave() {
+    if (!on) return;
+    on = false;
+    clearTimeout(refreshT);
+    ALL_CARDS.forEach(function (id) {
+      var c = $(id), ph = places[id]; if (!c || !ph || !ph.parentNode) return;
+      ph.parentNode.insertBefore(c, ph.nextSibling);
+    });
+    /* desktop state: the rail decides what shows */
+    var svb = document.querySelector('.rail-btn[data-toggle="sv-panel"]');
+    if ($("sv-panel")) $("sv-panel").hidden = !(svb && svb.getAttribute("aria-pressed") === "true");
+    if (typeof window.mbesRenderTools === "function") call("mbesRenderTools");
+    else Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"), function (b) {
+      var c = $(b.getAttribute("data-panel")); if (c) c.hidden = b.getAttribute("aria-pressed") !== "true";
+    });
+    document.documentElement.classList.remove("msheet-on");
+    document.documentElement.style.removeProperty("--m-sheet-h");
+    sheet.style.height = "";
+    call("mbesRelayout");
+  }
+  function sync() { if (MQ.matches) enter(); else leave(); }
+
+  var rzT = 0;
+  window.addEventListener("resize", function () {
+    /* the media query's change event can lag a resize: check here too */
+    if (MQ.matches !== on) sync();
+    if (!on) return;
+    clearTimeout(rzT);
+    rzT = setTimeout(function () { if (on) setSnap(snap, true); }, 60);
+  });
+  window.addEventListener("orientationchange", function () { setTimeout(function () { if (MQ.matches !== on) sync(); else if (on) setSnap(snap, true); }, 120); });
+  if (MQ.addEventListener) MQ.addEventListener("change", sync); else if (MQ.addListener) MQ.addListener(sync);
+  /* the app starts on sign-in: lay out again once it is running */
+  document.addEventListener("mbes:auth:ready", function () {
+    setTimeout(function () { if (on) { setSnap(snap, true); call("mbesRelayout"); } }, 0);
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sync); else sync();
+
+  window.mbesSheet = {
+    open: function (tab, s) { if (!on) return; if (tab && tab !== active) showTab(tab); setSnap(s || "half"); },
+    snap: function (s) { setSnap(s); },
+    state: function () { return { phone: on, tab: active, snap: snap, height: Math.round(curH), covered: on ? Math.round(tabH() + curH) : 0 }; },
+  };
+})();

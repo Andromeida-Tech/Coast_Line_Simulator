@@ -1,0 +1,154 @@
+/* mobile-sheet.css — phone layout: bottom tab bar + bottom sheet.
+   See the header in mobile-sheet.js. Only applies at max-width 640px;
+   the sheet and tab bar do not exist visually on wider screens. */
+
+.msheet, .msheet-tabs { display: none; }
+
+@media (max-width: 640px) {
+  /* the left rail is replaced by the tab bar */
+  #leftdock { display: none !important; }
+
+  /* ── tab bar ─────────────────────────────────────────────── */
+  .msheet-tabs {
+    position: fixed; z-index: 40; left: 0; right: 0; bottom: 0;
+    height: calc(64px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 6px env(safe-area-inset-bottom, 0px);
+    display: grid; grid-template-columns: repeat(5, 1fr); align-items: start;
+    background: var(--surface2); border-top: 1px solid var(--line);
+    font-family: var(--font);
+  }
+  .msheet-tab {
+    display: flex; flex-direction: column; align-items: center; gap: 3px;
+    min-width: 0; height: 52px; padding: 2px 0 0; border: 0; background: transparent;
+    color: var(--fg2); cursor: pointer; -webkit-tap-highlight-color: transparent;
+    font: 500 11px/1.2 var(--font);
+  }
+  .msheet-pill {
+    width: 52px; height: 30px; border-radius: 999px; display: grid; place-items: center;
+    transition: background-color .2s ease, color .2s ease;
+  }
+  .msheet-pill svg { width: 20px; height: 20px; display: block; }
+  .msheet-lab { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msheet-tab[aria-selected="true"] { color: var(--fg); font-weight: 600; }
+  .msheet-tab[aria-selected="true"] .msheet-pill { background: var(--accent); color: var(--accent-fg); }
+  .msheet-tab:focus-visible { outline: none; }
+  .msheet-tab:focus-visible .msheet-pill { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ── sheet ───────────────────────────────────────────────── */
+  .msheet {
+    position: fixed; z-index: 30; left: 0; right: 0;
+    bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    height: 150px; max-height: calc(100% - 56px);
+    display: flex; flex-direction: column;
+    border-radius: 24px 24px 0 0;
+    background: color-mix(in srgb, var(--surface2) 94%, transparent);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2); backdrop-filter: blur(18px) saturate(1.2);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -6px 24px rgba(0, 21, 59, .12);
+    color: var(--fg); font-family: var(--font);
+    overflow: hidden;
+  }
+  .msheet.msheet-anim { transition: height .25s cubic-bezier(.2, .8, .2, 1); }
+  .msheet.msheet-drag { transition: none; user-select: none; -webkit-user-select: none; }
+  :root[data-theme="dark"] .msheet { box-shadow: 0 -6px 28px rgba(0, 0, 0, .45); }
+
+  .msheet-grab {
+    flex: none; height: 22px; display: grid; place-items: center;
+    cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent;
+  }
+  .msheet-drag .msheet-grab { cursor: grabbing; }
+  .msheet-grab:focus-visible { outline: none; }
+  .msheet-grab:focus-visible .msheet-handle { outline: 2px solid var(--accent); outline-offset: 3px; }
+  .msheet-handle {
+    width: 40px; height: 5px; border-radius: 99px;
+    background: color-mix(in srgb, var(--fg) 24%, transparent);
+  }
+
+  .msheet-body {
+    flex: 1; min-height: 0; min-width: 0;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+    touch-action: pan-y; -webkit-overflow-scrolling: touch;
+    padding: 0 16px 18px;
+    scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent;
+  }
+  .msheet-body::-webkit-scrollbar { width: 5px; }
+  .msheet-body::-webkit-scrollbar-track { background: transparent; }
+  .msheet-body::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 22%, transparent); border-radius: 99px; }
+
+  /* the card lives in the sheet: no frame of its own */
+  .msheet-body > .card {
+    background: none; border: 0; border-radius: 0; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+    padding: 0; min-width: 0; max-width: 100%; gap: 12px;
+  }
+  /* titles double as the drag handle */
+  .msheet-body > #panel > h2, .msheet-body > #mission > h2, .msheet-body > #readout > h2,
+  .msheet-body > #coastcard > h3:first-of-type, .msheet-body > #sv-panel > .card-head {
+    touch-action: none; min-height: 28px; display: flex; align-items: center; gap: 6px;
+  }
+  .msheet-body .card > h2, .msheet-body .card > .card-head h2, .msheet-body #coastcard > h3:first-of-type {
+    font: 700 17px/1.2 var(--font); letter-spacing: -.02em; color: var(--fg); text-transform: none;
+  }
+  .msheet-body #sv-close { display: none; }
+
+  /* the waypoint list keeps a light frame under Survey controls */
+  .msheet-body > #wp-card {
+    margin-top: 12px; padding: 12px 14px;
+    border: 1px solid var(--line); border-radius: 16px;
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+  .msheet-body #wp-list { max-height: none; }
+  .msheet-body .card-x { width: 40px; height: 40px; font-size: 20px; }
+
+  /* ── touch sizes: 44–48 px targets ───────────────────────── */
+  .msheet-body .sc-play { height: 48px; border-radius: 14px; font-size: 15px; }
+  .msheet-body .sc-play svg { width: 16px; height: 16px; }
+  .msheet-body .sc-actions { gap: 8px; }
+  .msheet-body .ibtn { width: 44px; height: 44px; min-width: 40px; border-radius: 12px; }
+  .msheet-body .ibtn.solid { width: 48px; height: 48px; border-radius: 14px; }
+  .msheet-body .ibtn svg { width: 19px; height: 19px; }
+  .msheet-body .sc-tools { margin: 0 -6px; }
+  .msheet-body .wp-count { height: 40px; padding: 0 12px 0 10px; font-size: 13px; }
+  .msheet-body .wp-count svg { width: 15px; height: 15px; }
+  .msheet-body .sc-vals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .msheet-body .sv { min-height: 52px; padding: 7px 2px; justify-content: center; }
+  .msheet-body .sv .k { font-size: 11px; }
+  .msheet-body .sv small { font-size: 11px; }
+  /* 16px text keeps iOS from zooming into a focused field */
+  .msheet-body #panel .sv input[type=number] { font-size: 16px; min-height: 26px; }
+  .msheet-body .seg button { min-height: 44px; font-size: 14px; padding: 0 14px; }
+  .msheet-body input[type=number], .msheet-body select.sel { height: 44px; font-size: 16px; border-radius: 12px; }
+  .msheet-body .btn { min-height: 44px; font-size: 14px; border-radius: 12px; }
+  .msheet-body .ctrl label { font-size: 11px; }
+  .msheet-body .row { flex-wrap: wrap; }
+  .msheet-body .hint { font-size: 12px; }
+  .msheet-body .info { min-width: 22px; min-height: 22px; }
+
+  /* readout: a bit roomier */
+  .msheet-body #readout .depth { font-size: 34px; }
+  .msheet-body #readout .where, .msheet-body #readout .srcline, .msheet-body #readout .coastline { font-size: 13px; }
+
+  /* canvases take the sheet's width */
+  .msheet-body canvas { width: 100%; max-width: 100%; }
+}
+
+/* setup (and sign-in) cover the dashboard: no tabs there */
+@media (max-width: 640px) {
+  body:has(#setup:not([hidden])) .msheet,
+  body:has(#setup:not([hidden])) .msheet-tabs,
+  #app-root[hidden] .msheet, #app-root[hidden] .msheet-tabs { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .msheet.msheet-anim { transition: none; }
+  .msheet-pill { transition: none; }
+}
+
+/* Integration: at peek height the sheet shows the title and the Simulate
+   row (as in the mock); the region line is already in the top bar. */
+@media (max-width: 640px) {
+  .msheet-body > #panel > .sc-actions { order: 1; }
+  .msheet-body > #panel > :not(h2):not(.sc-actions) { order: 2; }
+  .msheet-body > #panel > #region-name { display: none; }
+}
+

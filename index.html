@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Coastline Survey Planner</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="assets/favicon/favicon-64.png" sizes="64x64" type="image/png">
@@ -11,6 +11,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="styles.css">
+<!-- phone layout (≤ 640 px wide): map-first chrome, and the bottom sheet + tab bar -->
+<link rel="stylesheet" href="mobile-map.css">
+<link rel="stylesheet" href="mobile-sheet.css">
 <script>
   /* Apply the saved theme before first paint. Default: light. */
   (function () {
@@ -538,6 +541,8 @@
 <!-- Scripts: auth first, then app logic -->
 <script src="auth.js"></script>
 <script src="app.js"></script>
+<script src="mobile-map.js"></script>
+<script src="mobile-sheet.js"></script>
 <!-- tile-surface tuner: only fetched when the URL contains ?tune -->
 <script>if (/[?&]tune\b/.test(location.search)) { var t = document.createElement("script"); t.src = "tune.js"; document.body.appendChild(t); }</script>
 </body>

@@ -1,0 +1,178 @@
+/* mobile-map.css — phone layout, part 1: "map first" (portrait, <= 640 px).
+   See the header of mobile-map.js. Nothing here applies above 640 px, and
+   the rules that hide desktop controls also need html.mmap-on (set by the
+   script), so the desktop controls stay usable if the script fails. */
+
+@media (max-width: 640px) {
+  :root {
+    --mmap-top: calc(52px + env(safe-area-inset-top, 0px));   /* top bar */
+    --mmap-glass: linear-gradient(color-mix(in srgb, var(--glass) 66%, transparent), color-mix(in srgb, var(--glass) 66%, transparent)), var(--glass-floor);
+    --mmap-solid: color-mix(in srgb, var(--surface2) 97%, transparent);
+  }
+  #app-root { position: relative; }
+
+  /* ── Compact top bar ─────────────────────────────────────── */
+  #topbar {
+    height: var(--mmap-top); padding: env(safe-area-inset-top, 0px) 12px 0 16px; gap: 10px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
+  }
+  .tb-mid { display: none; }
+  .mmap-on .tb-brand .tb-logo, .mmap-on .tb-brand .brand-rule, .mmap-on .tb-brand .tb-app { display: none; }
+  .mmap-brand {
+    display: flex; align-items: baseline; gap: 8px; min-width: 0;
+    font: 700 17px/1.15 var(--font); letter-spacing: -.02em; color: var(--fg); white-space: nowrap;
+  }
+  .mmap-region {
+    min-width: 0; font: 500 11px/1.3 var(--font); letter-spacing: 0; color: var(--fg2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mmap-region:empty { display: none; }
+
+  .mmap-round {
+    flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; cursor: pointer;
+    display: grid; place-items: center; color: var(--fg);
+    background: var(--mmap-glass);
+    -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+    border: 1px solid var(--line); box-shadow: var(--shadow);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mmap-round svg { width: 21px; height: 21px; display: block; }
+  .mmap-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mmap-round[aria-expanded="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .mmap-more { width: 42px; height: 42px; }
+
+  /* ⋯ menu: hangs from the top bar (inside its z-index 80 layer) */
+  .mmap-menu {
+    position: absolute; z-index: 50; top: calc(100% - 4px); right: max(12px, env(safe-area-inset-right, 0px));
+    width: min(260px, calc(100vw - 24px)); padding: 8px; border-radius: 18px;
+    display: flex; flex-direction: column; gap: 2px;
+    background: var(--surface2); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+    transform-origin: top right; animation: mmap-pop .16s cubic-bezier(.2, .7, .2, 1);
+  }
+  .mmap-menu[hidden] { display: none; }
+  .mmap-mi { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; border-radius: 12px; font: 500 13.5px var(--font); color: var(--fg); }
+  .mmap-mi-email { min-height: 34px; padding-top: 4px; font-size: 12px; color: var(--fg2); overflow: hidden; }
+  .mmap-mi-email:has(#user-email:empty) { display: none; }
+  .mmap-menu #user-email {
+    display: block !important; max-width: 100% !important; font-size: 12px; color: var(--fg2);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mmap-mi-theme { cursor: pointer; justify-content: space-between; }
+  .mmap-mi-theme:hover { background: color-mix(in srgb, var(--fg) 6%, transparent); }
+  .mmap-mi-btns { display: flex; gap: 8px; padding: 6px 2px 2px; margin-top: 4px; border-top: 1px solid var(--border); }
+  .mmap-menu #btn-setup, .mmap-menu #logout-btn { flex: 1; min-height: 44px; padding: 0 12px; border-radius: 12px; font-size: 13.5px; }
+  .mmap-menu #logout-btn { color: var(--danger); }
+
+  /* ── Stats: a slim strip of four under the top bar ──────── */
+  #stats {
+    position: absolute; z-index: 20; top: calc(var(--mmap-top) + 6px);
+    left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+    height: 44px; flex-wrap: nowrap; align-items: center; justify-content: space-around;
+    border-radius: 14px; border: 1px solid var(--line); box-shadow: var(--shadow);
+    background: var(--mmap-glass);
+    -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+    pointer-events: none;
+  }
+  #stats[hidden] { display: none; }
+  #stats .stat { flex: 1 1 0; min-width: 0; padding: 0 4px; border: 0; text-align: center; }
+  #stats .stat:not(:has(#st-seabed, #st-alt, #st-swath, #st-track)) { display: none; }
+  #stats .stat-label { font: 500 9.5px var(--font); letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; }
+  #stats .stat-val { font: 600 13px var(--mono); color: var(--fg); }
+  #stats .stat-val.warn { color: var(--warn); }
+  #stats .stat-val.danger { color: var(--danger); }
+
+  /* ── Map layers: one round button, a labelled menu on tap ─ */
+  .mmap-on #right {
+    top: 58px; bottom: auto; right: max(12px, env(safe-area-inset-right, 0px)); left: auto;
+    width: auto; align-items: flex-end; gap: 8px; z-index: 20;
+  }
+  .mmap-on #right > div:not([id]) { display: none; }          /* the flexible spacer */
+  .mmap-layers-fab { width: 46px; height: 46px; }
+  .mmap-on #layers.layers-bar { display: none; }
+  .mmap-on body.mmap-layers-open #right { z-index: 50; }
+  .mmap-on body.mmap-layers-open #layers.layers-bar {
+    display: flex; flex-direction: column; align-items: stretch; align-self: flex-end;
+    width: min(240px, calc(100vw - 24px)); padding: 8px; gap: 2px; border-radius: 18px;
+    background: var(--surface2); border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+    transform-origin: top right; animation: mmap-pop .16s cubic-bezier(.2, .7, .2, 1);
+  }
+  .mmap-on #layers .ib-group { flex-direction: column; gap: 2px; }
+  .mmap-on #layers .ib-sep { width: auto; height: 1px; margin: 4px 8px; }
+  .mmap-on #layers .ib {
+    display: flex; align-items: center; gap: 11px; width: 100%; height: auto; min-height: 44px;
+    padding: 0 10px; border-radius: 12px; text-align: left;
+    font: 500 13.5px var(--font); color: var(--fg); background: transparent; box-shadow: none;
+  }
+  .mmap-on #layers .ib svg { width: 19px; height: 19px; flex: none; color: var(--fg2); }
+  .mmap-on #layers .ib::before { content: attr(title); order: 1; flex: 1; min-width: 0; }
+  .mmap-on #layers .ib::after { content: ""; order: 2; font-weight: 700; color: var(--accent2); }
+  .mmap-on #layers .ib[aria-pressed="true"],
+  .mmap-on #layers .ib-toggle:has(input:checked),
+  .mmap-on #layers #btn-heatlegend[aria-pressed="true"]:not(:disabled) {
+    background: color-mix(in srgb, var(--accent2) 14%, transparent); color: var(--fg); box-shadow: none;
+  }
+  .mmap-on #layers .ib[aria-pressed="true"] svg,
+  .mmap-on #layers .ib-toggle:has(input:checked) svg,
+  .mmap-on #layers #btn-heatlegend[aria-pressed="true"]:not(:disabled) svg { color: var(--accent2); }
+  .mmap-on #layers .ib[aria-pressed="true"]::after,
+  .mmap-on #layers .ib-toggle:has(input:checked)::after,
+  .mmap-on #layers #btn-heatlegend[aria-pressed="true"]:not(:disabled)::after { content: "\2713"; }
+  .mmap-on #layers .ib:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 6%, transparent); color: var(--fg); }
+  .mmap-on #layers .ib[aria-pressed="true"]:hover,
+  .mmap-on #layers .ib-toggle:has(input:checked):hover { background: color-mix(in srgb, var(--accent2) 20%, transparent); color: var(--fg); }
+  .mmap-on #layers #btn-heatlegend:disabled { opacity: .45; }
+
+  /* ── Legend: a chip at the bottom-left, the full strip on tap ─ */
+  .mmap-on #legend-dock {
+    left: max(12px, env(safe-area-inset-left, 0px)) !important; right: max(12px, env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(var(--m-sheet-h, 64px) + 12px) !important;
+    justify-content: flex-start; z-index: 20;
+  }
+  .mmap-legend-chip {
+    pointer-events: auto; height: 44px; padding: 0 14px; border-radius: 99px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 8px; font: 600 12px var(--font); color: var(--fg);
+    background: var(--mmap-glass);
+    -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+    border: 1px solid var(--line); box-shadow: var(--shadow);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mmap-legend-chip:focus-visible, .mmap-legend-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mmap-mini { width: 40px; height: 7px; border-radius: 9px; flex: none; background: linear-gradient(90deg, #e2f3f8, #97d0e4, #3f95c5, #1f5791, #102b51); }
+  .mmap-on #legend-dock .legend-strip { display: none; }
+  .mmap-on body.mmap-legend-open #legend-dock .legend-strip {
+    display: flex; position: relative; width: 100%; min-width: 0; padding: 12px 46px 12px 14px;
+    background: var(--mmap-glass); animation: mmap-pop .16s cubic-bezier(.2, .7, .2, 1); transform-origin: bottom left;
+  }
+  .mmap-on body.mmap-legend-open .mmap-legend-chip { display: none; }
+  .mmap-legend-x {
+    position: absolute; top: 2px; right: 2px; width: 44px; height: 44px; border: 0; border-radius: 50%;
+    background: transparent; color: var(--fg2); font: 20px/1 var(--font); cursor: pointer;
+  }
+  .mmap-legend-x:hover { color: var(--fg); }
+
+  /* ── Things placed under the new top bar / strip ───────── */
+  #toasts { top: calc(var(--mmap-top) + 6px); width: calc(100vw - 24px); }
+  .mmap-on #sim-chip { top: 58px; right: auto; left: max(12px, env(safe-area-inset-left, 0px)); max-width: calc(100% - 90px); z-index: 19; }
+  .mmap-on #sim-chip .sc-left { overflow: hidden; text-overflow: ellipsis; }
+  #sim-edge { z-index: 21; }
+
+  @keyframes mmap-pop { from { opacity: 0; transform: scale(.96); } }
+}
+
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+  .mmap-menu, .mmap-on body.mmap-layers-open #layers.layers-bar, .mmap-on body.mmap-legend-open #legend-dock .legend-strip { animation: none; }
+}
+
+/* Integration: the 3D view and the Mission summary float over the map on
+   phones too. Give them the screen width under the stats strip, above the
+   legend chip and below the sheet; they stay draggable by their title bar. */
+@media (max-width: 640px) {
+  #v3d:not(.big):not(.moved), #ms-summary:not(.moved) {
+    left: 10px !important; right: 10px !important; width: auto; top: 108px; bottom: auto;
+  }
+  #v3d:not(.big), #ms-summary { z-index: 25; }
+  #v3d:not(.big) { height: min(44vh, 360px); min-height: 220px; }
+  #ms-summary { max-height: calc(100vh - var(--m-sheet-h, 64px) - 130px); }
+  #v3d.big { left: 10px; right: 10px; top: 108px; bottom: calc(var(--m-sheet-h, 64px) + 10px); height: auto; z-index: 25; }
+}
+
