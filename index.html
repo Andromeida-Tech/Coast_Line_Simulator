@@ -159,7 +159,7 @@
         </div>
         <!-- actions: a wide Simulate, then icon buttons -->
         <div class="sc-actions">
-          <button class="sc-play" id="btn-sim" type="button" aria-pressed="false"><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="sim-label">Simulate</span></button>
+          <button class="sc-play" id="btn-sim" type="button" aria-pressed="false"><span class="sim-fill" aria-hidden="true"></span><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="sim-label">Simulate</span><span class="sim-pct" id="sim-pct" aria-hidden="true"></span></button>
           <button class="ibtn solid" id="btn-inst" type="button" title="Instant: run the whole route at once" aria-label="Run the whole route instantly"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 5v14l8-7zM12 5v14l8-7z"/></svg></button>
           <button class="ibtn solid" id="btn-undo" type="button" title="Undo the last point" aria-label="Undo the last point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
           <button class="ibtn solid danger" id="btn-clear" type="button" title="Clear the route" aria-label="Clear the route"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
@@ -276,6 +276,18 @@
       </div>
       <canvas id="cv-3d"></canvas>
       <div class="lab" id="lab-3d"></div>
+    </div>
+
+    <!-- Simulation progress: a thin bar along the top edge of the map, and a chip
+         under the Map layers toolbar (hover or tap it for details). The Simulate
+         button fills up as well. Shown only while a simulation runs. -->
+    <div id="sim-edge" hidden aria-hidden="true"><i></i></div>
+    <div id="sim-chip" hidden role="status">
+      <div class="sc-row">
+        <span class="sc-pct">0%</span><span class="sc-left"></span>
+        <button type="button" class="sc-stop" id="sim-chip-stop" title="Stop the simulation" aria-label="Stop the simulation"><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor"/></svg></button>
+      </div>
+      <div class="sc-more"><span class="sc-dist"></span><span class="sc-time"></span><button type="button" class="sc-finish" id="sim-chip-finish">Finish now &rsaquo;</button></div>
     </div>
 
     <!-- Legend strip, docked at the bottom of the map (Map layers toolbar drives it) -->

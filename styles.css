@@ -1383,3 +1383,54 @@ body:has(#sv-panel[hidden]) #legend-dock { right: 10px; }
 .card.dragging .drag-handle { cursor: grabbing; }
 /* a moved 3D panel no longer pushes the legend strip up */
 #v3d.moved:not([hidden]) ~ #legend-dock { bottom: 10px; }
+
+/* ── Simulation progress: top-edge bar + chip + filling Simulate button ── */
+#sim-edge {
+  position: absolute; z-index: 15; left: 0; right: 0; top: 0; height: 3px; pointer-events: none;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+#sim-edge i {
+  display: block; height: 100%; width: 0; background: var(--accent2);
+  box-shadow: 0 0 8px var(--accent2), 0 0 2px var(--accent2); transition: width .12s linear;
+}
+#sim-chip {
+  position: absolute; z-index: 14; right: 10px; top: 66px;
+  display: flex; flex-direction: column; gap: 0; padding: 5px 5px 5px 12px; border-radius: 18px; cursor: default;
+  background: color-mix(in srgb, var(--surface2) 94%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  animation: toast-in .2s cubic-bezier(.2, .7, .2, 1);
+}
+#sim-chip[hidden] { display: none; }
+.sc-row { display: flex; align-items: center; gap: 8px; }
+.sc-pct { font: 600 12.5px var(--mono); color: var(--fg); font-variant-numeric: tabular-nums; min-width: 3.2ch; }
+.sc-left { font: 500 11.5px var(--font); color: var(--fg2); white-space: nowrap; }
+.sc-stop {
+  width: 26px; height: 26px; border-radius: 50%; border: 0; padding: 0; cursor: pointer; flex: none;
+  display: grid; place-items: center; color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent);
+}
+.sc-stop svg { width: 10px; height: 10px; }
+.sc-stop:hover { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+.sc-more { display: none; flex-direction: column; gap: 3px; padding: 7px 7px 4px 0; font: 11px/1.45 var(--mono); color: var(--fg2); font-variant-numeric: tabular-nums; }
+.sc-dist { color: var(--fg); font-weight: 600; }
+#sim-chip:hover .sc-more, #sim-chip:focus-within .sc-more, #sim-chip.open .sc-more { display: flex; }
+.sc-finish {
+  align-self: flex-end; margin-top: 3px; height: 26px; padding: 0 11px; border-radius: 99px; cursor: pointer;
+  border: 1px solid var(--border); background: transparent; color: var(--fg); font: 600 11.5px var(--font);
+}
+.sc-finish:hover { border-color: var(--accent2); }
+.sc-stop:focus-visible, .sc-finish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* the Simulate button fills up while running and shows the % on it */
+.sc-play { position: relative; overflow: hidden; }
+.sc-play > :not(.sim-fill) { position: relative; }
+.sim-fill { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--p, 0) * 100%); pointer-events: none; transition: width .12s linear; }
+.sim-pct { display: none; font: 600 12px var(--mono); font-variant-numeric: tabular-nums; }
+.sc-play.running, .sc-play.running:hover {
+  justify-content: space-between; padding: 0 12px;
+  background: color-mix(in srgb, var(--danger) 15%, var(--surface2)); color: var(--danger);
+}
+.sc-play.running .sim-fill { background: color-mix(in srgb, var(--danger) 24%, transparent); }
+.sc-play.running .sim-pct { display: inline; }
+.sc-play.running #sim-label { margin-right: auto; margin-left: 7px; }
+.sc-play.running .i-stop { display: block; }

@@ -1264,10 +1264,49 @@ $("ms-pattern").addEventListener("change", function () { msSel = this.value; if 
 
 window.__mbes = { get mission() { return mission; }, get zone() { return zone; }, inPoly: inPoly };
 /* ---------- Simulation ---------- */
-function stopSim() { simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; setSimBtn(false); }
+function stopSim() { var was = simRunning; simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; setSimBtn(false); if (was) simProgEnd(route && curS >= route.total); }
+
+/* ── Simulation progress ───────────────────────────────────────
+   Three quiet signs while a simulation runs, nothing else on the map:
+   a thin bar along the top edge of the map, a chip under the Map layers
+   toolbar (% and real time left; hover or tap for distance, mission time
+   and Finish now), and the Simulate button itself filling up. Redrawn
+   about 8 times a second. */
+var simProg = null;
+function simProgStart() {
+  mbesNotifyDrop("sim");
+  $("sim-edge").hidden = false; $("sim-chip").hidden = false; $("sim-chip").classList.remove("open");
+  $("btn-sim").classList.add("running");
+  simProg = { last: 0 };
+  simProgUpdate(true);
+}
+function simProgUpdate(force) {
+  if (!simProg || !route) return;
+  var now = performance.now(); if (!force && now - simProg.last < 120) return; simProg.last = now;
+  var f = route.total ? curS / route.total : 0, v = vehicleSpeed(), mult = simMult(), pct = Math.floor(f * 100) + "%";
+  var left = (route.total - curS) / v / mult, leftTxt = left < 1 ? "finishing" : fmtTime(left) + " left";
+  $("sim-edge").firstElementChild.style.width = (f * 100).toFixed(2) + "%";
+  var chip = $("sim-chip");
+  chip.querySelector(".sc-pct").textContent = pct;
+  chip.querySelector(".sc-left").textContent = leftTxt;
+  chip.querySelector(".sc-dist").textContent = fmtDist(curS) + " of " + fmtDist(route.total);
+  chip.querySelector(".sc-time").textContent = "Mission time " + msTime(curS / v) + " of " + msTime(route.total / v) + " \u00b7 " + mult + "\u00d7";
+  var b = $("btn-sim"); b.style.setProperty("--p", f.toFixed(4)); $("sim-pct").textContent = pct;
+  b.title = "Stop \u00b7 " + fmtDist(curS) + " of " + fmtDist(route.total) + " \u00b7 " + leftTxt;
+}
+function simProgEnd(done) {
+  if (!simProg) return; simProg = null;
+  $("sim-edge").hidden = true; $("sim-chip").hidden = true;
+  var b = $("btn-sim"); b.classList.remove("running"); b.style.removeProperty("--p"); b.title = ""; $("sim-pct").textContent = "";
+  if (done) mbesNotify("Simulation complete \u2713 " + fmtDist(route.total) + " \u00b7 mission time " + msTime(route.total / vehicleSpeed()), { kind: "ok", key: "sim", ms: 6000, scope: "dash" });
+  else mbesNotify("Simulation stopped at " + Math.floor(route && route.total ? curS / route.total * 100 : 0) + "%. Press Simulate to start again.", { kind: "info", key: "sim", ms: 4000, scope: "dash" });
+}
+$("sim-chip-stop").addEventListener("click", function (e) { e.stopPropagation(); stopSim(); });
+$("sim-chip-finish").addEventListener("click", function (e) { e.stopPropagation(); instant(); });
+$("sim-chip").addEventListener("click", function () { this.classList.toggle("open"); });
 function startSim() {
   if (!route) { flash("Place at least 2 waypoints first."); return; }
-  stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true);
+  stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true); simProgStart();
   if (!v3.closed) open3d(true);
   var last = null;
   function step(ts) {
@@ -1276,13 +1315,13 @@ function startSim() {
     var dt = Math.min((ts - last) / 1000, 0.1); last = ts;
     curS = Math.min(route.total, curS + vehicleSpeed() * dt * simMult());
     nDone = curS >= route.total ? route.n : Math.min(route.n, Math.floor(curS / route.step));
-    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); requestDraw();
-    if (curS >= route.total) { stopSim(); return; }
+    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); requestDraw(); simProgUpdate();
+    if (curS >= route.total) { simProgUpdate(true); stopSim(); return; }
     animId = requestAnimationFrame(step);
   }
   animId = requestAnimationFrame(step);
 }
-function instant() { if (!route) { flash("Place at least 2 waypoints first."); return; } stopSim(); nDone = route.n; curS = route.total; readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
+function instant() { if (!route) { flash("Place at least 2 waypoints first."); return; } nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
 
 /* ---------- Map interaction ---------- */
 var drag = null;
