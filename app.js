@@ -139,8 +139,7 @@ function setPanelHelp() {
   if (window.mbesInfoRefresh) window.mbesInfoRefresh();
 }
 function flash(text) {
-  $("msg").innerHTML = text; clearTimeout(msgTimer);
-  msgTimer = setTimeout(function () { $("msg").innerHTML = ""; }, 3000);
+  mbesNotify(text, { kind: "info", key: "flash", ms: 3500, html: true, scope: "dash" });
 }
 function plasma(u) {
   u = clamp(u, 0, 1); var f = u * (PLASMA.length - 1), i = Math.min(PLASMA.length - 2, f | 0), t = f - i;
@@ -880,43 +879,119 @@ function lineSet(P, th, sp) {
   }
   return { N: N, lines: lines, dx: dx, dy: dy };
 }
-/* Moves between two points without leaving the zone: straight if that stays inside, otherwise around the zone's inward-pointing corners. */
-function Router(P) {
-  var n = P.length, sgn = polyArea(P) >= 0 ? 1 : -1, nodes = [], i, nn = {};
-  for (i = 0; i < n; i++) {
-    var a = P[(i + n - 1) % n], p = P[i], b = P[(i + 1) % n];
-    if (((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) * sgn < 0) {
-      var la = Math.hypot(a[0] - p[0], a[1] - p[1]) || 1, lb = Math.hypot(b[0] - p[0], b[1] - p[1]) || 1, sx = (a[0] - p[0]) / la + (b[0] - p[0]) / lb, sy = (a[1] - p[1]) / la + (b[1] - p[1]) / lb, L = Math.hypot(sx, sy) || 1;
-      nodes.push([p[0] - sx / L * 3, p[1] - sy / L * 3]);
+/* ── Obstacles inside the zone ───────────────────────────────
+   Land, and water shallower than the vehicle depth plus MS_CLEAR, cannot be
+   driven through. They are rasterised once per mission (capped at ~250k
+   cells); survey lines and loops are cut where they enter them, and every
+   move between pieces is routed around them. */
+var MS_CLEAR = 2;   /* m of water kept under the vehicle */
+function msObstacles(F, P, vd, rMin) {
+  var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
+  var r = Math.max(rMin, 5, Math.sqrt((x1 - x0) * (y1 - y0) / 250000)), Z = msRaster(P, r), W = Z.W, H = Z.H, N = W * H;
+  var block = new Uint8Array(N), allowed = new Uint8Array(N), nb = 0, lim = -(vd + MS_CLEAR), ix, iy, i;
+  for (iy = 0; iy < H; iy++) for (ix = 0; ix < W; ix++) {
+    /* blocked if the centre or any corner is unsafe: keeps half a cell of clearance from the shore */
+    i = iy * W + ix; var cx = Z.x0 + (ix + 0.5) * r, cy = Z.y0 + (iy + 0.5) * r, bad = false;
+    for (var q = 0; q < 5 && !bad; q++) { var ll = msLL(F, cx + (q ? (q & 1 ? -0.5 : 0.5) * r : 0), cy + (q ? (q & 2 ? -0.5 : 0.5) * r : 0)); if (elevAt(ll.lon, ll.lat) >= lim) bad = true; }
+    if (bad) { block[i] = 1; if (Z.mask[i]) nb++; }
+  }
+  /* moves may use free cells inside the zone, plus a one-cell rim so points on the outline are not cut off */
+  for (iy = 0; iy < H; iy++) for (ix = 0; ix < W; ix++) {
+    i = iy * W + ix; if (block[i]) continue;
+    var inz = Z.mask[i];
+    for (var dy = -1; !inz && dy <= 1; dy++) for (var dx = -1; !inz && dx <= 1; dx++) { var jx = ix + dx, jy = iy + dy; if (jx >= 0 && jy >= 0 && jx < W && jy < H && Z.mask[jy * W + jx]) inz = 1; }
+    allowed[i] = inz;
+  }
+  return { r: r, W: W, H: H, x0: Z.x0, y0: Z.y0, block: block, allowed: allowed, blockedArea: nb * r * r, zoneCells: Z.n };
+}
+function msCell(O, x, y) { var ix = Math.floor((x - O.x0) / O.r), iy = Math.floor((y - O.y0) / O.r); return ix < 0 || iy < 0 || ix >= O.W || iy >= O.H ? -1 : iy * O.W + ix; }
+function msFree(O, x, y) { var c = msCell(O, x, y); return c < 0 || !O.block[c]; }
+/* Cut a polyline into the pieces that run over free water, in order; pieces shorter than minLen are dropped. */
+function msSplitPolyline(pts, O, minLen) {
+  var pieces = [], cur = null, tail = null, step = O.r * 0.5;
+  function len(c) { var L = 0; for (var k = 1; k < c.length; k++) L += Math.hypot(c[k][0] - c[k - 1][0], c[k][1] - c[k - 1][1]); return L; }
+  function flush() { if (cur) { if (tail !== cur[cur.length - 1]) cur.push(tail); if (cur.length >= 2 && len(cur) >= minLen) pieces.push(cur); } cur = null; }
+  for (var i = 0; i + 1 < pts.length; i++) {
+    var A = pts[i], B = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / step));
+    for (var k = i ? 1 : 0; k <= n; k++) {
+      var t = k / n, p = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
+      if (msFree(O, p[0], p[1])) { if (!cur) cur = [p]; else if (k === n) cur.push(p); tail = p; }
+      else flush();
     }
   }
-  function orient(A, B, C) { return (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); }
-  function visible(A, B) {
-    var L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 1e-6) return true;
-    var m = Math.min(80, Math.max(6, Math.ceil(L / 12))), j;
-    for (j = 1; j < m; j++) { var t = j / m; if (!inPoly(P, A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t)) return false; }
-    for (j = 0; j < n; j++) { var C = P[j], D = P[(j + 1) % n]; if (orient(A, B, C) * orient(A, B, D) < 0 && orient(C, D, A) * orient(C, D, B) < 0) return false; }
+  flush();
+  return pieces;
+}
+/* Cut the parallel survey lines (in their own u/v frame) the same way. */
+function msSplitLines(ls, O, minLen) {
+  var cut = 0, step = O.r * 0.5;
+  ls.lines.forEach(function (L) {
+    var out = [];
+    L.segs.forEach(function (sg) {
+      var a = sg[0], b = sg[1], n = Math.max(1, Math.ceil((b - a) / step)), start = null, last = null, pieces = 0;
+      for (var k = 0; k <= n; k++) {
+        var u = a + (b - a) * k / n, x = u * ls.dx - L.v * ls.dy, y = u * ls.dy + L.v * ls.dx;
+        if (msFree(O, x, y)) { if (start === null) start = u; last = u; }
+        else if (start !== null) { if (last - start >= minLen) { out.push([start, last]); pieces++; } start = null; }
+      }
+      if (start !== null && last - start >= minLen) { out.push([start, last]); pieces++; }
+      if (pieces !== 1) cut++;
+    });
+    L.segs = out;
+  });
+  ls.lines = ls.lines.filter(function (L) { return L.segs.length; });
+  return cut;
+}
+/* Moves between two points over free water inside the zone: straight when
+   that is clear, otherwise A* over the obstacle grid, then straightened. */
+function GridRouter(O) {
+  var W = O.W, H = O.H, N = W * H, g = new Float64Array(N), from = new Int32Array(N), seen = new Int32Array(N), shut = new Int32Array(N), stamp = 0, self = this;
+  this.unreached = 0;
+  function ok(x, y) { var c = msCell(O, x, y); return c >= 0 && O.allowed[c] === 1; }
+  function vis(A, B) {
+    var L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(L / (O.r * 0.5)));
+    for (var j = 1; j < n; j++) { var t = j / n; if (!ok(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t)) return false; }
     return true;
   }
-  function nvis(i, j) { var key = i < j ? i * 1000 + j : j * 1000 + i; if (!(key in nn)) nn[key] = visible(nodes[i], nodes[j]); return nn[key]; }
-  this.route = function (A, B) {
-    if (visible(A, B)) return [];
-    var k = nodes.length, V = [A].concat(nodes, [B]), m = V.length, dist = [], prev = [], done = [], u, j;
-    for (j = 0; j < m; j++) { dist.push(Infinity); prev.push(-1); done.push(false); } dist[0] = 0;
-    for (;;) {
-      u = -1; for (j = 0; j < m; j++) if (!done[j] && dist[j] < Infinity && (u < 0 || dist[j] < dist[u])) u = j;
-      if (u < 0 || u === m - 1) break; done[u] = true;
-      for (j = 1; j < m; j++) {
-        if (done[j] || j === u) continue;
-        var ok = (u >= 1 && u <= k && j >= 1 && j <= k) ? nvis(u - 1, j - 1) : visible(V[u], V[j]);
-        if (!ok) continue; var d = dist[u] + Math.hypot(V[u][0] - V[j][0], V[u][1] - V[j][1]); if (d < dist[j]) { dist[j] = d; prev[j] = u; }
+  function centre(c) { return [O.x0 + (c % W + 0.5) * O.r, O.y0 + (Math.floor(c / W) + 0.5) * O.r]; }
+  function snap(p) {
+    var ix = Math.min(W - 1, Math.max(0, Math.floor((p[0] - O.x0) / O.r))), iy = Math.min(H - 1, Math.max(0, Math.floor((p[1] - O.y0) / O.r)));
+    for (var rr = 0; rr <= 6; rr++) for (var dy = -rr; dy <= rr; dy++) for (var dx = -rr; dx <= rr; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== rr) continue;
+      var jx = ix + dx, jy = iy + dy; if (jx >= 0 && jy >= 0 && jx < W && jy < H && O.allowed[jy * W + jx]) return jy * W + jx;
+    }
+    return -1;
+  }
+  function astar(s, t) {
+    stamp++; var heap = [], tx = t % W, ty = Math.floor(t / W);
+    function h(c) { var dx = Math.abs(c % W - tx), dy = Math.abs(Math.floor(c / W) - ty); return (dx + dy + (Math.SQRT2 - 2) * Math.min(dx, dy)); }
+    function push(c, f) { heap.push([f, c]); var i = heap.length - 1; while (i) { var pi = (i - 1) >> 1; if (heap[pi][0] <= heap[i][0]) break; var tmp = heap[pi]; heap[pi] = heap[i]; heap[i] = tmp; i = pi; } }
+    function pop() { var top = heap[0], end = heap.pop(); if (heap.length) { heap[0] = end; var i = 0; for (;;) { var l = 2 * i + 1, r = l + 1, m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; var tmp = heap[m]; heap[m] = heap[i]; heap[i] = tmp; i = m; } } return top; }
+    seen[s] = stamp; g[s] = 0; from[s] = -1; push(s, h(s));
+    while (heap.length) {
+      var c = pop()[1]; if (shut[c] === stamp) continue; shut[c] = stamp; if (c === t) break;
+      var cx = c % W, cy = Math.floor(c / W);
+      for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue; var nx = cx + dx, ny = cy + dy; if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        var nc = ny * W + nx; if (!O.allowed[nc] || shut[nc] === stamp) continue;
+        if (dx && dy && (!O.allowed[cy * W + nx] || !O.allowed[ny * W + cx])) continue;   /* no squeezing past a corner */
+        var ng = g[c] + (dx && dy ? Math.SQRT2 : 1);
+        if (seen[nc] !== stamp || ng < g[nc]) { seen[nc] = stamp; g[nc] = ng; from[nc] = c; push(nc, ng + h(nc)); }
       }
     }
-    if (prev[m - 1] < 0) return [];
-    var out = []; for (u = prev[m - 1]; u > 0; u = prev[u]) out.unshift(V[u]); return out;
+    if (shut[t] !== stamp) return null;
+    var path = []; for (var c2 = t; c2 >= 0; c2 = from[c2]) path.unshift(centre(c2)); return path;
+  }
+  this.route = function (A, B) {
+    if (vis(A, B)) return [];
+    var s = snap(A), t = snap(B), cells = s >= 0 && t >= 0 ? astar(s, t) : null;
+    if (!cells) { self.unreached++; return []; }   /* cut off by land: drawn straight, flagged */
+    var P = [A].concat(cells, [B]), out = [], i = 0;
+    while (i < P.length - 1) { var j = P.length - 1; while (j > i + 1 && !vis(P[i], P[j])) j--; if (j < P.length - 1) out.push(P[j]); i = j; }
+    return out;
   };
 }
-function sweepSet(ls, add, router, lastPt) {
+function sweepSet(ls, add, router, lastPt, started) {
   var nodes = [], byK = {}, count = 0;
   ls.lines.forEach(function (L) { L.segs.forEach(function (s) { var a = s[0], b = s[1]; if (b - a > 6) { a += 1; b -= 1; } var nd = { L: L, a: a, b: b, prev: [], next: [] }; nodes.push(nd); (byK[L.k] = byK[L.k] || []).push(nd); }); });
   nodes.forEach(function (nd) { var nx = byK[nd.L.k + 1]; if (nx) nx.forEach(function (m) { if (nd.a < m.b - 1 && m.a < nd.b - 1) { nd.next.push(m); m.prev.push(nd); } }); });
@@ -930,32 +1005,67 @@ function sweepSet(ls, add, router, lastPt) {
     var ch = chains.splice(best.ci, 1)[0], order = best.rev ? ch.slice().reverse() : ch, dir = best.side ? -1 : 1;
     order.forEach(function (nd) {
       var from = xy(dir > 0 ? nd.a : nd.b, nd.L.v), to = xy(dir > 0 ? nd.b : nd.a, nd.L.v);
-      if (cur) router.route(cur, from).forEach(function (q) { add(q[0], q[1], "link"); });
+      if (cur && started()) router.route(cur, from).forEach(function (q) { add(q[0], q[1], "link"); });
       add(from[0], from[1], "link"); add(to[0], to[1], "line"); cur = to; dir = -dir; count++;
     });
   }
   return { n: count, last: cur };
 }
-function msPath(pat, P, th, sp, crossMul) {
-  var pts = [], info = { passes: 0, nMain: 0, nCross: 0, err: "", note: "" };
+/* Follow a closed loop (a spiral ring, the zone outline) over free water:
+   its free pieces in order, with routed moves between them. */
+function msLoop(R, s0, O, router, add, started, minLen) {
+  var ring = []; for (var i = 0; i <= R.length; i++) ring.push(R[(s0 + i) % R.length]);
+  var pieces = msSplitPolyline(ring, O, minLen), last = null;
+  pieces.forEach(function (pc) {
+    if (last && started()) router.route(last, pc[0]).forEach(function (q) { add(q[0], q[1], "link"); });
+    add(pc[0][0], pc[0][1], "link");
+    for (var k = 1; k < pc.length; k++) add(pc[k][0], pc[k][1], "line");
+    last = pc[pc.length - 1];
+  });
+  return { pieces: pieces.length, cut: pieces.length !== 1, last: last };
+}
+function msPath(pat, P, th, sp, crossMul, O) {
+  var pts = [], info = { passes: 0, nMain: 0, nCross: 0, err: "", note: "", cut: 0 };
   function add(x, y, k) { pts.push({ x: x, y: y, k: pts.length ? k : "start" }); }
-  if (pat === "perim") { P.forEach(function (q) { add(q[0], q[1], "line"); }); add(P[0][0], P[0][1], "line"); info.passes = 1; info.nMain = 1; info.pts = pts; return info; }
+  function started() { return pts.length > 0; }
+  var router = new GridRouter(O), minLen = Math.max(2 * O.r, 20);
+  function unreachedNote() { if (router.unreached) info.note = "Part of this zone can only be reached by crossing land or water shallower than the vehicle depth + " + MS_CLEAR + " m. " + (router.unreached > 1 ? router.unreached + " links between survey lines are" : "One link between survey lines is") + " drawn straight across it and is not safe: split the zone at the obstacle."; }
+  if (pat === "perim") {
+    var lp = msLoop(P, 0, O, router, add, started, minLen); info.pts = pts;
+    if (!lp.pieces) { info.err = "The whole zone outline runs over land or shallow water."; return info; }
+    info.passes = 1; info.nMain = 1; info.cut = lp.cut ? 1 : 0; unreachedNote(); return info;
+  }
   if (pat === "spiral") {
     var H = hull(P); info.pts = pts;
     if (Math.abs(polyArea(H)) > Math.abs(polyArea(P)) * 1.01) { info.err = "Spiral only works on a convex zone (no inward notches). Use Lawnmower, or reshape the zone."; return info; }
     var rings = spiralRings(H, sp);
     rings.forEach(function (R) {
-      var s0 = 0; if (pts.length) { var last = pts[pts.length - 1], bd = Infinity; R.forEach(function (q, i) { var d = Math.hypot(q[0] - last.x, q[1] - last.y); if (d < bd) { bd = d; s0 = i; } }); }
-      for (var i = 0; i <= R.length; i++) { var q = R[(s0 + i) % R.length]; add(q[0], q[1], i ? "line" : "link"); }
+      var s0 = 0, prev = pts.length ? [pts[pts.length - 1].x, pts[pts.length - 1].y] : null;
+      if (prev) { var bd = Infinity; R.forEach(function (q, i) { var d = Math.hypot(q[0] - prev[0], q[1] - prev[1]); if (d < bd) { bd = d; s0 = i; } }); }
+      var ringStart = pts.length, lp = msLoop(R, s0, O, router, add, started, minLen);
+      if (!lp.pieces) return;
+      /* the move from the last ring to this one goes around obstacles too */
+      if (prev && ringStart < pts.length) {
+        var detour = router.route(prev, [pts[ringStart].x, pts[ringStart].y]).map(function (q) { return { x: q[0], y: q[1], k: "link" }; });
+        if (detour.length) pts.splice.apply(pts, [ringStart, 0].concat(detour));
+      }
+      if (lp.cut) info.cut++;
       info.passes++;
     });
-    info.nMain = info.passes; if (!rings.length) info.err = "Zone is too narrow for a spiral at this spacing."; return info;
+    info.nMain = info.passes; if (!rings.length) info.err = "Zone is too narrow for a spiral at this spacing."; else if (!info.passes) info.err = "The spiral rings all run over land or shallow water.";
+    unreachedNote(); return info;
   }
-  var router = new Router(P), ls = lineSet(P, th, sp); info.pts = pts;
+  var ls = lineSet(P, th, sp); info.pts = pts;
   if (ls.N > 3000) { info.err = "Needs " + ls.N + " lines. Increase the spacing or shrink the zone."; return info; }
-  var r1 = sweepSet(ls, add, router, P[0]); info.nMain = r1.n;
-  if (pat === "cross") { var lc = lineSet(P, th + Math.PI / 2, sp * crossMul); if (lc.N > 3000) info.err = "Too many cross-lines. Increase the cross-line multiple."; else info.nCross = sweepSet(lc, add, router, r1.last).n; }
-  info.passes = info.nMain + info.nCross; return info;
+  info.cut += msSplitLines(ls, O, minLen);
+  if (!ls.lines.length) { info.err = "Every survey line runs over land or shallow water."; return info; }
+  var r1 = sweepSet(ls, add, router, P[0], started); info.nMain = r1.n;
+  if (pat === "cross") {
+    var lc = lineSet(P, th + Math.PI / 2, sp * crossMul);
+    if (lc.N > 3000) info.err = "Too many cross-lines. Increase the cross-line multiple.";
+    else { info.cut += msSplitLines(lc, O, minLen); info.nCross = lc.lines.length ? sweepSet(lc, add, router, r1.last, started).n : 0; }
+  }
+  info.passes = info.nMain + info.nCross; unreachedNote(); return info;
 }
 function msSamples(F, P, vd, speed) {
   var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
@@ -1022,8 +1132,10 @@ function missionRegen() {
   var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
   var r = Math.max(1.5, spacing / 10, Math.sqrt((x1 - x0) * (y1 - y0) / 2.5e6), A / (spacing * 1e6));
   var M = { R: msRaster(P, r), vd: vd, speed: speed, samp: samp, turnRate: num("ms-turn", 15, 1, 180) }, res = {}, crossMul = num("ms-cross", 5, 1.5, 50);
-  Object.keys(PAT).forEach(function (k) { var path = msPath(k, P, th, spacing, crossMul); res[k] = path.err ? { err: path.err } : msMetrics(path, F, M); });
-  mission = { F: F, P: P, A: A, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r };
+  var O = msObstacles(F, P, vd, Math.max(r, spacing / 4));
+  if (O.blockedArea > 0) warn.push("The zone contains " + fmtArea(O.blockedArea) + " of land or water shallower than " + (vd + MS_CLEAR) + " m (vehicle depth + " + MS_CLEAR + " m). Survey lines stop at it and the vehicle goes around it; times include those detours.");
+  Object.keys(PAT).forEach(function (k) { var path = msPath(k, P, th, spacing, crossMul, O); res[k] = path.err ? { err: path.err } : msMetrics(path, F, M); if (!path.err) res[k].cut = path.cut; });
+  mission = { F: F, P: P, A: A, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r, blocked: O.blockedArea };
   missionApply();
 }
 function missionApply() {
@@ -1037,7 +1149,7 @@ function missionApply() {
 function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; } zoneClosed = true; missionRegen(); }
 function zoneHit(xy) { for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10) return i; } return -1; }
 function setMode(m) {
-  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; setPanelHelp(); $("msg").innerHTML = "";
+  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; setPanelHelp(); mbesNotifyDrop("flash");
   $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
   if (m === "zone" && zoneClosed) missionRegen(); else renderMission(); requestUi();
 }
@@ -1060,13 +1172,14 @@ function renderMission() {
   $("ms-hint").textContent = zoneClosed ? "Zone set. Drag a corner to reshape it, or change the options below." : (zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? ". Click the first corner or press Close zone." : ". Keep clicking the map.") : "Click the map to place the corners of the survey zone.");
   var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
   $("ms-summary").hidden = !(mode === "zone" && mission);
-  if (mode !== "zone" || !mission) return;
-  if (mission.err) { res.innerHTML = '<div class="ms-warn">' + mission.err + '</div>'; return; }
+  if (mode !== "zone" || !mission) { msWarnSync(null); return; }
+  if (mission.err) { res.innerHTML = '<div class="ms-warn">' + mission.err + '</div>'; msWarnSync([]); return; }
   var m = mission, s = m.samp, R = m.res[msSel], h = "";
   var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
   if (R && !R.err) h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") + tile(msSel === "spiral" ? "Loops" : "Sweeps", msSel === "cross" ? R.nMain + "+" + R.nCross : R.passes, msSel === "cross" ? "lines + cross-lines" : "survey passes") + tile("Area per sweep", fmtArea(R.perSweepGross), "net new " + fmtArea(R.perSweepNet)) + tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + msDist(R.total)) + '</div>';
   else if (R) h += '<div class="ms-warn">' + R.err + '</div>';
   var z = row("Zone area", fmtArea(m.A)) + row("Can be surveyed", okPct.toFixed(0) + "% of zone");
+  if (m.blocked > 0) z += row("Land / too shallow", fmtArea(m.blocked) + " (avoided)");
   z += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
   z += row("Mean altitude", s.ok ? (s.altSum / s.ok).toFixed(1) + " m" : "—");
   z += row("Swath width", s.sw.length ? "median " + pct(s.sw, 0.5).toFixed(0) + " m (" + s.sw[0].toFixed(0) + "–" + s.sw[s.sw.length - 1].toFixed(0) + ")" : "—");
@@ -1076,6 +1189,7 @@ function renderMission() {
     pt += row("Sweeps (lines)", msSel === "cross" ? R.nMain + " + " + R.nCross + " cross" : (msSel === "spiral" ? R.passes + " loops" : R.passes));
     if (msSel === "lawn" || msSel === "cross") pt += row("Heading", hdg + "° / " + ((hdg + 180) % 360) + "°");
     pt += row("Survey lines", msDist(R.lineLen)) + row("Turns and links", msDist(R.linkLen) + " · " + R.corners.toLocaleString("en-US") + " corners");
+    if (R.cut) pt += row(msSel === "spiral" ? "Loops cut by obstacles" : msSel === "perim" ? "Outline cut by obstacles" : "Lines cut by obstacles", msSel === "perim" ? "yes" : R.cut.toLocaleString("en-US"));
     pt += row("Track length", msDist(R.total));
     pt += row("Survey time", msTime(R.tSurvey)) + row("Turn time", msTime(R.tTurn));
     pt += row("Total mission time", msTime(R.tTotal), "big");
@@ -1100,10 +1214,20 @@ function renderMission() {
   var warns = m.warn.slice();
   if (okPct < 50) warns.push("Over half of the zone is land, shallower than the vehicle depth, or beyond sonar range. Check the Depth setting.");
   else if (R && !R.err && R.covSurv < 0.9 && (msSel === "lawn" || msSel === "cross")) warns.push("Gaps remain where the seabed is shallow and the swath narrows. Try Narrow swath (P10) or lower the overlap target to raise coverage.");
-  cmp.innerHTML = warns.map(function (w) { return '<div class="ms-warn">' + w + '</div>'; }).join("");
+  msWarnSync(warns);
   Array.prototype.forEach.call(res.querySelectorAll(".ms-pat"), function (b) { b.addEventListener("click", function () { msSel = b.getAttribute("data-p"); missionApply(); }); });
   Array.prototype.forEach.call(res.querySelectorAll("details.ms-sec"), function (d) { d.addEventListener("toggle", function () { msOpen[d.getAttribute("data-sec")] = d.open; msFade(); }); });
   msFade();
+}
+/* Mission warnings show as notifications. The mission is recomputed on every
+   change, so each warning is keyed by its wording with the numbers taken out:
+   it updates in place as you drag a corner, goes when it no longer applies,
+   and stays closed once you close it, until the zone is cleared. */
+function msWarnSync(list) {
+  if (list === null) { mbesNotifyDrop("ms:", true); mbesNotifyForget("ms:"); return; }
+  var keep = {};
+  list.forEach(function (w) { var k = "ms:" + w.replace(/\d[\d.,]*/g, "#").slice(0, 90); keep[k] = 1; mbesNotify(w, { kind: "warn", key: k, ms: 0, scope: "dash" }); });
+  Object.keys(_nt.byKey).forEach(function (k) { if (k.indexOf("ms:") === 0 && !keep[k]) mbesNotifyDrop(k); });
 }
 /* a soft fade at the bottom while there is more to scroll */
 function msFade() {
@@ -2400,11 +2524,7 @@ $("btn-open").addEventListener("click", async function () {
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
     /* The setup screen is gone now, so anything loadRegion had to say goes
        to the dashboard's message line, and stays long enough to read. */
-    if (loadNote) {
-      $("msg").innerHTML = "<b>Note:</b> " + loadNote;
-      clearTimeout(msgTimer);
-      msgTimer = setTimeout(function () { $("msg").innerHTML = ""; }, 15000);
-    }
+    if (loadNote) mbesNotify("Note: " + loadNote, { kind: "warn", key: "loadnote", ms: 15000, scope: "dash" });
 
     /* Push this session's grids + parameters to the backend.
        Deliberately not awaited: the dashboard stays responsive.
@@ -2843,7 +2963,7 @@ $("sonar-editor").addEventListener("keydown", function (e) { if (e.key === "Esca
 
 $("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples(); initRecent();
 document.addEventListener("mbes:auth:ready", initRecent);   /* a later sign-in, possibly as someone else */
-$("msg").innerHTML = ""; setPanelHelp(); updateCbar(); buildLegend(); setSizes();
+setPanelHelp(); updateCbar(); buildLegend(); setSizes();
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 
@@ -2869,18 +2989,70 @@ else window.addEventListener("resize", function () { setSizes(); refreshPanels()
 var API_BASE_SURVEYS = "https://coast-line-simulator-backend.onrender.com";  // same URL as auth.js
 
 /* ── Status pill (bottom-right) ─────────────────────────────── */
-function _pill(msg, autoHideMs) {
-  var el = document.getElementById("upload-status");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "upload-status";
-    document.body.appendChild(el);
+/* ── Notifications (top centre) ───────────────────────────────
+   mbesNotify(text, { kind, key, ms, html })
+     kind  "info" | "warn" | "error" | "ok"
+     key   one notification per key: a new message with the same key
+           updates it in place instead of stacking another
+     ms    auto-hide after this long (hover pauses it); 0 = stays until closed
+     html  text is trusted internal markup (default: plain text)
+   mbesNotifyDrop(key) removes one; mbesNotifyDrop(prefix, true) all whose key starts with it.
+   A notification the user closed stays closed for that key until
+   mbesNotifyForget(key) is called (the mission warnings use this). */
+var _nt = { box: null, byKey: {}, closed: {} };
+var NT_ICON = { info: "i", warn: "!", error: "!", ok: "\u2713" };
+function _ntBox() {
+  if (!_nt.box) {
+    _nt.box = document.createElement("div");
+    _nt.box.id = "toasts"; _nt.box.setAttribute("aria-live", "polite");
+    document.body.appendChild(_nt.box);
   }
-  if (!msg) { el.hidden = true; return; }
-  el.textContent = msg;
-  el.hidden = false;
-  if (_pill._t) clearTimeout(_pill._t);
-  if (autoHideMs) _pill._t = setTimeout(function () { el.hidden = true; }, autoHideMs);
+  return _nt.box;
+}
+function mbesNotifyDrop(key, prefix) {
+  Object.keys(_nt.byKey).forEach(function (k) {
+    if (prefix ? k.indexOf(key) !== 0 : k !== key) return;
+    var t = _nt.byKey[k]; delete _nt.byKey[k]; clearTimeout(t._timer);
+    t.classList.add("out"); setTimeout(function () { t.remove(); }, 200);
+  });
+}
+function mbesNotifyForget(prefix) { Object.keys(_nt.closed).forEach(function (k) { if (k.indexOf(prefix) === 0) delete _nt.closed[k]; }); }
+function mbesNotify(text, o) {
+  o = o || {};
+  var kind = o.kind || "info", key = o.key || ("n" + Date.now() + Math.random()), ms = o.ms == null ? 5000 : o.ms;
+  if (_nt.closed[key]) return null;
+  var t = _nt.byKey[key];
+  if (!t) {
+    t = document.createElement("div");
+    t.className = "toast";
+    t.setAttribute("role", kind === "warn" || kind === "error" ? "alert" : "status");
+    t.innerHTML = '<span class="toast-ic" aria-hidden="true"></span><span class="toast-tx"></span><button type="button" class="toast-x" aria-label="Dismiss">\u00d7</button>';
+    t.querySelector(".toast-x").addEventListener("click", function () { _nt.closed[key] = true; mbesNotifyDrop(key); });
+    t.addEventListener("mouseenter", function () { clearTimeout(t._timer); });
+    t.addEventListener("mouseleave", function () { if (t._ms) t._timer = setTimeout(function () { mbesNotifyDrop(key); }, 1800); });
+    _nt.byKey[key] = t;
+    _ntBox().appendChild(t);
+    /* keep the stack short: the oldest self-hiding notices go first */
+    var all = _ntBox().querySelectorAll(".toast:not(.out)");
+    for (var i = 0; all.length - i > 4 && i < all.length; i++) { var k = all[i]._key; if (all[i]._ms && k) mbesNotifyDrop(k); }
+  }
+  t._key = key; t._ms = ms;
+  t.className = "toast toast-" + kind;
+  if (o.scope) t.setAttribute("data-scope", o.scope);   /* "dash": hidden while the setup screen is open */
+  t.querySelector(".toast-ic").textContent = NT_ICON[kind] || "i";
+  var tx = t.querySelector(".toast-tx");
+  if (o.html) tx.innerHTML = text; else tx.textContent = text;
+  clearTimeout(t._timer);
+  if (ms) t._timer = setTimeout(function () { mbesNotifyDrop(key); }, ms);
+  return t;
+}
+window.mbesNotify = mbesNotify; window.mbesNotifyDrop = mbesNotifyDrop; window.mbesNotifyForget = mbesNotifyForget;
+
+/* upload progress, now a notification */
+function _pill(msg, autoHideMs) {
+  if (!msg) { mbesNotifyDrop("upload"); return; }
+  var kind = /failed/i.test(msg) ? "error" : /saved/i.test(msg) ? "ok" : "info";
+  mbesNotify(msg, { kind: kind, key: "upload", ms: autoHideMs || 0 });
 }
 
 /* ═══════════════════════════════════════════════════════════════

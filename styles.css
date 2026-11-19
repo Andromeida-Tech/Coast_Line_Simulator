@@ -566,15 +566,6 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .terms-actions .btn:disabled { opacity: .45; cursor: not-allowed; }
 #terms-err { margin: 8px 0 0; }
 
-/* Upload progress pill */
-#upload-status {
-  position: fixed; z-index: 8000; right: 12px; bottom: 12px;
-  padding: 7px 12px; border-radius: 8px;
-  background: var(--surface2); border: 1px solid var(--border); color: var(--fg2);
-  font: 400 12px var(--font);
-  box-shadow: var(--shadow);
-}
-#upload-status[hidden] { display: none; }
 
 
 /* ── Brand lockup ───────────────────────────────────────────── */
@@ -1205,7 +1196,6 @@ input[type=number]:focus, select.sel:focus {
 @supports (field-sizing: content) { #panel .sv input[type=number] { field-sizing: content; width: auto; max-width: 6ch; } }
 #panel .sv input::-webkit-inner-spin-button, #panel .sv input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
-#panel #msg:empty { display: none; }
 
 /* actions (from option A): a wide Simulate, then icon buttons */
 .sc-actions { display: flex; gap: 6px; align-items: center; }
@@ -1304,4 +1294,46 @@ input[type=number]:focus, select.sel:focus {
 }
 .tile-recent .tile-tag { color: var(--accent2); border-color: color-mix(in srgb, var(--accent2) 45%, transparent); }
 .tile-sample .tile-name, .tile-recent .tile-name { padding-right: 52px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   NOTIFICATIONS — top centre, below the top bar (mbesNotify in app.js)
+   ═══════════════════════════════════════════════════════════════ */
+#toasts {
+  position: fixed; z-index: 9000; top: 56px; left: 50%; transform: translateX(-50%);
+  width: min(520px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.toast {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 10px 10px 12px; border-radius: 14px;
+  background: color-mix(in srgb, var(--surface2) 92%, transparent);
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  border: 1px solid var(--line); box-shadow: var(--shadow-lg);
+  font: 500 12.5px/1.45 var(--font); color: var(--fg);
+  animation: toast-in .22s cubic-bezier(.2, .7, .2, 1);
+}
+.toast.out { animation: toast-out .2s ease forwards; }
+@keyframes toast-in { from { opacity: 0; transform: translateY(-8px) scale(.98); } }
+@keyframes toast-out { to { opacity: 0; transform: translateY(-6px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .toast, .toast.out { animation-duration: .01s; } }
+.toast-ic {
+  flex: none; width: 20px; height: 20px; margin-top: 0; border-radius: 50%;
+  display: grid; place-items: center; font: 700 12px/1 var(--font);
+  background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg2);
+}
+.toast-tx { flex: 1; min-width: 0; padding-top: 1px; overflow-wrap: anywhere; }
+.toast-tx b { color: var(--accent2); font-weight: 600; }
+.toast-x {
+  flex: none; width: 24px; height: 24px; margin: -2px -2px 0 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--fg2); font: 16px/1 var(--font); cursor: pointer;
+}
+.toast-x:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); color: var(--fg); }
+.toast-x:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.toast-warn  { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); }
+.toast-warn .toast-ic  { background: var(--warn); color: #fff; }
+.toast-error { border-color: color-mix(in srgb, var(--danger) 55%, var(--line)); }
+.toast-error .toast-ic { background: var(--danger); color: var(--danger-fg); }
+.toast-ok .toast-ic    { background: var(--accent2); color: #fff; }
+/* dashboard messages wait while the setup screen covers it */
+body:has(#setup:not([hidden])) .toast[data-scope="dash"] { display: none; }
 
