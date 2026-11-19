@@ -1262,13 +1262,6 @@ $("ms-pattern").addEventListener("change", function () { msSel = this.value; if 
 ["ms-hdg", "ms-space"].forEach(function (id) { $(id).addEventListener("change", msDebounce); });
 ["ms-hdg-deg", "ms-space-m", "ms-overlap", "ms-turn", "ms-cross"].forEach(function (id) { $(id).addEventListener("input", msDebounce); });
 
-(function () {
-  var box = $("ms-summary"), head = box.firstElementChild, st = null;
-  head.style.cursor = "move"; head.title = "Drag to move";
-  head.addEventListener("pointerdown", function (e) { if (e.target.closest("button")) return; var r = box.getBoundingClientRect(), w = $("map-wrap").getBoundingClientRect(); st = { dx: e.clientX - r.left, dy: e.clientY - r.top, ox: w.left, oy: w.top }; head.setPointerCapture(e.pointerId); });
-  head.addEventListener("pointermove", function (e) { if (!st) return; box.style.left = Math.max(0, e.clientX - st.ox - st.dx) + "px"; box.style.top = Math.max(0, e.clientY - st.oy - st.dy) + "px"; });
-  head.addEventListener("pointerup", function () { st = null; });
-})();
 window.__mbes = { get mission() { return mission; }, get zone() { return zone; }, inPoly: inPoly };
 /* ---------- Simulation ---------- */
 function stopSim() { simRunning = false; if (animId) cancelAnimationFrame(animId); animId = 0; setSimBtn(false); }
@@ -1436,7 +1429,7 @@ $("drawer").addEventListener("pointerdown", function (e) { if (e.target === $("d
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("drawer").hidden = true; });
 $("btn-3d").addEventListener("click", function () { v3.closed = !$("v3d").hidden; open3d($("v3d").hidden); });
 $("btn-3d-close").addEventListener("click", function () { v3.closed = true; open3d(false); });
-$("btn-3d-big").addEventListener("click", function () { var b = $("v3d").classList.toggle("big"); $("btn-3d-big").title = b ? "Shrink the 3D panel" : "Make the 3D panel fill the map area"; request3d(); });
+$("btn-3d-big").addEventListener("click", function () { if (v3dMove) v3dMove.reset(); var b = $("v3d").classList.toggle("big"); $("btn-3d-big").title = b ? "Shrink the 3D panel" : "Make the 3D panel fill the map area"; request3d(); });
 $("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); });
 $("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
 $("inp-span").addEventListener("input", request3d);
@@ -2607,6 +2600,83 @@ Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"),
   b.addEventListener("click", function () { toggleTool(b.getAttribute("data-panel")); });
 });
 renderTools();
+
+/* ── Movable panels ─────────────────────────────────────────────
+   The Mission summary and the 3D view are dragged by their title bar to
+   clear the view; they stay inside the map area, keep their size, and keep
+   the place you gave them while hidden. Double-click the title bar to put
+   one back. Buttons, inputs and switches in the bar work as before. */
+function makeMovable(card, handle, opt) {
+  opt = opt || {};
+  handle.classList.add("drag-handle");
+  handle.title = "Drag to move \u00b7 double-click to put back";
+  var st = null;
+  function bounds() { return wrap.getBoundingClientRect(); }
+  function place(x, y) {
+    var b = bounds(), w = card.offsetWidth, h = card.offsetHeight;
+    x = Math.min(Math.max(0, x), Math.max(0, b.width - w));
+    y = Math.min(Math.max(0, y), Math.max(0, b.height - h));
+    card.style.left = Math.round(x) + "px"; card.style.top = Math.round(y) + "px";
+  }
+  function interactive(t) { return t.closest && t.closest("button, input, select, textarea, a, label, .seg, .info"); }
+  handle.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0 || interactive(e.target) || (opt.can && !opt.can())) return;
+    var b = bounds(), r = card.getBoundingClientRect();
+    /* fix the size first: it may come from left/right/bottom rules */
+    card.style.width = r.width + "px"; if (opt.keepHeight) card.style.height = r.height + "px";
+    card.classList.add("moved", "dragging");
+    st = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
+    place(r.left - b.left, r.top - b.top);
+    try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    e.preventDefault();
+  });
+  handle.addEventListener("pointermove", function (e) {
+    if (!st || e.pointerId !== st.id) return;
+    var b = bounds(); place(e.clientX - b.left - st.dx, e.clientY - b.top - st.dy);
+  });
+  function end(e) {
+    if (!st || (e && e.pointerId !== st.id)) return;
+    st = null; card.classList.remove("dragging");
+    if (opt.onMove) opt.onMove();
+  }
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  handle.addEventListener("lostpointercapture", end);
+  function reset() {
+    ["left", "top", "width", "height"].forEach(function (k) { card.style[k] = ""; });
+    card.classList.remove("moved", "dragging");
+    if (opt.onMove) opt.onMove();
+  }
+  handle.addEventListener("dblclick", function (e) { if (!interactive(e.target)) reset(); });
+  /* a smaller window must not strand a moved panel off screen */
+  window.addEventListener("resize", function () {
+    if (card.classList.contains("moved") && !card.hidden) place(parseFloat(card.style.left) || 0, parseFloat(card.style.top) || 0);
+  });
+  return { reset: reset };
+}
+var msMove = makeMovable($("ms-summary"), $("ms-summary").querySelector(".card-head"));
+var v3dMove = makeMovable($("v3d"), $("v3d").querySelector(".head"), {
+  keepHeight: true,
+  can: function () { return !$("v3d").classList.contains("big"); },   /* the enlarged view fills the area */
+  onMove: function () { request3d(); },
+});
+
+/* Neat scrolling in the tool column: a thin bar (CSS), room for it only
+   while it is needed, and a fade at whichever edge has more to see. */
+(function () {
+  var tp = $("toolpanels"); if (!tp) return;
+  function upd() {
+    var more = tp.scrollHeight - tp.clientHeight > 2;
+    tp.classList.toggle("scrolls", more);
+    tp.classList.toggle("fade-t", more && tp.scrollTop > 2);
+    tp.classList.toggle("fade-b", more && tp.scrollHeight - tp.scrollTop - tp.clientHeight > 2);
+  }
+  tp.addEventListener("scroll", upd, { passive: true });
+  if (window.ResizeObserver) { var ro = new ResizeObserver(upd); ro.observe(tp); Array.prototype.forEach.call(tp.children, function (c) { ro.observe(c); }); }
+  if (window.MutationObserver) new MutationObserver(upd).observe(tp, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "class"] });
+  window.addEventListener("resize", upd);
+  upd();
+})();
 
 /* Rail buttons with data-toggle open a panel on the right-hand side. They
    are plain on/off switches, separate from openTools, so they never count

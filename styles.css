@@ -1337,3 +1337,49 @@ input[type=number]:focus, select.sel:focus {
 /* dashboard messages wait while the setup screen covers it */
 body:has(#setup:not([hidden])) .toast[data-scope="dash"] { display: none; }
 
+
+/* ═══════════════════════════════════════════════════════════════
+   NEAT SCROLLING in the left tool panels (2 panels, short screens,
+   browser zoom): vertical only, a thin bar, and a soft fade at the edge
+   that has more. Rows wrap rather than push the column sideways.
+   ═══════════════════════════════════════════════════════════════ */
+#toolpanels {
+  overflow-x: hidden; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent;
+  padding-bottom: 2px;
+}
+#toolpanels::-webkit-scrollbar { width: 6px; }
+#toolpanels::-webkit-scrollbar-track { background: transparent; }
+#toolpanels::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 22%, transparent); border-radius: 99px; }
+#toolpanels.scrolls { padding-right: 8px; }
+#toolpanels.fade-b { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
+#toolpanels.fade-t { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 26px), transparent); }
+#toolpanels.fade-t.fade-b { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); }
+#toolpanels > .card { min-width: 0; }
+#toolpanels .row { flex-wrap: wrap; }
+/* the action and tool rows stay on one line: their icons give a little instead */
+.sc-actions, .sc-tools { flex-wrap: nowrap; min-width: 0; }
+.sc-tools .ibtn, .sc-actions .ibtn { flex-shrink: 1; min-width: 28px; }
+.sc-tools .grow { min-width: 0; }
+.sc-play { min-width: 0; }
+#toolpanels .ctrl { min-width: 0; }
+.sc-vals { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); }
+#mission select.sel, #mission input { max-width: 100%; min-width: 0; }
+
+/* the legend strip keeps a readable width; with Side views closed it may
+   use the empty right-hand side too */
+.legend-strip { min-width: min(300px, calc(100vw - 32px)); }
+body:has(#sv-panel[hidden]) #legend-dock { right: 10px; }
+
+/* ═══════════════════════════════════════════════════════════════
+   MOVABLE PANELS: Mission summary and the 3D patch view are dragged by
+   their title bar; double-click the title bar to put the panel back.
+   ═══════════════════════════════════════════════════════════════ */
+.drag-handle { cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.drag-handle button, .drag-handle input, .drag-handle select, .drag-handle label, .drag-handle .seg { cursor: auto; }
+.drag-handle button { cursor: pointer; }
+.card.moved { right: auto !important; bottom: auto !important; z-index: 13; }
+.card.dragging { cursor: grabbing; box-shadow: var(--shadow-lg); transition: none; }
+.card.dragging .drag-handle { cursor: grabbing; }
+/* a moved 3D panel no longer pushes the legend strip up */
+#v3d.moved:not([hidden]) ~ #legend-dock { bottom: 10px; }
