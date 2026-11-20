@@ -176,3 +176,10 @@
   #v3d.big { left: 10px; right: 10px; top: 108px; bottom: calc(var(--m-sheet-h, 64px) + 10px); height: auto; z-index: 25; }
 }
 
+
+/* No top-edge progress bar or progress chip on phones: the Simulate/Stop
+   button in the sheet fills up instead, and the "complete / stopped"
+   notifications still appear when a run ends. */
+@media (max-width: 640px) {
+  #sim-edge, #sim-chip { display: none !important; }
+}

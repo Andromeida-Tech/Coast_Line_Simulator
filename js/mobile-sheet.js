@@ -205,9 +205,24 @@
     if (tb && tb.offsetParent !== null) y = tb.getBoundingClientRect().bottom;
     return Math.max(56, Math.round(y) + 6);
   }
+  /* Height the open panel really needs: the grab handle plus its content.
+     Children sit at the top of the body (normal flow), so their extent does
+     not depend on how tall the sheet currently is. */
+  function contentH() {
+    if (!body || !grab) return Infinity;
+    var kids = [].filter.call(body.children, function (n) { return n.offsetParent !== null && n.getBoundingClientRect().height > 0; });
+    if (!kids.length) return Infinity;
+    var top = Infinity, bot = -Infinity;
+    kids.forEach(function (n) { var r = n.getBoundingClientRect(); top = Math.min(top, r.top); bot = Math.max(bot, r.bottom); });
+    var cs = getComputedStyle(body);
+    return grab.offsetHeight + (bot - top) + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + 2;
+  }
+  /* "full" is the panel's own height, up to the screen limit, so a short
+     panel (Controls, Readout, Coast) never opens onto empty space; long ones
+     (Mission, Views) still reach the top. Half is capped the same way. */
   function heights() {
     var vh = window.innerHeight, t = tabH();
-    var full = Math.max(PEEK, Math.round(vh - t - topY()));
+    var full = Math.max(PEEK, Math.min(Math.round(vh - t - topY()), Math.ceil(contentH())));
     var half = Math.min(full, Math.max(PEEK + 60, Math.round(vh * 0.5 - t)));
     return { peek: Math.min(PEEK, full), half: half, full: full };
   }
@@ -224,8 +239,28 @@
     if (!on) { snap = name; return; }
     snap = name;
     sheet.dataset.snap = name;
+    if (!fitWatched) watchFit();
     applyHeight(heights()[name], !noAnim);
     scheduleRefresh(noAnim ? 0 : DUR + 20);
+  }
+  /* keep fitting when the open panel's content grows or shrinks */
+  var fitT = 0, fitWatched = false;
+  function dragging() { return !!(sheet && sheet.classList.contains("msheet-drag")); }
+  function watchFit() {
+    fitWatched = true;
+    if (window.ResizeObserver) {
+      var ro = new ResizeObserver(refit);
+      ["panel", "wp-card", "mission", "readout", "coastcard", "sv-panel", "ms-sbody"].forEach(function (id) { var n = $(id); if (n) ro.observe(n); });
+    }
+    window.addEventListener("resize", refit);
+  }
+  function refit() {
+    clearTimeout(fitT);
+    fitT = setTimeout(function () {
+      if (!on || dragging()) return;
+      var want = heights()[snap];
+      if (Math.abs(want - curH) > 2) applyHeight(want, true);
+    }, 60);
   }
   /* canvases read their size when drawn: redraw once things have settled */
   function scheduleRefresh(ms) {
