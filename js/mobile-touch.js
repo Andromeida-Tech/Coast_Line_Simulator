@@ -1,26 +1,43 @@
 /* mobile-touch.js — map touch controls on phones, part 3 of the phone layout.
    Works with mobile-touch.css. Pinch-zoom, two-finger pan and the bigger
    zone-corner handles live in app.js (the #cv-ui pointer handlers); this file
-   adds the crosshair placement mode (phone layout only, PHONE_MQ):
+   adds the crosshair placement mode (MQ: the phone layout, PHONE_MQ, and
+   any touch-only screen, i.e. landscape touch tablets in the desktop layout):
      - a round button under the Layers button toggles it;
-     - a fixed crosshair sits in the middle of the free map area (between the
-       stats strip and the top of the bottom sheet, --m-sheet-h; in landscape
-       between the rail and the side panel, --m-sheet-w), with a glass
-       label showing lat/lon and the seabed depth under it;
-     - a bar above the sheet: "Add point here" ("Add corner here" in Survey
-       zone mode), Undo (the existing #btn-undo) and Done.
+     - a fixed crosshair sits in the middle of the free map area (phone:
+       between the stats strip and the top of the bottom sheet, --m-sheet-h;
+       in landscape between the rail and the side panel, --m-sheet-w;
+       desktop layout: right of the left panels, left of Side views and
+       above the 3D panel), with a glass label showing lat/lon and the
+       seabed depth under it;
+     - a bar above the sheet (desktop layout: at the bottom centre of the
+       free map area, above the legend): "Add point here" ("Add corner
+       here" in Survey zone mode), Undo (the existing #btn-undo) and Done.
+   Touch has no hover, so the crosshair stands in for the mouse: each time
+   it or the view moves, window.mbesReadAt (app.js) reads the spot under it
+   into the stats bar, the Readout card and the Side views, with "Readout
+   at" = "crosshair". Turning the mode off clears that (mbesReadAt(null)).
    "Add point here" goes through window.mbesTapAt, i.e. exactly the code a tap
    on the map runs. Taps on the map keep working while the mode is on (quick
    use, as in the mock-up); the crosshair is for precise placement, where a
-   finger would hide the spot. The hint in the bar says so. */
+   finger would hide the spot. The hint in the bar says where the readings
+   are. */
 (function () {
   "use strict";
   /* phone layout: phones (both ways up; landscape = rail + side panel, see
      mobile-sheet.js), and portrait touch tablets (same list in mobile-*.css) */
   var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
-  var MQ = window.matchMedia(PHONE_MQ);
+  /* the crosshair: phone layout, or a touch-only screen of any size */
+  var MQ = window.matchMedia(PHONE_MQ + ", (pointer: coarse) and (hover: none)");
   var $ = function (id) { return document.getElementById(id); };
   var ui = null, active = false, raf = 0, last = "";
+
+  /* the hint: where the readings are (the stats bar is at the top on
+     phones, under the map in the desktop layout) */
+  function hint(zone) {
+    var where = document.documentElement.classList.contains("mmap-on") ? "The top bar" : "The bar under the map";
+    return (zone ? "Move the map to aim the crosshair at the next corner. " : "Move the map to aim the crosshair. ") + where + " shows the readings here.";
+  }
 
   function svg(path) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + path + "</svg>"; }
   function make(tag, cls, html) { var n = document.createElement(tag); if (cls) n.className = cls; if (html) n.innerHTML = html; return n; }
@@ -41,7 +58,7 @@
 
     ui.bar = make("div", "mtouch-bar");
     ui.bar.setAttribute("role", "toolbar"); ui.bar.setAttribute("aria-label", "Crosshair placement");
-    ui.hint = make("p", "mtouch-hint", "Move the map to aim the crosshair. Tapping the map still adds points too.");
+    ui.hint = make("p", "mtouch-hint", hint(false));
     var row = make("div", "mtouch-row");
     ui.add = make("button", "mtouch-add", svg('<path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>') + "<span>Add point here</span>");
     ui.add.type = "button"; ui.add.id = "mtouch-add";
@@ -64,10 +81,14 @@
     return ui;
   }
 
+  function shown(n) { return !!(n && !n.hidden && n.offsetParent !== null && n.getBoundingClientRect().height > 0); }
+
   /* the centre of the visible map: under the stats strip, above the sheet */
   function centre() {
     var wrap = $("map-wrap"); if (!wrap) return null;
     var r = wrap.getBoundingClientRect(), top = r.top, bottom = r.bottom;
+    if (!document.documentElement.classList.contains("mmap-on")) return deskCentre(wrap, r);
+    if (ui) { ui.bar.classList.remove("mtouch-tight"); ui.bar.classList.remove("mtouch-narrow"); }
     var st = $("stats");
     if (st && !st.hidden && st.offsetParent !== null) { var sr = st.getBoundingClientRect(); if (sr.height > 0) top = Math.max(top, sr.bottom); }
     var cs = getComputedStyle(document.documentElement);
@@ -80,28 +101,76 @@
     return { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2), wrap: r };
   }
 
+  /* desktop layout (touch tablets in landscape): the free map area is
+     right of the left dock (--left-offset from app.js), left of Side views
+     and above the 3D panel (unless it was moved). The bar sits at the
+     bottom of that area, above the legend strip; at that height only the
+     rail and the open panels count, so it may use the empty space under
+     short panels. The crosshair is centred in the area above the bar. */
+  function deskCentre(wrap, r) {
+    var top = r.top, L = r.left + (parseFloat(getComputedStyle(wrap).getPropertyValue("--left-offset")) || 0), R = r.right, B = r.bottom;
+    var sv = $("sv-panel"), v3 = $("v3d"), lg = document.querySelector("#legend-dock .legend-strip");
+    if (shown(sv)) R = Math.min(R, sv.getBoundingClientRect().left - 10);
+    if (shown(v3) && !v3.classList.contains("moved")) B = Math.min(B, v3.getBoundingClientRect().top - 10);
+    if (R - L < 200) { L = r.left; R = r.right; }   /* no room: the whole map */
+    if (B - top < 120) B = r.bottom;
+    var barB = B - 12;
+    if (shown(lg)) { var lr = lg.getBoundingClientRect(); if (lr.bottom > B - 80 && lr.top < B) barB = Math.min(barB, lr.top - 10); }
+    /* little height (3D panel open): drop the hint so that the crosshair
+       still fits above the bar (130: the full bar's height, with margin) */
+    var tight = barB - 130 - 8 - top < 180;
+    if (ui) ui.bar.classList.toggle("mtouch-tight", tight);
+    var barT = barB - (tight ? 66 : ((ui && ui.bar.offsetHeight) || 110)), bl = r.left;
+    [$("toolrail"), $("toolpanels")].forEach(function (n) {
+      if (!shown(n)) return;
+      var nr = n.getBoundingClientRect();
+      if (nr.bottom > barT && nr.top < barB) bl = Math.max(bl, nr.right);
+    });
+    if (R - bl < 200) bl = Math.max(r.left, R - 200);
+    /* little width (left panel and Side views open): a shorter bar */
+    if (ui) ui.bar.classList.toggle("mtouch-narrow", R - bl - 24 < 340);
+    var crossB = barT - 8 - top >= 140 ? barT - 8 : B;
+    return { x: Math.round((L + R) / 2), y: Math.round((top + crossB) / 2), wrap: r,
+             bar: { l: Math.round(bl - r.left), r: Math.round(r.right - R), b: Math.round(r.bottom - barB) } };
+  }
+
   function refresh(force) {
     if (!active || !ui) return;
     var c = centre(); if (!c) return;
     var lx = c.x - c.wrap.left, ly = c.y - c.wrap.top;
     ui.cross.style.left = lx + "px"; ui.cross.style.top = ly + "px";
     ui.label.style.left = lx + "px"; ui.label.style.top = (ly + 40) + "px";
+    if (c.bar) {   /* desktop layout: mobile-touch.css reads these */
+      ui.bar.style.setProperty("--mtouch-bl", c.bar.l + "px");
+      ui.bar.style.setProperty("--mtouch-br", c.bar.r + "px");
+      ui.bar.style.setProperty("--mtouch-bb", c.bar.b + "px");
+    }
     var v = window.mbesView ? window.mbesView() : null;
     var key = [c.x, c.y, v && v.cx, v && v.cy, v && v.z, v && v.mode, v && v.zoneClosed, v && v.wps, v && v.zone].join("|");
     if (!force && key === last) return;
     last = key;
+    read(c);
     var p = window.mbesProbe ? window.mbesProbe(c.x, c.y) : null;
     ui.label.textContent = !p ? "" : !p.inside ? p.text + " · outside the grid"
       : p.text + " · " + (p.land ? "land" : Math.round(p.depth) + " m");
     var zone = v && v.mode === "zone";
-    ui.add.lastChild.textContent = zone ? (v.zoneClosed ? "Zone closed" : "Add corner here") : "Add point here";
+    var short = ui.bar.classList.contains("mtouch-narrow");
+    ui.add.lastChild.textContent = zone && v.zoneClosed ? "Zone closed" : short ? "Add here" : zone ? "Add corner here" : "Add point here";
     ui.add.disabled = !p || !p.inside || (zone ? v.zoneClosed : p.land);
     ui.undo.setAttribute("aria-label", zone ? "Undo the last corner" : "Undo the last point");
-    ui.hint.textContent = zone
-      ? (v.zoneClosed ? "The zone is closed. Drag a corner to reshape it, or Undo to reopen it."
-                      : "Move the map to aim the crosshair. Tapping the map still adds corners too.")
-      : "Move the map to aim the crosshair. Tapping the map still adds points too.";
+    ui.hint.textContent = zone ? (v.zoneClosed ? "The zone is closed. Drag a corner to reshape it, or Undo to reopen it." : hint(true)) : hint(false);
   }
+
+  /* the readings under the crosshair: stats bar, Readout card, Side views */
+  function read(c) {
+    if (!active || !window.mbesReadAt) return;
+    c = c || centre(); if (!c) return;
+    try { window.mbesReadAt(c.x, c.y, "crosshair"); } catch (e) { /* no grid yet */ }
+  }
+  /* app.js clears the hover when a finger lifts (pointerleave); take the
+     crosshair spot back once its handlers have run */
+  var rt = 0;
+  function reread() { if (active && !rt) rt = setTimeout(function () { rt = 0; read(); }, 0); }
 
   function loop() { raf = 0; if (!active) return; refresh(false); raf = requestAnimationFrame(loop); }
 
@@ -112,10 +181,13 @@
     document.documentElement.classList.toggle("mtouch-xhair", on);
     if (ui) ui.fab.setAttribute("aria-pressed", on ? "true" : "false");
     if (on) {
-      if (window.mbesSheet && window.mbesSheet.snap) { try { window.mbesSheet.snap("peek"); } catch (e) { /* sheet not ready */ } }
+      if (document.documentElement.classList.contains("mmap-on") && window.mbesSheet && window.mbesSheet.snap) { try { window.mbesSheet.snap("peek"); } catch (e) { /* sheet not ready */ } }
       last = ""; refresh(true);
       if (!raf) raf = requestAnimationFrame(loop);
-    } else if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    } else {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      if (window.mbesReadAt) { try { window.mbesReadAt(null); } catch (e) { /* no grid yet */ } }
+    }
   }
 
   /* rAF keeps the label live while panning; these also cover browsers (and
@@ -126,6 +198,7 @@
     if (!build()) return;
     var cv = $("cv-ui");
     if (cv) ["pointermove", "pointerup", "wheel"].forEach(function (t) { cv.addEventListener(t, nudge, { passive: true }); });
+    if (cv) ["pointerup", "pointerleave", "pointercancel"].forEach(function (t) { cv.addEventListener(t, reread, { passive: true }); });
     window.addEventListener("resize", nudge);
     if (window.MutationObserver) new MutationObserver(nudge).observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     var onMQ = function () { if (!MQ.matches) setActive(false); };

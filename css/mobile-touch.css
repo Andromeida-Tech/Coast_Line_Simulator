@@ -2,8 +2,11 @@
    The phone layout is (max-width: 640px), (pointer: coarse) and
    (orientation: portrait) and (max-width: 1100px), i.e. phones and portrait
    touch tablets; the same list is in mobile-map.css, mobile-sheet.css and
-   the mobile-*.js files. The crosshair parts show only while the mode
-   is on (html.mtouch-xhair). Map buttons stay at z-index <= 20, under the
+   the mobile-*.js files. The crosshair is also on touch-only screens of
+   any size ((pointer: coarse) and (hover: none)), so landscape touch
+   tablets get it in the desktop layout (no html.mmap-on; placed at the end
+   of this file). Mouse desktops never see it. The crosshair parts show
+   only while the mode is on (html.mtouch-xhair). Map buttons stay at z-index <= 20, under the
    sheet (30-40), menus (50) and toasts. */
 
 #cv-ui { touch-action: none; }          /* #map-wrap has it too: no page zoom/scroll on the map */
@@ -14,7 +17,9 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mtouch-go-fg: #04211c; } }
 :root[data-theme="dark"] { --mtouch-go-fg: #04211c; }
 
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
+/* phone layout, plus touch-only screens (the look of the crosshair, label
+   and bar; the desktop-layout placement is at the end of this file) */
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px), (pointer: coarse) and (hover: none) {
   /* round button under the Layers button (#right sits 58 px down, 46 px tall) */
   .mmap-on .mtouch-fab {
     display: grid; position: absolute; z-index: 20; top: 114px;
@@ -80,9 +85,9 @@
   @keyframes mtouch-rise { from { opacity: 0; transform: translateY(8px); } }
 }
 
-@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (hover: none) and (prefers-reduced-motion: reduce) {
   .mtouch-xhair .mtouch-bar { animation: none; }
-  .mmap-on .mtouch-fab:active, .mtouch-row button:not(:disabled):active { transform: none; }
+  .mtouch-fab:active, .mtouch-row button:not(:disabled):active { transform: none; }
 }
 
 /* Landscape touch tablets (and large touch screens) keep the desktop
@@ -162,4 +167,49 @@
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
   .mmap-on .mtouch-fab { transition: none; }
+}
+
+/* Crosshair in the desktop layout on touch-only screens (landscape touch
+   tablets). The round button sits under the Map layers toolbar (#right is
+   10 px down; the toolbar is 54 px tall with 44 px buttons, see above).
+   The crosshair and label are placed by the script as on phones. The bar
+   sits at the bottom centre of the free map area; the script sets
+   --mtouch-bl/-br/-bb (its left, right and bottom inside #map-wrap: past
+   the left panels and Side views, above the 3D panel and the legend). */
+@media (pointer: coarse) and (hover: none) {
+  html:not(.mmap-on) .mtouch-fab {
+    display: grid; place-items: center; position: absolute; z-index: 12; top: 74px; right: 10px;
+    width: 46px; height: 46px; padding: 0; border-radius: 50%; cursor: pointer;
+    color: var(--fg); border: 1px solid var(--line); box-shadow: var(--shadow);
+    -webkit-tap-highlight-color: transparent;
+  }
+  html:not(.mmap-on) .mtouch-fab svg { width: 22px; height: 22px; display: block; }
+  html:not(.mmap-on) .mtouch-fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  html:not(.mmap-on) .mtouch-fab[aria-pressed="true"] { background: var(--mtouch-go); color: var(--mtouch-go-fg); border-color: var(--mtouch-go); }
+  html:not(.mmap-on) .mtouch-fab:active { transform: scale(.96); }
+  /* the simulation chip sits at the same spot: the button goes below it */
+  html:not(.mmap-on) body:has(#sim-chip:not([hidden])) .mtouch-fab { top: 128px; }
+  /* the enlarged 3D panel covers the map: nothing to aim at */
+  html:not(.mmap-on) body:has(#v3d.big:not([hidden])) :is(.mtouch-fab, .mtouch-cross, .mtouch-coords, .mtouch-bar) { display: none; }
+
+  /* label and bar: the look of the desktop cards */
+  html:not(.mmap-on) .mtouch-coords, html:not(.mmap-on) .mtouch-bar, html:not(.mmap-on) .mtouch-fab:not([aria-pressed="true"]) {
+    background: linear-gradient(color-mix(in srgb, var(--glass) var(--card-pct), transparent), color-mix(in srgb, var(--glass) var(--card-pct), transparent)), var(--glass-floor);
+    -webkit-backdrop-filter: var(--card-backdrop); backdrop-filter: var(--card-backdrop);
+    border-color: var(--line);
+  }
+  html:not(.mmap-on).mtouch-xhair .mtouch-bar {
+    position: absolute; z-index: 12; box-sizing: border-box;
+    left: calc(var(--mtouch-bl, 0px) + 12px); right: calc(var(--mtouch-br, 0px) + 12px);
+    bottom: var(--mtouch-bb, 12px);
+    max-width: 440px; margin: 0 auto; padding: 8px;
+  }
+  html:not(.mmap-on) .mtouch-hint { margin: 0 6px 8px; }
+  html:not(.mmap-on) .mtouch-bar.mtouch-tight .mtouch-hint { display: none; }   /* little height: see deskCentre() */
+  /* little width: no plus sign, less padding (and a shorter label, from the script) */
+  html:not(.mmap-on) .mtouch-bar.mtouch-narrow .mtouch-row { gap: 6px; }
+  html:not(.mmap-on) .mtouch-bar.mtouch-narrow .mtouch-add { padding: 0 8px; }
+  html:not(.mmap-on) .mtouch-bar.mtouch-narrow .mtouch-add svg { display: none; }
+  html:not(.mmap-on) .mtouch-bar.mtouch-narrow .mtouch-ib { width: 44px; }
+  html:not(.mmap-on) .mtouch-bar.mtouch-narrow .mtouch-done { padding: 0 12px; }
 }

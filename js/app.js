@@ -618,10 +618,12 @@ function drawProfile() {
 
 /* ---------- Side view: coast -> cursor (or vehicle) ---------- */
 var YEL = "#ffe14a";
+/* touch screens have no cursor to move over the map */
+function noHover() { return touchUi || !!(window.matchMedia && matchMedia("(hover: none)").matches); }
 function drawCoast() {
   var P = prepCanvas(svCoast), ctx = P.ctx, w = P.w, h = P.h, t = coastTarget(), lab = $("lab-coast");
-  if (!t) { centreText(ctx, w, h, "Move the cursor over the map"); lab.textContent = ""; return; }
-  $("coast-who").textContent = t.veh ? "vehicle" : "cursor";
+  if (!t) { centreText(ctx, w, h, noHover() ? "Turn on the crosshair to read a spot" : "Move the cursor over the map"); lab.textContent = ""; return; }
+  $("coast-who").textContent = t.veh ? "vehicle" : hoverBy === "crosshair" ? "crosshair" : "cursor";
   if (t.d < 0.05) { centreText(ctx, w, h, "At the coast"); lab.textContent = ""; return; }
   var N = clamp(Math.round(t.d / 0.2), 30, 260), prof = [], i, maxD = 0, e1 = elevAt(t.lon, t.lat);
   for (i = 0; i <= N; i++) { var f = i / N, d = seabedAt(t.clon + (t.lon - t.clon) * f, t.clat + (t.lat - t.clat) * f); prof.push(d); if (d > maxD) maxD = d; }
@@ -840,7 +842,7 @@ function readoutOutside(lon, lat, stats) {
   if (!stats) return;
   $("st-mode").textContent = "cursor";
   ["st-seabed", "st-alt", "st-swath", "st-along"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; });
-  $("st-along").title = ""; readoutMode = "cursor";
+  $("st-along").title = ""; readoutMode = "cursor"; lastRead = null;
 }
 function readoutAt(lon, lat, mode, name) {
   var vd = vehicleDepth(), speed = vehicleSpeed(), e = elevAt(lon, lat), seabed = e > 0 ? 0 : -e, sp = sonar(seabed, vd, speed);
@@ -855,6 +857,15 @@ function readoutAt(lon, lat, mode, name) {
     al.className = "stat-val" + (sp.gap ? " warn" : "");
   }
   readoutMode = mode; updateReadCard(lon, lat, mode, name);
+  lastRead = mode === "vehicle" ? null : { lon: lon, lat: lat, mode: mode, name: name };
+}
+/* The last spot read by the cursor or crosshair (null if none), so a change
+   of depth, speed or sonar settings updates its numbers without a new move.
+   hoverBy: what set hover ("cursor" or "crosshair"), for the Side view label. */
+var lastRead = null, hoverBy = "cursor";
+function rereadPoint() {
+  if (route && readoutMode === "vehicle") { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); }
+  else if (lastRead && !simRunning && (readoutMode === "cursor" || readoutMode === "crosshair")) readoutAt(lastRead.lon, lastRead.lat, lastRead.mode, lastRead.name);
 }
 function updateCbar() {
   var kind = heatMode === "depth" ? "seabed depth" : "altitude above seabed";
@@ -907,8 +918,7 @@ function showWpCard(on) { $("wp-card").hidden = !on; $("btn-wps").setAttribute("
 $("btn-wps").addEventListener("click", function () { showWpCard($("wp-card").hidden); });
 $("wp-close").addEventListener("click", function () { showWpCard(false); });
 function refreshPanels() {
-  drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats();
-  if (route && readoutMode === "vehicle") { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); }
+  drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats(); rereadPoint();
 }
 function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
 
@@ -1512,10 +1522,12 @@ cvUi.addEventListener("pointermove", function (e) {
   requestUi();
   /* off the grid there is no data: elevAt would clamp to the nearest edge cell */
   if (!hover) { readoutOutside(g[0], g[1], !simRunning); return; }
+  hoverBy = "cursor";
   if (simRunning) { updateReadCard(g[0], g[1], "pointer"); return; }
   readoutAt(g[0], g[1], "cursor");
 });
-cvUi.addEventListener("pointerleave", function () { hover = null; requestUi(); });
+/* a finger lifting also fires pointerleave: keep a crosshair spot then */
+cvUi.addEventListener("pointerleave", function () { hover = null; if (lastRead && lastRead.mode === "cursor") lastRead = null; requestUi(); });
 cvUi.addEventListener("pointerup", function (e) {
   if (touchUp(e)) return;
   if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); return; }
@@ -1635,7 +1647,7 @@ function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function
 $("inp-depth").addEventListener("input", onParams);
 $("inp-speed").addEventListener("input", onParams);
 $("inp-stripx").addEventListener("input", requestDraw);
-function onTheme() { mapTok = null; buildBase(); buildLegend(); requestDraw(); }
+function onTheme() { mapTok = null; buildBase(); buildLegend(); requestDraw(); if (grid) rereadPoint(); }
 if (window.matchMedia) { var mq = window.matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", onTheme); }
 new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
@@ -2095,7 +2107,7 @@ async function loadRegion() {
   loadNote = "";
   if (chosen.tid) { await tick("Reading source (TID) grid…"); try { TG = await readGridFile(chosen.tid); if (TG.rows !== E.rows || TG.cols !== E.cols) { loadNote = "The TID grid is for a different area than the elevation grid (" + TG.cols + " × " + TG.rows + " cells against " + E.cols + " × " + E.rows + "), so it was ignored."; TG = null; } } catch (e) { TG = null; loadNote = "Could not read the TID grid (" + e.message + "), so it was ignored."; } }
   if (E.rows * E.cols > 40e6) throw new Error("This region has " + (E.rows * E.cols / 1e6).toFixed(0) + " million cells. Please pick a smaller area (up to about 4000 × 4000 cells).");
-  stopSim(); waypoints = []; route = null; nDone = 0; curS = 0; hover = null; readoutMode = "cursor"; resetMission();
+  stopSim(); waypoints = []; route = null; nDone = 0; curS = 0; hover = null; readoutMode = "cursor"; lastRead = null; resetMission();
   grid = { cols: E.cols, rows: E.rows, lat_top: E.latTop, lon_left: E.lonLeft, step: E.step }; D = E.data; T = TG ? TG.data : null; hasT = !!TG;
   initGeo(grid);
   var names = [chosen.elev.file.name].concat(chosen.tid ? [chosen.tid.file.name] : []).join(" + ");
@@ -2810,7 +2822,8 @@ $("btn-open").addEventListener("click", async function () {
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
 });
 $("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; initRecent(); });
-$("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; });
+/* sonar edits apply live, so the panels and the readout catch up on return */
+$("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; if (grid) refreshPanels(); });
 
 /* ── Left tool rail ──────────────────────────────────────────
    The dashboard panels live behind icons now. Opening one widens the
@@ -3422,6 +3435,42 @@ window.mbesProbe = function (clientX, clientY) {
   var inside = !(m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH), e = inside ? elevAt(g[0], g[1]) : null;
   return { lon: g[0], lat: g[1], mx: m[0], my: m[1], inside: inside, land: inside && e > 0, depth: inside && e <= 0 ? -e : null, text: fmtLL(g[1], g[0]) };
 };
+/* Read the spot at a screen point, as a mouse move over the map does (for
+   touch: the phone crosshair). mode is the "Readout at" word. Off the grid the
+   numbers show "–". During a simulation the top bar keeps the vehicle and only
+   the Readout card follows. mbesReadAt(null) stops it (hover cleared). */
+window.mbesReadAt = function (clientX, clientY, mode) {
+  if (!grid) return null;
+  if (clientX == null) {
+    hover = null; requestUi();
+    /* crosshair off: hand the readings back to the vehicle, or blank them */
+    if (readoutMode === "crosshair" && !simRunning) {
+      if (route) { var pv = posAt(curS); readoutAt(pv.lon, pv.lat, "vehicle"); }
+      else {
+        $("st-mode").textContent = "cursor"; readoutMode = "cursor";
+        ["st-seabed", "st-alt", "st-swath", "st-along"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; });
+        $("st-along").title = "";
+      }
+    }
+    return null;
+  }
+  var r = cvUi.getBoundingClientRect(), m = fromScr(clientX - r.left, clientY - r.top), g = unmp(m[0], m[1]);
+  mode = mode || "crosshair";
+  hover = (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) ? null : { lon: g[0], lat: g[1] };
+  requestUi();
+  if (!hover) { readoutOutside(g[0], g[1], !simRunning); return null; }
+  if (simRunning) updateReadCard(g[0], g[1], mode); else readoutAt(g[0], g[1], mode);
+  return hover;
+};
+/* note who set hover and forget the crosshair spot when it stops */
+(function () {
+  var readAt = window.mbesReadAt;
+  window.mbesReadAt = function (clientX, clientY, mode) {
+    if (clientX == null) { if (lastRead && lastRead.mode !== "cursor") lastRead = null; hoverBy = "cursor"; }
+    else hoverBy = "crosshair";
+    return readAt.apply(this, arguments);
+  };
+})();
 window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mode: mode, touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
