@@ -2220,6 +2220,7 @@ function showFiles() {
      missing, which is friendlier than a dead button. */
   var b = $("btn-open");
   if (b) b.disabled = false;
+  updateSetupNext();
 }
 
 /* ── Adding files: the pairing rules ─────────────────────────
@@ -2301,7 +2302,6 @@ async function addFiles(list) {
   uploadPending = true;
   if (notes.length) showDataAlert(notes.join(" "));
   showFiles();
-  advanceFromData();
 }
 
 /* Rule 6: start over */
@@ -2439,8 +2439,7 @@ async function loadSample(r, card) {
     showFiles();
     clearSampleSelection();
     card.classList.add("loaded");
-    advanceFromData();
-  } catch (e) {
+    } catch (e) {
     $("sample-err").textContent = e.message;
   } finally {
     card.disabled = false;
@@ -2737,7 +2736,6 @@ function applyRecent(st, card, sel) {
   showFiles();
   clearSampleSelection();
   card.classList.add("loaded");
-  advanceFromData();
 }
 async function loadRecent(st, card, prog) {
   var gid = st.group_id;
@@ -3165,6 +3163,7 @@ function setSetupTab(name) {
     b.setAttribute("aria-selected", String(b.getAttribute("data-tab") === name));
   });
   var sc = $("setup"); if (sc) sc.scrollTop = 0;
+  updateSetupNext();
 }
 Array.prototype.forEach.call(document.querySelectorAll(".setup-tab"), function (b) {
   b.addEventListener("click", function () { setSetupTab(b.getAttribute("data-tab")); });
@@ -3266,18 +3265,16 @@ function selectSonar(id) {
   saveSonarSession();
 }
 
-/* Step 1 is complete once an elevation grid is loaded. Only advances when
-   the user is actually looking at step 1, so reopening Setup later never
-   yanks them forward, and the short delay lets them see the file register. */
-function advanceFromData() {
-  if (!chosen.elev) return;
+/* The round → button above the footer goes on to the Echosounder step.
+   Choosing a tile never moves on by itself, so the user can look at the
+   choice, download another recent set, or set the options first. */
+function updateSetupNext() {
+  var nx = $("btn-setup-next"); if (!nx) return;
   var pane = document.querySelector('.setup-pane[data-tab="data"]');
-  if (!pane || pane.hidden) return;
-  setTimeout(function () {
-    var still = document.querySelector('.setup-pane[data-tab="data"]');
-    if (still && !still.hidden && chosen.elev) setSetupTab("sonar");
-  }, 450);
+  nx.hidden = !pane || pane.hidden;
+  nx.disabled = !chosen.elev;
 }
+$("btn-setup-next").addEventListener("click", function () { if (chosen.elev) setSetupTab("sonar"); });
 
 function buildSonarCards() {
   var g = $("sonar-grid"), editor = $("sonar-editor");

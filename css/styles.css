@@ -802,6 +802,33 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .setup-pane[hidden] { display: none; }
 .setup-foot { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
 .setup-foot .setup-actions { margin: 0; }
+/* Round → "Next" button (Survey data step): glass with a teal ring, centred
+   just above the footer line. It sits in the footer box but is drawn above
+   it, so the footer keeps its own layout. */
+.setup-foot { position: relative; }
+/* room for it: padding on whatever comes just before the footer, so the
+   footer keeps its own margins (on phones it is pinned to the bottom) */
+.setup-card > :has(+ .setup-foot > .setup-next:not([hidden])) { padding-bottom: 88px; }
+.setup-next {
+  position: absolute; left: 50%; bottom: calc(100% + 12px); transform: translateX(-50%);
+  width: 56px; height: 56px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; cursor: pointer;
+  color: var(--accent2); background: var(--glass);
+  border: 1.5px solid var(--accent2);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--accent2) 28%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  transition: transform .15s, box-shadow .15s, opacity .15s;
+}
+.setup-next[hidden] { display: none; }
+.setup-next svg { width: 24px; height: 24px; transition: transform .15s; }
+.setup-next:not(:disabled):hover { box-shadow: 0 6px 24px color-mix(in srgb, var(--accent2) 40%, transparent); }
+.setup-next:not(:disabled):hover svg { transform: translateX(2px); }
+.setup-next:not(:disabled):active { transform: translateX(-50%) scale(.95); }
+.setup-next:focus-visible { outline: 2px solid var(--accent2); outline-offset: 3px; }
+.setup-next:disabled { opacity: .38; cursor: default; box-shadow: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .setup-next { background: rgba(255, 255, 255, .07); } }
+:root[data-theme="dark"] .setup-next { background: rgba(255, 255, 255, .07); }
+@media (prefers-reduced-motion: reduce) { .setup-next, .setup-next svg { transition: none; } }
 /* .btn is flex:1 for the dashboard toolbar; here buttons size to content */
 .setup-foot .setup-actions .btn { flex: 0 0 auto; padding: 9px 20px; font-size: 13px; }
 
