@@ -13,8 +13,9 @@
    sheet and tab bar are mobile-sheet.js; it publishes --m-sheet-h. */
 (function () {
   "use strict";
-  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
-  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
+  /* phone layout: phones (both ways up; landscape = rail + side panel, see
+     mobile-sheet.js), and portrait touch tablets (same list in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
   var MQ = window.matchMedia(PHONE_MQ);
   var $ = function (id) { return document.getElementById(id); };
   var on = false;

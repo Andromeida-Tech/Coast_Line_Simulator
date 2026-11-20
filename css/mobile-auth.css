@@ -83,7 +83,7 @@
 }
 
 /* ── 2. Phone layout: fit the width, compact header ─────────── */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   .auth-screen { max-width: 440px; }
   .auth-box {
     max-width: none;

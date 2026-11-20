@@ -37,7 +37,7 @@
 }
 
 /* ── Phone layout: phones and portrait touch tablets ─────────────── */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   /* the card fills the screen, so the option bar can sit at its bottom
      even when the tiles are short; no bottom padding under the bar */
   #setup { padding-bottom: 0; overflow-x: hidden; }

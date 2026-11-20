@@ -1,6 +1,7 @@
 /* mobile-sheet.js — phone layout: bottom tab bar + bottom sheet.
    ─────────────────────────────────────────────────────────────────
-   In the phone layout (PHONE_MQ: phones, portrait touch tablets) the left
+   In the phone layout (PHONE_MQ: phones, portrait touch tablets; landscape
+   phones get a side variant, see below) the left
    tool rail goes away. A tab bar
    at the bottom (Controls, Mission, Readout, Coast, Views) opens one
    panel at a time in a bottom sheet that snaps to three heights:
@@ -21,6 +22,17 @@
    window.mbesSheet = { open(tab, snap), snap(name), state() } for others.
    Ids and classes here are prefixed msheet-.
 
+   Phone landscape (LAND_MQ: a phone turned sideways, at most 500 px tall):
+   the tab bar is a slim rail on the left and the sheet is a side panel on
+   the right, under the top bar, that slides open or closed. The snap names
+   are kept, so turning the phone back restores the same state:
+     peek          -> closed (nothing covered)
+     half, full    -> open
+   --m-sheet-h is then 0, --m-sheet-w = px covered at the right (the open
+   panel, else 0) and --m-rail-w = the rail's width; in portrait both are 0.
+   html.mland-on marks the landscape variant. Swipe the panel's edge handle
+   or title to the right, or tap the open tab again, to close it.
+
    Mission tab: opens at full height and has its own Planner | Summary
    switch. Summary holds #ms-sbody (moved out of the floating
    #ms-summary card, which phones hide; it goes back on desktop). When a
@@ -28,9 +40,11 @@
    Summary at full height by itself. */
 (function () {
   "use strict";
-  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
-  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
-  var MQ = window.matchMedia(PHONE_MQ);
+  /* phone layout: phones (both ways up), and portrait touch tablets (same lists in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
+  /* its landscape variant: a phone on its side (rail left, side panel right) */
+  var LAND_MQ = "(pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
+  var MQ = window.matchMedia(PHONE_MQ), LMQ = window.matchMedia(LAND_MQ);
   var TABS = [
     { id: "panel",     label: "Controls", cards: ["panel", "wp-card"], icon: '.rail-btn[data-panel="panel"]' },
     { id: "mission",   label: "Mission",  cards: ["mission"],          icon: '.rail-btn[data-panel="mission"]' },
@@ -46,6 +60,7 @@
   function defSnap(id) { return id === "mission" ? "full" : "half"; }
 
   var on = false, built = false, active = "panel", snap = "peek", curH = 0;
+  var land = false, curX = 0;          /* landscape: panel shift to the right, px (0 = open) */
   var sheet, grab, body, tabbar, places = {}, refreshT = 0;
 
   function $(id) { return document.getElementById(id); }
@@ -85,6 +100,12 @@
     initDrag();
     grab.addEventListener("keydown", function (e) {
       var order = ["peek", "half", "full"], i = order.indexOf(snap);
+      if (land) {
+        if (e.key === "ArrowRight") { setSnap("peek"); e.preventDefault(); }
+        else if (e.key === "ArrowLeft") { if (snap === "peek") setSnap(defSnap(active)); e.preventDefault(); }
+        else if (e.key === "Enter" || e.key === " ") { setSnap(snap === "peek" ? defSnap(active) : "peek"); e.preventDefault(); }
+        return;
+      }
       if (e.key === "ArrowUp") { setSnap(order[Math.min(2, i + 1)]); e.preventDefault(); }
       else if (e.key === "ArrowDown") { setSnap(order[Math.max(0, i - 1)]); e.preventDefault(); }
       else if (e.key === "Enter" || e.key === " ") { setSnap(snap === "peek" ? "half" : "peek"); e.preventDefault(); }
@@ -100,6 +121,11 @@
     if (sim && window.MutationObserver) new MutationObserver(function () {
       if (on && sim.getAttribute("aria-pressed") === "true" && snap !== "peek") setSnap("peek");
     }).observe(sim, { attributes: true, attributeFilter: ["aria-pressed"] });
+    /* landscape: the 3D panel wants the free map area, fold the side panel */
+    var v3 = $("v3d");
+    if (v3 && window.MutationObserver) new MutationObserver(function () {
+      if (on && land && !v3.hidden && snap !== "peek") setSnap("peek");
+    }).observe(v3, { attributes: true, attributeFilter: ["hidden"] });
     buildMission();
     built = true;
     return true;
@@ -230,19 +256,56 @@
     return { peek: Math.min(PEEK, full), half: half, full: full };
   }
   function setVar(h) {
-    document.documentElement.style.setProperty("--m-sheet-h", Math.round(tabH() + h) + "px");
+    var st = document.documentElement.style;
+    st.setProperty("--m-sheet-h", Math.round(tabH() + h) + "px");
+    st.setProperty("--m-sheet-w", "0px");
+    st.setProperty("--m-rail-w", "0px");
   }
   function applyHeight(h, animate) {
     curH = h;
+    sheet.style.transform = "";
+    sheet.classList.remove("msheet-closed");
     sheet.classList.toggle("msheet-anim", !!animate);
     sheet.style.height = Math.round(h) + "px";
     setVar(h);
+  }
+  /* landscape: the side panel's width, and sliding it (x = px to the right) */
+  function panelW() { return sheet.getBoundingClientRect().width || 340; }
+  function railW() { return tabbar ? Math.round(tabbar.getBoundingClientRect().width) : 0; }
+  function applySide(x, animate) {
+    var w = panelW();
+    curX = Math.max(0, Math.min(w, x));
+    sheet.classList.toggle("msheet-anim", !!animate);
+    sheet.style.height = "";
+    sheet.style.transform = curX ? "translateX(" + Math.round(curX) + "px)" : "";
+    sheet.classList.toggle("msheet-closed", curX >= w - 1);
+    var st = document.documentElement.style;
+    st.setProperty("--m-sheet-h", "0px");
+    st.setProperty("--m-sheet-w", Math.round(w - curX) + "px");
+    st.setProperty("--m-rail-w", railW() + "px");
+  }
+  /* the panel or rail can change size without a resize event (shown after
+     setup, safe areas, fonts): keep --m-sheet-w / --m-rail-w true */
+  var sideRO = null;
+  function watchSide() {
+    if (sideRO || !window.ResizeObserver) return;
+    sideRO = new ResizeObserver(function () {
+      if (on && land && !dragging()) applySide(snap === "peek" ? panelW() : 0, false);
+    });
+    sideRO.observe(sheet); sideRO.observe(tabbar);
   }
   function setSnap(name, noAnim) {
     if (!on) { snap = name; return; }
     snap = name;
     sheet.dataset.snap = name;
     if (!fitWatched) watchFit();
+    if (land) {
+      watchSide();
+      applySide(name === "peek" ? panelW() : 0, !noAnim);
+      curH = 0;
+      scheduleRefresh(noAnim ? 0 : DUR + 20);
+      return;
+    }
     applyHeight(heights()[name], !noAnim);
     scheduleRefresh(noAnim ? 0 : DUR + 20);
   }
@@ -260,7 +323,7 @@
   function refit() {
     clearTimeout(fitT);
     fitT = setTimeout(function () {
-      if (!on || dragging()) return;
+      if (!on || land || dragging()) return;
       var want = heights()[snap];
       if (Math.abs(want - curH) > 2) applyHeight(want, true);
     }, 60);
@@ -301,13 +364,26 @@
       var t = e.target, onGrab = !!(t.closest && t.closest(".msheet-grab"));
       if (!onGrab && !(t.closest && t.closest(TITLE_SEL) && body.contains(t))) return;
       if (!onGrab && interactive(t)) return;
-      st = { id: e.pointerId, y0: e.clientY, h0: curH, moved: false, grab: onGrab, pts: [[e.timeStamp || Date.now(), e.clientY]] };
+      st = { id: e.pointerId, y0: e.clientY, h0: curH, x0: e.clientX, xs: curX, side: land, moved: false, grab: onGrab,
+             pts: [[e.timeStamp || Date.now(), land ? e.clientX : e.clientY]] };
       try { (e.target.setPointerCapture ? e.target : sheet).setPointerCapture(e.pointerId); } catch (_) {}
       sheet.classList.add("msheet-drag");
       sheet.classList.remove("msheet-anim");
     });
     sheet.addEventListener("pointermove", function (e) {
       if (!st || e.pointerId !== st.id) return;
+      if (st.side) {
+        var dx = e.clientX - st.x0;
+        if (!st.moved && Math.abs(dx) < 5) return;
+        st.moved = true;
+        var x = st.xs + dx;
+        if (x < 0) x = x * 0.25;                 /* a little give past "open" */
+        applySide(Math.max(0, x), false);
+        st.pts.push([e.timeStamp || Date.now(), e.clientX]);
+        if (st.pts.length > 6) st.pts.shift();
+        e.preventDefault();
+        return;
+      }
       var dy = e.clientY - st.y0;
       if (!st.moved && Math.abs(dy) < 5) return;
       st.moved = true;
@@ -325,7 +401,16 @@
       var s = st; st = null;
       sheet.classList.remove("msheet-drag");
       if (!s.moved) {
-        if (s.grab && e && e.type === "pointerup") setSnap(snap === "peek" ? "half" : "peek");
+        if (s.grab && e && e.type === "pointerup") setSnap(snap === "peek" ? (s.side ? defSnap(active) : "half") : "peek");
+        return;
+      }
+      if (s.side) {
+        /* positive velocity = to the right (closing) */
+        var p0 = s.pts[0], p1 = s.pts[s.pts.length - 1], t = Math.max(1, p1[0] - p0[0]);
+        var vx = (p1[1] - p0[1]) / t; if (!isFinite(vx) || t > 300) vx = 0;
+        var shut = curX + vx * 180 > panelW() / 2;
+        if (shut) setSnap("peek");
+        else setSnap(snap === "peek" ? defSnap(active) : snap);
         return;
       }
       /* velocity over the last few moves, px/ms (positive = downwards) */
@@ -349,8 +434,10 @@
       body.appendChild(c);                       /* in order, so #wp-card stays right after #panel */
     });
     on = true;
+    land = LMQ.matches;
     msEnter();
     document.documentElement.classList.add("msheet-on");
+    document.documentElement.classList.toggle("mland-on", land);
     showTab(active);
     setSnap(snap, true);
     call("mbesRelayout");
@@ -372,23 +459,39 @@
     else Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"), function (b) {
       var c = $(b.getAttribute("data-panel")); if (c) c.hidden = b.getAttribute("aria-pressed") !== "true";
     });
-    document.documentElement.classList.remove("msheet-on");
-    document.documentElement.style.removeProperty("--m-sheet-h");
-    sheet.style.height = "";
+    document.documentElement.classList.remove("msheet-on", "mland-on");
+    ["--m-sheet-h", "--m-sheet-w", "--m-rail-w"].forEach(function (v) { document.documentElement.style.removeProperty(v); });
+    sheet.style.height = ""; sheet.style.transform = "";
+    sheet.classList.remove("msheet-closed");
+    land = false;
     call("mbesRelayout");
   }
   function sync() { if (MQ.matches) enter(); else leave(); }
+  /* portrait <-> landscape while staying in the phone layout: same cards,
+     tab and snap, only the frame changes */
+  function syncLand() {
+    if (!on) return;
+    var l = LMQ.matches;
+    if (l === land) return;
+    land = l;
+    document.documentElement.classList.toggle("mland-on", land);
+    setSnap(snap, true);
+    call("mbesRelayout");
+    scheduleRefresh(60);
+  }
 
   var rzT = 0;
   window.addEventListener("resize", function () {
     /* the media query's change event can lag a resize: check here too */
     if (MQ.matches !== on) sync();
     if (!on) return;
+    syncLand();
     clearTimeout(rzT);
     rzT = setTimeout(function () { if (on) setSnap(snap, true); }, 60);
   });
-  window.addEventListener("orientationchange", function () { setTimeout(function () { if (MQ.matches !== on) sync(); else if (on) setSnap(snap, true); }, 120); });
+  window.addEventListener("orientationchange", function () { setTimeout(function () { if (MQ.matches !== on) sync(); else if (on) { syncLand(); setSnap(snap, true); } }, 120); });
   if (MQ.addEventListener) MQ.addEventListener("change", sync); else if (MQ.addListener) MQ.addListener(sync);
+  if (LMQ.addEventListener) LMQ.addEventListener("change", syncLand); else if (LMQ.addListener) LMQ.addListener(syncLand);
   /* the app starts on sign-in: lay out again once it is running */
   document.addEventListener("mbes:auth:ready", function () {
     setTimeout(function () { if (on) { setSnap(snap, true); call("mbesRelayout"); } }, 0);
@@ -398,6 +501,12 @@
   window.mbesSheet = {
     open: function (tab, s) { if (!on) return; if (tab && tab !== active) showTab(tab); setSnap(s || defSnap(tab || active)); },
     snap: function (s) { setSnap(s); },
-    state: function () { return { phone: on, tab: active, snap: snap, missionView: msView, height: Math.round(curH), covered: on ? Math.round(tabH() + curH) : 0 }; },
+    /* landscape: side true, open = panel shown, width = px covered at the right */
+    state: function () {
+      return { phone: on, side: on && land, open: on && (land ? snap !== "peek" : true), tab: active, snap: snap, missionView: msView,
+               height: on && !land ? Math.round(curH) : 0,
+               width: on && land ? Math.round(panelW() - curX) : 0,
+               covered: on ? (land ? 0 : Math.round(tabH() + curH)) : 0 };
+    },
   };
 })();

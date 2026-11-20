@@ -6,7 +6,7 @@
    the rules that hide desktop controls also need html.mmap-on (set by the
    script), so the desktop controls stay usable if the script fails. */
 
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   :root {
     --mmap-top: calc(52px + env(safe-area-inset-top, 0px));   /* top bar */
     --mmap-glass: linear-gradient(color-mix(in srgb, var(--glass) 66%, transparent), color-mix(in srgb, var(--glass) 66%, transparent)), var(--glass-floor);
@@ -162,14 +162,14 @@
   @keyframes mmap-pop { from { opacity: 0; transform: scale(.96); } }
 }
 
-@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
   .mmap-menu, .mmap-on body.mmap-layers-open #layers.layers-bar, .mmap-on body.mmap-legend-open #legend-dock .legend-strip { animation: none; }
 }
 
 /* Integration: the 3D view and the Mission summary float over the map on
    phones too. Give them the screen width under the stats strip, above the
    legend chip and below the sheet; they stay draggable by their title bar. */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   #v3d:not(.big):not(.moved), #ms-summary:not(.moved) {
     left: 10px !important; right: 10px !important; width: auto; top: 108px; bottom: auto;
   }
@@ -207,6 +207,75 @@
 /* No top-edge progress bar or progress chip on phones: the Simulate/Stop
    button in the sheet fills up instead, and the "complete / stopped"
    notifications still appear when a run ends. */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   #sim-edge, #sim-chip { display: none !important; }
+}
+
+/* ── Phone landscape (a phone on its side, at most 500 px tall) ──────
+   The tab bar is a rail on the left and the sheet a side panel on the
+   right (mobile-sheet.css/.js). The map starts after the rail; the four
+   stats sit inside the one-row top bar; Layers, the legend and the 3D
+   panel keep clear of the side panel through --m-sheet-w (0 when it is
+   closed). --mland-rail / --mland-side are the CSS widths of the rail and
+   the panel (mobile-sheet.js publishes the measured --m-rail-w too). */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
+  :root {
+    --mmap-top: calc(48px + env(safe-area-inset-top, 0px));
+    --mland-rail: calc(64px + env(safe-area-inset-left, 0px));
+    --mland-side: calc(clamp(300px, 40vw, 360px) + env(safe-area-inset-right, 0px));
+    --mland-stats-w: clamp(240px, calc(100vw - 440px), 400px);
+    --mland-ease: .25s cubic-bezier(.2, .8, .2, 1);
+  }
+  html.msheet-on #map-wrap { margin-left: var(--mland-rail); }
+
+  /* top bar: brand on the left, stats in the middle, ⋯ on the right */
+  .mmap-on .tb-brand { max-width: calc(100% - var(--mland-stats-w) - 64px); }
+  .mmap-brand { font-size: 16px; }
+  #stats {
+    z-index: 81; top: calc(env(safe-area-inset-top, 0px) + 5px); height: 38px;
+    left: auto; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 54px); width: var(--mland-stats-w);
+    border-radius: 12px; border-color: var(--border); box-shadow: none;
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+  }
+  #stats .stat-label { font-size: 9px; }
+  #stats .stat-val { font-size: 12.5px; }
+
+  /* Layers: top-right of the free map, left of the side panel */
+  .mmap-on #right { top: 8px; right: calc(var(--m-sheet-w, 0px) + max(12px, env(safe-area-inset-right, 0px))); transition: right var(--mland-ease); }
+  .mmap-on body.mmap-layers-open #layers.layers-bar {
+    max-height: calc(100vh - var(--mmap-top) - 72px); overflow-y: auto; overscroll-behavior: contain;
+  }
+
+  /* legend chip: bottom-left of the map (the rail is outside it) */
+  .mmap-on #legend-dock {
+    left: 12px !important; right: calc(var(--m-sheet-w, 0px) + max(12px, env(safe-area-inset-right, 0px))) !important;
+    bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
+    transition: right var(--mland-ease);
+  }
+
+  /* 3D panel (not the full-screen one, mobile-views.css): the whole free
+     map area, left of the side panel (which folds away when 3D opens,
+     mobile-sheet.js); its controls on one compact row that scrolls
+     sideways if it must, so the picture keeps ~250 px of height */
+  #v3d:not(.big):not(.moved):not(.mviews-fs), #v3d.big:not(.mviews-fs) {
+    left: 10px !important; right: calc(var(--m-sheet-w, 0px) + max(10px, env(safe-area-inset-right, 0px))) !important;
+    top: 8px; bottom: max(8px, env(safe-area-inset-bottom, 0px)); height: auto; min-height: 0; max-height: none;
+    transition: right var(--mland-ease);
+  }
+  #v3d:not(.mviews-fs) .head {
+    flex: none; flex-wrap: nowrap; row-gap: 0; gap: 6px; overflow-x: auto; overflow-y: hidden;
+    scrollbar-width: none; overscroll-behavior-x: contain;
+  }
+  #v3d:not(.mviews-fs) .head::-webkit-scrollbar { display: none; }
+  #v3d:not(.mviews-fs) .head h3 { flex: none; order: 0; margin-right: auto; white-space: nowrap; font-size: 13px; }
+  #v3d:not(.mviews-fs) .head .seg { flex: none; display: flex; }
+  #v3d:not(.mviews-fs) .head .seg button { flex: none; min-height: 40px; padding: 0 10px; }
+  #v3d:not(.mviews-fs) .head #btn-3d-big, #v3d:not(.mviews-fs) .head #btn-3d-close { order: 0; flex: none; min-width: 40px; min-height: 40px; }
+  #v3d:not(.mviews-fs) .mini { flex: none; white-space: nowrap; gap: 6px; }
+  #v3d:not(.mviews-fs) .mini .info { display: none; }
+  #v3d:not(.mviews-fs) .mini input { flex: none; width: 66px; min-width: 0; height: 40px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
+  .mmap-on #right, .mmap-on #legend-dock, #v3d { transition: none !important; }
 }

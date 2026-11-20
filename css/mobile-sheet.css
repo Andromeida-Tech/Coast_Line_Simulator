@@ -6,7 +6,7 @@
 
 .msheet, .msheet-tabs { display: none; }
 
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   /* the left rail is replaced by the tab bar */
   #leftdock { display: none !important; }
 
@@ -135,7 +135,7 @@
 }
 
 /* setup (and sign-in) cover the dashboard: no tabs there */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   body:has(#setup:not([hidden])) .msheet,
   body:has(#setup:not([hidden])) .msheet-tabs,
   #app-root[hidden] .msheet, #app-root[hidden] .msheet-tabs { display: none; }
@@ -148,7 +148,7 @@
 
 /* Integration: at peek height the sheet shows the title and the Simulate
    row (as in the mock); the region line is already in the top bar. */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   .msheet-body > #panel > .sc-actions { order: 1; }
   .msheet-body > #panel > :not(h2):not(.sc-actions) { order: 2; }
   .msheet-body > #panel > #region-name { display: none; }
@@ -158,7 +158,7 @@
 /* ── Mission: Planner | Summary in one full-height sheet ──────────
    #ms-sbody lives in .msheet-msum on phones; the floating summary card
    is not needed there (app.js still toggles its hidden attribute). */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   html.msheet-on #map-wrap #ms-summary, html.msheet-on #ms-summary:not([hidden]) { display: none !important; }
 
   .msheet-body > #mission > h2 { justify-content: space-between; }
@@ -229,7 +229,7 @@
 /* Integration: with the sheet at full height, notifications move from the
    top (where they would cover the sheet's title, switch and first tiles) to
    just above the tab bar. */
-@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   html:has(#msheet[data-snap="full"]) #toasts {
     top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 10px);
     flex-direction: column-reverse;
@@ -241,4 +241,51 @@
 @media (pointer: coarse) and (orientation: portrait) and (min-width: 641px) and (max-width: 1100px) {
   .msheet-body { padding-left: max(24px, calc((100% - 680px) / 2)); padding-right: max(24px, calc((100% - 680px) / 2)); }
   .msheet-tab { font-size: 12px; }
+}
+
+/* ── Phone landscape (a phone on its side, at most 500 px tall) ──────
+   The tab bar becomes a rail on the left (under the top bar) and the
+   sheet a side panel on the right that slides open or closed
+   (mobile-sheet.js: peek = closed, half/full = open; it publishes
+   --m-sheet-w, the px covered at the right). Widths: --mland-rail and
+   --mland-side, defined in mobile-map.css. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
+  .msheet-tabs {
+    top: var(--mmap-top, 48px); right: auto; bottom: 0; left: 0;
+    width: var(--mland-rail, 64px); height: auto;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(5, minmax(0, 1fr));
+    align-items: center; align-content: stretch;
+    border-top: 0; border-right: 1px solid var(--line);
+  }
+  .msheet-tab { height: 100%; max-height: 64px; justify-content: center; gap: 2px; padding: 0; font-size: 10px; }
+  .msheet-pill { width: 44px; height: 28px; }
+
+  .msheet {
+    top: var(--mmap-top, 48px); bottom: 0; left: auto; right: 0;
+    width: var(--mland-side, 340px); height: auto !important; max-height: none;
+    border-radius: 20px 0 0 0;
+    border-top: 0; border-left: 1px solid var(--line);
+    box-shadow: -6px 0 24px rgba(0, 21, 59, .12);
+  }
+  :root[data-theme="dark"] .msheet { box-shadow: -6px 0 28px rgba(0, 0, 0, .45); }
+  .msheet.msheet-anim { transition: transform var(--mland-ease, .25s ease), visibility 0s linear .25s; }
+  .msheet.msheet-anim:not(.msheet-closed) { transition: transform var(--mland-ease, .25s ease); }
+  .msheet.msheet-closed { visibility: hidden; }
+
+  /* the handle runs down the panel's left edge: swipe right to close */
+  .msheet-grab { position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 20px; height: auto; }
+  .msheet-handle { width: 5px; height: 40px; }
+  .msheet-body { padding: 14px calc(14px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) 22px; }
+  .msheet-body .sc-vals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  /* notifications: top of the free map area, whatever the snap */
+  #toasts, html:has(#msheet[data-snap="full"]) #toasts {
+    top: calc(var(--mmap-top, 48px) + 8px); bottom: auto; flex-direction: column;
+    left: calc(var(--mland-rail, 64px) + (100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px)) / 2);
+    width: min(440px, calc(100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px) - 24px));
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
+  .msheet.msheet-anim, .msheet.msheet-anim:not(.msheet-closed) { transition: none; }
 }

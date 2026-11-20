@@ -4,7 +4,8 @@
    adds the crosshair placement mode (phone layout only, PHONE_MQ):
      - a round button under the Layers button toggles it;
      - a fixed crosshair sits in the middle of the free map area (between the
-       stats strip and the top of the bottom sheet, --m-sheet-h), with a glass
+       stats strip and the top of the bottom sheet, --m-sheet-h; in landscape
+       between the rail and the side panel, --m-sheet-w), with a glass
        label showing lat/lon and the seabed depth under it;
      - a bar above the sheet: "Add point here" ("Add corner here" in Survey
        zone mode), Undo (the existing #btn-undo) and Done.
@@ -14,8 +15,9 @@
    finger would hide the spot. The hint in the bar says so. */
 (function () {
   "use strict";
-  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
-  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
+  /* phone layout: phones (both ways up; landscape = rail + side panel, see
+     mobile-sheet.js), and portrait touch tablets (same list in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
   var MQ = window.matchMedia(PHONE_MQ);
   var $ = function (id) { return document.getElementById(id); };
   var ui = null, active = false, raf = 0, last = "";
@@ -68,10 +70,14 @@
     var r = wrap.getBoundingClientRect(), top = r.top, bottom = r.bottom;
     var st = $("stats");
     if (st && !st.hidden && st.offsetParent !== null) { var sr = st.getBoundingClientRect(); if (sr.height > 0) top = Math.max(top, sr.bottom); }
-    var sheetH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--m-sheet-h")) || 0;
+    var cs = getComputedStyle(document.documentElement);
+    var sheetH = parseFloat(cs.getPropertyValue("--m-sheet-h")) || 0;
+    var sheetW = parseFloat(cs.getPropertyValue("--m-sheet-w")) || 0;   /* landscape: side panel at the right */
     bottom = Math.min(bottom, window.innerHeight - sheetH);
     if (bottom - top < 40) bottom = top + 40;
-    return { x: Math.round(r.left + r.width / 2), y: Math.round((top + bottom) / 2), wrap: r };
+    var left = r.left, right = Math.min(r.right, window.innerWidth - sheetW);
+    if (right - left < 40) right = left + 40;
+    return { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2), wrap: r };
   }
 
   function refresh(force) {
