@@ -20,16 +20,35 @@
     padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px));
   }
   .tb-mid { display: none; }
-  .mmap-on .tb-brand .tb-logo, .mmap-on .tb-brand .brand-rule, .mmap-on .tb-brand .tb-app { display: none; }
+  /* brand: Andromeida logo (16px; dark theme turns it white, styles.css),
+     a thin upright rule, then "Coastline" over the region name */
+  .mmap-on .tb-brand .tb-app { display: none; }
+  .mmap-on .tb-brand { gap: 10px; }
+  .mmap-on .tb-brand .tb-logo { height: 16px; }
+  .mmap-on .tb-brand .brand-rule { display: block; width: 1px; height: 22px; background: var(--border); }
   .mmap-brand {
-    display: flex; align-items: baseline; gap: 8px; min-width: 0;
-    font: 700 17px/1.15 var(--font); letter-spacing: -.02em; color: var(--fg); white-space: nowrap;
+    display: flex; flex-direction: column; justify-content: center; gap: 1px; min-width: 0;
+    color: var(--fg); white-space: nowrap;
   }
+  .mmap-title {
+    min-width: 0; font: 650 13.5px/1.2 var(--font); letter-spacing: -.01em;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .mmap-title-x { display: none; }
   .mmap-region {
-    min-width: 0; font: 500 11px/1.3 var(--font); letter-spacing: 0; color: var(--fg2);
+    min-width: 0; font: 500 11px/1.25 var(--font); letter-spacing: 0; color: var(--fg2);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .mmap-region:empty { display: none; }
+  /* portrait tablets: a 20px logo and the full title */
+  @media (min-width: 641px) and (orientation: portrait) {
+    .mmap-on .tb-brand { gap: 12px; }
+    .mmap-on .tb-brand .tb-logo { height: 20px; }
+    .mmap-on .tb-brand .brand-rule { height: 26px; }
+    .mmap-title { font-size: 14.5px; }
+    .mmap-title-x { display: inline; }
+    .mmap-region { font-size: 11.5px; }
+  }
 
   .mmap-round {
     flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; cursor: pointer;
@@ -230,7 +249,12 @@
 
   /* top bar: brand on the left, stats in the middle, ⋯ on the right */
   .mmap-on .tb-brand { max-width: calc(100% - var(--mland-stats-w) - 64px); }
-  .mmap-brand { font-size: 16px; }
+  /* one row: small logo | Coastline  region */
+  .mmap-on .tb-brand { gap: 9px; }
+  .mmap-on .tb-brand .tb-logo { height: 14px; }
+  .mmap-on .tb-brand .brand-rule { height: 18px; }
+  .mmap-brand { flex-direction: row; align-items: baseline; gap: 7px; }
+  .mmap-title { flex: none; font-size: 14px; }
   #stats {
     z-index: 81; top: calc(env(safe-area-inset-top, 0px) + 5px); height: 38px;
     left: auto; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 54px); width: var(--mland-stats-w);

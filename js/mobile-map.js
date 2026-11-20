@@ -52,8 +52,10 @@
   function build() {
     if (built) return built;
     var b = {};
-    /* top bar: short brand + ⋯ */
-    b.brand = make("span", "mmap-brand", 'Coastline<small class="mmap-region"></small>');
+    /* top bar: the logo and rule of .tb-brand stay, then a short title
+       (the full one on portrait tablets) and the region, then ⋯ */
+    b.brand = make("span", "mmap-brand",
+      '<span class="mmap-title">Coastline<span class="mmap-title-x"> Survey Planner</span></span><small class="mmap-region"></small>');
     b.more = make("button", "mmap-round mmap-more",
       svg('<circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/>'));
     b.more.type = "button";
