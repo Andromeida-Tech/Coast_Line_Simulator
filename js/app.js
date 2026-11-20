@@ -449,10 +449,67 @@ function coastTarget() {
   var c = nearestCoast(t.lon, t.lat);
   return { lon: t.lon, lat: t.lat, clon: c.lon, clat: c.lat, d: c.d, veh: !!t.veh };
 }
+/* Resizing a canvas wipes it, so (fix 2) the three map canvases are only
+   resized when width, height or screen sharpness really changed, and
+   (fix 3) a resized map is repainted in the same step, with no blank frame. */
 function setSizes() {
-  var r = wrap.getBoundingClientRect(); cssW = Math.max(1, r.width); cssH = Math.max(1, r.height); dpr = Math.min(window.devicePixelRatio || 1, 2);
-  [cvBase, cvCov, cvUi].forEach(function (c) { c.width = Math.round(cssW * dpr); c.height = Math.round(cssH * dpr); c.style.width = cssW + "px"; c.style.height = cssH + "px"; });
-  if (grid) { if (!touched) fitView(); else clampView(); requestDraw(); }
+  var r = wrap.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height), d = Math.min(window.devicePixelRatio || 1, 2);
+  var pw = Math.round(w * d), ph = Math.round(h * d);
+  var changed = pw !== cvBase.width || ph !== cvBase.height || d !== dpr ||
+                cvCov.width !== pw || cvUi.width !== pw || cvCov.height !== ph || cvUi.height !== ph;
+  cssW = w; cssH = h; dpr = d;
+  if (changed) {
+    [cvBase, cvCov, cvUi].forEach(function (c) { c.width = pw; c.height = ph; c.style.width = w + "px"; c.style.height = h + "px"; });
+  }
+  if (!grid) return;
+  if (!touched) fitView(); else clampView();
+  if (changed) { drawAll(); scheduleMapCheck(); } else requestDraw();
+}
+
+/* ── Keeping the map painted (fixes 1 and 4) ──────────────────────
+   Browsers may throw canvas pictures away to save memory (phones when the
+   app is in the background, laptops after sleep or a graphics reset). The
+   page is told through "visibilitychange" / "pageshow" and the canvases'
+   "contextlost" / "contextrestored"; on those, everything is repainted, and
+   the stored map picture (baseCv) is rebuilt first if it was lost too. */
+function ctxLost(ctx) { return !!(ctx && ctx.isContextLost && ctx.isContextLost()); }
+var repaintQueued = false;
+function repaintAll() {
+  if (repaintQueued) return;
+  repaintQueued = true;
+  requestAnimationFrame(function () {
+    repaintQueued = false;
+    if (!grid) return;
+    var bctx = baseCv.getContext("2d");
+    if (!baseCv.width || !baseCv.height || ctxLost(bctx)) buildBase();
+    setSizes(); drawAll(); drawCoast(); refreshPanels();
+    scheduleMapCheck();
+  });
+}
+document.addEventListener("visibilitychange", function () { if (!document.hidden) repaintAll(); });
+window.addEventListener("pageshow", function () { repaintAll(); });
+[cvBase, cvCov, cvUi, baseCv].forEach(function (c) {
+  c.addEventListener("contextlost", function (e) { e.preventDefault(); });   /* ask for it back */
+  c.addEventListener("contextrestored", function () { if (c === baseCv) buildBase(); repaintAll(); });
+});
+/* Fix 4, a safety net for anything else: shortly after a resize or a return
+   to the page, read ONE pixel of the map layer inside the loaded region; if
+   it is empty although a region is loaded, paint again. Never per frame. */
+var mapCheckT = 0;
+function scheduleMapCheck() {
+  clearTimeout(mapCheckT);
+  mapCheckT = setTimeout(function () {
+    if (!grid || document.hidden || !$("setup").hidden) return;
+    var g0 = toScr(0, 0), g1 = toScr(MW, MH);
+    var x0 = Math.max(0, g0[0]), x1 = Math.min(cssW, g1[0]), y0 = Math.max(0, g0[1]), y1 = Math.min(cssH, g1[1]);
+    if (x1 - x0 < 4 || y1 - y0 < 4) return;                       /* region not on screen */
+    var px = Math.floor((x0 + x1) / 2 * dpr), py = Math.floor((y0 + y1) / 2 * dpr), a = 255;
+    try { a = cBase.getImageData(px, py, 1, 1).data[3]; } catch (_) { return; }
+    if (a === 0) {
+      if (ctxLost(baseCv.getContext("2d")) || !baseCv.width) buildBase();
+      drawAll();
+    }
+  }, 300);
 }
 
 /* ---------- Side views ---------- */
