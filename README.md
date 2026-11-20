@@ -57,6 +57,24 @@ A local, browser-based dashboard for planning multibeam echosounder (MBES) surve
 - [e.g. not yet tested on a real survey.]
 
 
+## Project structure
+
+```
+index.html            the app (single page); must stay at the root for Vercel
+favicon.ico           browser tab icon (browsers look for it at the root)
+css/                  styles.css (whole app), mobile-map.css + mobile-sheet.css (phone layout, ≤ 640 px)
+js/                   auth.js (sign-in), app.js (planner), mobile-map.js + mobile-sheet.js (phone layout)
+assets/               files the site loads: brand/ (logo), bg/ (setup background), favicon/, sonar/ (echosounder photo), thumbs/ (tile pictures)
+samples/              sample GEBCO regions + manifest.json + thumbnails, served as static files
+source-assets/        full-size originals of images (kept in git, not published)
+docs/                 design mock-ups and example files (not published)
+dev/                  local testing helpers, e.g. tune.js (open the site with ?tune)
+tools/                offline scripts, e.g. make_waves_bg.py (renders assets/bg)
+.github/workflows/    keep-alive job for the backend
+```
+
+What is not published to Vercel is listed in `.vercelignore`.
+
 ## License and credits
 
 [License.] Bathymetry: GEBCO. Sonar: Cerulean Sonar Surveyor 240-16.

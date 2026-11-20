@@ -2840,7 +2840,7 @@ var SONAR_PRESETS = [
     id: "cerulean-240-16",
     name: "Cerulean Surveyor 240-16",
     sub: "240 kHz · 16-element receive array",
-    thumb: "assets/sonar_images/240_16_thumb.jpg",
+    thumb: "assets/sonar/240_16_thumb.jpg",
     vals: { "p-freq": 240, "p-along": 4, "p-cross": 80, "p-beams": 16,
             "p-range": 100, "p-rating": 300, "p-ping": 10, "p-sound": 1500 },
   },

@@ -1,16 +1,22 @@
 # Files kept in the repo but not published by Vercel.
-# None of these are loaded by the site.
+# Everything below is never loaded by the site. What remains published is
+# exactly what the browser uses: index.html, favicon.ico, css/, js/,
+# assets/ (brand, bg, favicon, sonar, thumbs) and samples/ (data + thumbnails).
 
-# offline tools and repo housekeeping
-tools/
+# repo housekeeping and config
 .github/
-README .md
-samples/README.md
+.gitignore
+.vercelignore
+.claude/
 
-# tile-surface tuner: local testing only (python3 -m http.server, then ?tune)
-tune.js
+# documentation, notes and design references
+*.md
+docs/
 
-# originals; the site uses the trimmed / web-sized copies
-assets/sonar_images/240_16.jpg
-assets/ANDROMEIDA logo.png
-assets/mockups/*
+# offline tools and local-only testing helpers (open with ?tune via a local server)
+tools/
+dev/
+_preview*.html
+
+# full-size originals; the site uses the trimmed / web-sized copies in assets/
+source-assets/

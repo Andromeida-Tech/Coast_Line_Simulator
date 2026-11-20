@@ -834,13 +834,13 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
    is exactly --bg, so it melts into the page colour above the horizon.
    If --bg ever changes, re-render the images to match. */
 #auth-overlay, #setup {
-  background: var(--bg) url("assets/bg/waves-light.webp") center bottom / cover no-repeat;
+  background: var(--bg) url("../assets/bg/waves-light.webp") center bottom / cover no-repeat;
 }
 :root[data-theme="dark"] #auth-overlay,
-:root[data-theme="dark"] #setup { background-image: url("assets/bg/waves-dark.webp"); }
+:root[data-theme="dark"] #setup { background-image: url("../assets/bg/waves-dark.webp"); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) #auth-overlay,
-  :root:not([data-theme="light"]) #setup { background-image: url("assets/bg/waves-dark.webp"); }
+  :root:not([data-theme="light"]) #setup { background-image: url("../assets/bg/waves-dark.webp"); }
 }
 
 /* ── Tile steps sit straight on the background ─────────────────

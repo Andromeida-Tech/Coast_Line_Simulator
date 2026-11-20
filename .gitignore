@@ -1,0 +1,3 @@
+# local test pages and editor/OS clutter
+_preview*.html
+.DS_Store
