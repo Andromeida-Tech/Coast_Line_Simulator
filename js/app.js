@@ -2087,6 +2087,7 @@ function showFiles() {
 var ROLE = { elev: "elevation", tid: "TID" };
 
 async function addFiles(list) {
+  cancelRecentDownload(); selSeq++;
   $("setup-err").textContent = "";
   hideDataAlert();
   var notes = [], picked = { elev: [], tid: [] };
@@ -2157,6 +2158,7 @@ async function addFiles(list) {
 
 /* Rule 6: start over */
 function clearOwnFiles() {
+  cancelRecentDownload(); selSeq++;
   chosen = { elev: null, tid: null };
   setAutoRegion("");
   uploadPending = false;
@@ -2256,6 +2258,7 @@ async function fetchSampleFile(name, label) {
 }
 
 async function loadSample(r, card) {
+  cancelRecentDownload(); selSeq++;
   $("sample-err").textContent = "";
   $("setup-err").textContent = "";
   hideDataAlert();
@@ -2400,6 +2403,44 @@ async function initSamples() {
 var RECENT_THUMB = "assets/thumbs/recent-data.webp";   /* generic picture for every set */
 var recentReq = 0;
 
+/* Downloads of recent sets follow three rules:
+   1. last click wins: starting a download cancels the one still running;
+   2. a download that finishes after the user chose something else (or
+      opened the dashboard) never changes the selection or the settings;
+   3. downloaded sets are kept for this page session (last 3 sets, up to
+      ~150 MB), so picking one again is instant. Cleared on sign-in/out. */
+var RECENT_CACHE_SETS = 3, RECENT_CACHE_BYTES = 150 * 1024 * 1024;
+var recentCache = new Map();   /* group_id -> { sel: {elev, tid}, bytes }, oldest first */
+var recentDl = null;           /* the download in progress: { gid, ctrl, card, prog } */
+var selSeq = 0;                /* bumped whenever the user changes the data selection */
+
+function recentCached(gid) { return recentCache.has(gid); }
+function markCachedTiles() {
+  Array.prototype.forEach.call(document.querySelectorAll(".tile-recent"), function (c) {
+    var have = recentCache.has(c.getAttribute("data-group"));
+    c.classList.toggle("is-cached", have);
+    var ar = c.querySelector(".tile-arrow"); if (ar) ar.title = have ? "Downloaded: opens instantly" : "Downloads when you pick it";
+  });
+}
+function cacheRecent(gid, sel, bytes) {
+  recentCache.delete(gid); recentCache.set(gid, { sel: sel, bytes: bytes });
+  var total = 0; recentCache.forEach(function (v) { total += v.bytes; });
+  /* evict oldest first, but never the set just added */
+  var it = recentCache.keys();
+  while ((recentCache.size > RECENT_CACHE_SETS || total > RECENT_CACHE_BYTES) && recentCache.size > 1) {
+    var k = it.next().value; if (k === gid) continue;
+    total -= recentCache.get(k).bytes; recentCache.delete(k);
+  }
+  markCachedTiles();
+}
+function clearRecentCache() { recentCache.clear(); markCachedTiles(); }
+function cancelRecentDownload() {
+  var d = recentDl; if (!d) return;
+  recentDl = null;
+  try { d.ctrl.abort(); } catch (_) {}
+  d.card.classList.remove("loading"); d.card.removeAttribute("aria-busy"); d.prog.hidden = true;
+}
+
 function isSavedSelection() { return !!((chosen.elev && chosen.elev.saved) || (chosen.tid && chosen.tid.saved)); }
 
 function agoText(iso) {
@@ -2432,7 +2473,7 @@ function recentTile(st, selected) {
   var hasTid = st.files.some(function (f) { return f.role === "tid"; });
   var card = document.createElement("button");
   card.type = "button";
-  card.className = "tile tile-recent" + (selected ? " loaded" : "");
+  card.className = "tile tile-recent" + (selected ? " loaded" : "") + (recentCache.has(st.group_id) ? " is-cached" : "");
   card.setAttribute("data-group", st.group_id);
 
   var thumb = document.createElement("span");
@@ -2486,6 +2527,7 @@ function recentTile(st, selected) {
   body.appendChild(tag);
 
   card.appendChild(thumb); card.appendChild(body);
+  arrow.title = recentCache.has(st.group_id) ? "Downloaded: opens instantly" : "Downloads when you pick it";
   card.addEventListener("click", function () { loadRecent(st, card, prog); });
   return card;
 }
@@ -2523,8 +2565,8 @@ function restoreSessionSettings(st) {
 }
 
 /* download one stored file, reporting progress on the tile */
-async function fetchSaved(f, onBytes) {
-  var res = await fetch(f.url);
+async function fetchSaved(f, onBytes, signal) {
+  var res = await fetch(f.url, { signal: signal });
   if (!res.ok) throw new Error(f.name + " could not be downloaded (" + res.status + ")");
   var total = +res.headers.get("content-length") || f.size || 0;
   if (!res.body || !res.body.getReader) { var b = await res.blob(); onBytes(b.size, total); return new File([b], f.name, { type: "application/octet-stream" }); }
@@ -2537,15 +2579,37 @@ async function fetchSaved(f, onBytes) {
   return new File(parts, f.name, { type: "application/octet-stream" });
 }
 
+/* Make a set the selection (from a fresh download or from the cache). */
+function applyRecent(st, card, sel) {
+  selSeq++;
+  chosen = { elev: sel.elev, tid: sel.tid };
+  setAutoRegion(st.region || "");
+  restoreSessionSettings(st);
+  uploadPending = false;              /* already stored: nothing to upload */
+  showFiles();
+  clearSampleSelection();
+  card.classList.add("loaded");
+  advanceFromData();
+}
 async function loadRecent(st, card, prog) {
-  if (card.classList.contains("loading")) return;
+  var gid = st.group_id;
+  if (recentDl && recentDl.gid === gid) return;          /* already on its way */
   $("recent-err").textContent = ""; $("sample-err").textContent = ""; $("setup-err").textContent = "";
   var rn = $("recent-note"); if (rn) rn.textContent = "";
   hideDataAlert();
+  cancelRecentDownload();                                  /* rule 1 */
+  var hit = recentCache.get(gid);
+  if (hit) {                                               /* rule 3: instant */
+    recentCache.delete(gid); recentCache.set(gid, hit);    /* most recently used */
+    applyRecent(st, card, hit.sel);
+    return;
+  }
+  var mine = { gid: gid, ctrl: new AbortController(), card: card, prog: prog }, seq0 = selSeq;
+  recentDl = mine;
   card.classList.add("loading"); card.setAttribute("aria-busy", "true");
   prog.hidden = false; prog.textContent = "Preparing…";
   try {
-    var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/sets/" + encodeURIComponent(st.group_id) + "/download/");
+    var res = await window.apiFetch(API_BASE_SURVEYS + "/api/surveys/sets/" + encodeURIComponent(gid) + "/download/", { signal: mine.ctrl.signal });
     if (!res || !res.ok) {
       var msg = "This data could not be opened.";
       try { var j = await res.json(); if (j && j.error) msg = j.error; } catch (_) {}
@@ -2559,35 +2623,32 @@ async function loadRecent(st, card, prog) {
       var f = links[i], base = done;
       var file = await fetchSaved(f, function (got, total) {
         var all = grand || total; prog.textContent = all ? "Downloading " + Math.min(99, Math.round((base + got) / all * 100)) + "%" : "Downloading…";
-      });
+      }, mine.ctrl.signal);
       done += file.size;
       var sn = await sniff(file);
       var entry = { file: file, kind: sn.kind, info: sn.info, fmt: sn.fmt, geo: sn.geo,
-                    key: "saved:" + st.group_id + ":" + sn.kind, saved: true, savedGroup: st.group_id };
+                    key: "saved:" + gid + ":" + sn.kind, saved: true, savedGroup: gid };
       if (f.role === "tid" && sn.kind !== "tid") throw new Error(f.name + " is not a TID grid.");
       if (f.role === "elevation" && sn.kind !== "elev") throw new Error(f.name + " is not an elevation grid.");
       next[sn.kind] = entry;
     }
     if (!next.elev) throw new Error("The elevation grid of this set is missing.");
-    /* Replace the whole selection, as a sample does (rule 5). */
-    chosen = next;
-    setAutoRegion(st.region || "");
-    restoreSessionSettings(st);
-    uploadPending = false;              /* already stored: nothing to upload */
-    showFiles();
-    clearSampleSelection();
-    card.classList.add("loaded");
-    advanceFromData();
+    cacheRecent(gid, next, done);                          /* rule 3 */
+    /* rule 2: only if this is still the latest request and nothing else was
+       chosen meanwhile, and the setup screen is still open */
+    if (recentDl === mine && selSeq === seq0 && !$("setup").hidden) applyRecent(st, card, next);
   } catch (e) {
-    $("recent-err").textContent = e.message;
+    if (e && e.name === "AbortError") return;              /* cancelled by a newer choice */
+    if (recentDl === mine) $("recent-err").textContent = e.message;
   } finally {
-    card.classList.remove("loading"); card.removeAttribute("aria-busy");
-    prog.hidden = true;
+    if (recentDl === mine) recentDl = null;
+    if (!recentDl || recentDl.card !== card) { card.classList.remove("loading"); card.removeAttribute("aria-busy"); prog.hidden = true; }
   }
 }
 
 $("btn-open").addEventListener("click", async function () {
   $("setup-err").textContent = "";
+  selSeq++;   /* rule 2: a set still downloading is kept for later, never applied now */
 
   if (!chosen.elev) {
     setSetupTab("data");
@@ -3187,7 +3248,8 @@ $("se-close").addEventListener("click", closeSonarEditor);
 $("sonar-editor").addEventListener("keydown", function (e) { if (e.key === "Escape") closeSonarEditor(); });
 
 $("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSonarCards(); selectSonar(activeSonar); showFiles(); initSamples(); initRecent();
-document.addEventListener("mbes:auth:ready", initRecent);   /* a later sign-in, possibly as someone else */
+document.addEventListener("mbes:auth:ready", function () { cancelRecentDownload(); clearRecentCache(); initRecent(); });
+$("logout-btn").addEventListener("click", function () { cancelRecentDownload(); clearRecentCache(); });   /* a later sign-in, possibly as someone else */
 setPanelHelp(); updateCbar(); buildLegend(); setSizes();
 /* Hooks for the phone layout (mobile-map.js, mobile-sheet.js), which live
    outside this closure. relayout: after the layout around the map changes;
