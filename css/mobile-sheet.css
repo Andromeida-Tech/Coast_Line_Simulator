@@ -152,3 +152,84 @@
   .msheet-body > #panel > #region-name { display: none; }
 }
 
+
+/* ── Mission: Planner | Summary in one full-height sheet ──────────
+   #ms-sbody lives in .msheet-msum on phones; the floating summary card
+   is not needed there (app.js still toggles its hidden attribute). */
+@media (max-width: 640px) {
+  html.msheet-on #map-wrap #ms-summary, html.msheet-on #ms-summary:not([hidden]) { display: none !important; }
+
+  .msheet-body > #mission > h2 { justify-content: space-between; }
+  .msheet-sub {
+    margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 500 12px/1.2 var(--font); letter-spacing: 0; color: var(--fg2);
+  }
+  #mission .msheet-mseg { display: flex; width: 100%; }
+  #mission .msheet-mseg button { flex: 1; min-height: 44px; font-weight: 600; }
+  #mission .msheet-mseg button[aria-disabled="true"]:not([aria-pressed="true"]) { opacity: .5; }
+  #mission .msheet-mseg button[aria-disabled="true"][aria-pressed="true"] { opacity: .7; }
+
+  /* one view at a time */
+  #mission.msheet-sum > .seg:not(.msheet-mseg), #mission.msheet-sum > #ms-body { display: none !important; }
+  #mission:not(.msheet-sum) > .msheet-msum { display: none; }
+  .msheet-msum { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .msheet-empty {
+    margin: 4px 0 0; padding: 22px 16px; text-align: center;
+    font: 500 14px/1.45 var(--font); color: var(--fg2);
+    border: 1px dashed var(--line); border-radius: 16px;
+  }
+  .msheet-empty[hidden], .msheet-msum #ms-sbody[hidden] { display: none; }
+
+  /* the summary scrolls with the sheet, not on its own */
+  .msheet-msum #ms-sbody {
+    flex: none; overflow: visible; padding: 0; gap: 12px; min-width: 0; max-width: 100%;
+    -webkit-mask-image: none; mask-image: none;
+  }
+  .msheet-msum #ms-res { font-size: 13px; gap: 12px; }
+
+  /* headline tiles */
+  .msheet-msum #ms-res .tiles { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .msheet-msum #ms-res .ms-tile {
+    min-height: 64px; padding: 10px 12px; border-radius: 14px; border-color: color-mix(in srgb, var(--fg) 12%, transparent);
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+  .msheet-msum #ms-res .tl { font-size: 10.5px; }
+  .msheet-msum #ms-res .tv { font-size: 18px; line-height: 1.3; }
+  .msheet-msum #ms-res .ts { font-size: 11px; }
+
+  /* folding sections: 44 px headers */
+  .msheet-msum .ms-sec { padding-top: 0; border-top-color: color-mix(in srgb, var(--fg) 12%, transparent); }
+  .msheet-msum .ms-sec > summary {
+    min-height: 44px; font-size: 12px; -webkit-tap-highlight-color: transparent;
+  }
+  .msheet-msum .ms-sec > summary::after { width: 8px; height: 8px; margin-right: 6px; }
+  .msheet-msum .ms-rows { gap: 8px 12px; margin: 2px 0 10px; }
+  .msheet-msum #ms-res .k { font-size: 13px; }
+  .msheet-msum #ms-res .v { font-size: 13px; }
+  .msheet-msum #ms-res .big .v { font-size: 15px; }
+  .msheet-msum #ms-res .ms-rows:has(.ms-pat) { gap: 8px; }
+
+  /* compare patterns: big tappable rows */
+  .msheet-msum .ms-pat {
+    min-height: 56px; padding: 10px 14px; gap: 4px; justify-content: center;
+    border-radius: 14px; border-color: color-mix(in srgb, var(--fg) 12%, transparent); -webkit-tap-highlight-color: transparent;
+  }
+  .msheet-msum .ms-pat.pick { border-color: var(--accent2); }
+  .msheet-msum .mp-name { font-size: 15px; }
+  .msheet-msum .mp-cov { font-size: 14px; }
+  .msheet-msum .mp-sub { font-size: 12px; }
+  .msheet-msum .ms-warn { font-size: 13px; padding: 10px 12px; border-radius: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .msheet-msum .ms-sec > summary::after, .msheet-msum .ms-pat { transition: none; }
+}
+
+/* Integration: with the sheet at full height, notifications move from the
+   top (where they would cover the sheet's title, switch and first tiles) to
+   just above the tab bar. */
+@media (max-width: 640px) {
+  html:has(#msheet[data-snap="full"]) #toasts {
+    top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 10px);
+    flex-direction: column-reverse;
+  }
+}

@@ -18,7 +18,13 @@
    --m-sheet-h on <html> = px covered at the bottom (tab bar + visible
    sheet) while on a phone, unset on desktop; mobile-map.* uses it.
    window.mbesSheet = { open(tab, snap), snap(name), state() } for others.
-   Ids and classes here are prefixed msheet-. */
+   Ids and classes here are prefixed msheet-.
+
+   Mission tab: opens at full height and has its own Planner | Summary
+   switch. Summary holds #ms-sbody (moved out of the floating
+   #ms-summary card, which phones hide; it goes back on desktop). When a
+   zone is closed and a mission computed, the Mission tab flips to
+   Summary at full height by itself. */
 (function () {
   "use strict";
   var MQ = window.matchMedia("(max-width: 640px)");
@@ -33,6 +39,8 @@
   /* the part of each card that also works as a drag handle */
   var TITLE_SEL = "#panel > h2, #mission > h2, #readout > h2, #coastcard > h3:first-of-type, #sv-panel > .card-head";
   var PEEK = 150, DUR = 260;
+  /* the height each tab opens at */
+  function defSnap(id) { return id === "mission" ? "full" : "half"; }
 
   var on = false, built = false, active = "panel", snap = "peek", curH = 0;
   var sheet, grab, body, tabbar, places = {}, refreshT = 0;
@@ -89,8 +97,92 @@
     if (sim && window.MutationObserver) new MutationObserver(function () {
       if (on && sim.getAttribute("aria-pressed") === "true" && snap !== "peek") setSnap("peek");
     }).observe(sim, { attributes: true, attributeFilter: ["aria-pressed"] });
+    buildMission();
     built = true;
     return true;
+  }
+
+  /* ── Mission: Planner | Summary ──────────────────────────────────── */
+  var msView = "planner", mseg, msum, msempty, msub, msPlace = null;
+  var msClosed = false, msPending = false, msCorners = 0;
+  function buildMission() {
+    var mis = $("mission"), ms = $("ms-summary");
+    if (!mis || !ms) return;
+    mseg = document.createElement("div");
+    mseg.className = "seg msheet-mseg"; mseg.setAttribute("role", "group"); mseg.setAttribute("aria-label", "Mission view");
+    mseg.innerHTML = '<button type="button" data-v="planner" aria-pressed="true">Planner</button>' +
+                     '<button type="button" data-v="summary" aria-pressed="false">Summary</button>';
+    Array.prototype.forEach.call(mseg.querySelectorAll("button"), function (b) {
+      b.addEventListener("click", function () { setMsView(b.dataset.v); });
+    });
+    msum = document.createElement("div");
+    msum.className = "msheet-msum"; msum.id = "msheet-msum";
+    msempty = document.createElement("p");
+    msempty.className = "msheet-empty";
+    msum.appendChild(msempty);
+    msub = document.createElement("span");
+    msub.className = "msheet-sub"; msub.setAttribute("aria-hidden", "true");
+    if (window.MutationObserver) {
+      var mo = new MutationObserver(msSync);
+      mo.observe(ms, { attributes: true, attributeFilter: ["hidden"] });
+      if ($("ms-hint")) mo.observe($("ms-hint"), { childList: true, characterData: true, subtree: true });
+      if ($("btn-mode-zone")) mo.observe($("btn-mode-zone"), { attributes: true, attributeFilter: ["aria-pressed"] });
+    }
+    msClosed = /^Zone set/.test(($("ms-hint") || {}).textContent || "");
+  }
+  function zoneMode() { var z = $("btn-mode-zone"); return !!z && z.getAttribute("aria-pressed") === "true"; }
+  function hasMission() { var ms = $("ms-summary"); return !!ms && !ms.hidden; }
+  function setMsView(v) {
+    msView = v === "summary" ? "summary" : "planner";
+    var mis = $("mission");
+    if (mis) mis.classList.toggle("msheet-sum", on && msView === "summary");
+    if (mseg) Array.prototype.forEach.call(mseg.querySelectorAll("button"), function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.v === msView));
+    });
+    if (on && active === "mission") body.scrollTop = 0;
+  }
+  /* runs after app.js re-renders the mission (hint, summary visibility, mode) */
+  function msSync() {
+    var hint = (($("ms-hint") || {}).textContent || ""), closed = /^Zone set/.test(hint);
+    var m = /^(\d+) corner/.exec(hint);
+    if (m) msCorners = +m[1]; else if (/^Click the map/.test(hint)) msCorners = 0;
+    if (closed && !msClosed) msPending = true;      /* the zone was just closed */
+    if (!closed) msPending = false;
+    msClosed = closed;
+    var got = hasMission(), zm = zoneMode();
+    if (msPending && got) {
+      msPending = false;
+      if (on && zm) {
+        setMsView("summary");
+        if (active === "mission") setSnap("full");  /* other tabs are left alone */
+      }
+    }
+    if (!mseg) return;
+    var sb = mseg.querySelector('[data-v="summary"]');
+    sb.setAttribute("aria-disabled", String(!got));
+    msempty.textContent = closed && !zm ? "Switch to Survey zone to see the mission summary."
+                                        : "Close a survey zone to see the mission summary.";
+    msempty.hidden = got;
+    var sbody = $("ms-sbody"); if (sbody && on) sbody.hidden = !got;
+    msub.textContent = zm ? "Survey zone" + (msCorners ? " · " + msCorners + " corner" + (msCorners > 1 ? "s" : "") : "") : "Waypoints";
+  }
+  function msEnter() {
+    var mis = $("mission"), sbody = $("ms-sbody"), h2 = mis && mis.querySelector(":scope > h2");
+    if (!mis || !mseg) return;
+    if (h2) { h2.parentNode.insertBefore(mseg, h2.nextSibling); h2.appendChild(msub); }
+    else mis.insertBefore(mseg, mis.firstChild);
+    mis.appendChild(msum);
+    if (sbody) {
+      if (!msPlace) { msPlace = document.createComment(" msheet: #ms-sbody "); sbody.parentNode.insertBefore(msPlace, sbody); }
+      msum.appendChild(sbody);
+    }
+    setMsView(msView); msSync();
+  }
+  function msLeave() {
+    var mis = $("mission"), sbody = $("ms-sbody");
+    if (sbody && msPlace && msPlace.parentNode) { msPlace.parentNode.insertBefore(sbody, msPlace.nextSibling); sbody.hidden = false; }
+    [mseg, msum, msub].forEach(function (n) { if (n && n.parentNode) n.parentNode.removeChild(n); });
+    if (mis) mis.classList.remove("msheet-sum");
   }
 
   /* ── heights ─────────────────────────────────────────────────────── */
@@ -137,14 +229,16 @@
     Array.prototype.forEach.call(tabbar.querySelectorAll(".msheet-tab"), function (b) {
       b.setAttribute("aria-selected", String(b.dataset.tab === id));
     });
-    var c = $(id); sheet.setAttribute("aria-label", (c && c.querySelector("h2, h3") || {}).textContent || "Panel");
+    var c = $(id), h = c && c.querySelector("h2, h3");
+    var lab = h ? (h.firstChild && h.firstChild.nodeType === 3 ? h.firstChild.textContent : h.textContent) : "";
+    sheet.setAttribute("aria-label", lab.trim() || "Panel");
     body.scrollTop = 0;
     call("mbesRefreshPanels");
   }
   function tapTab(id) {
     if (!on) return;
-    if (id === active) { setSnap(snap === "peek" ? "half" : "peek"); return; }
-    showTab(id); setSnap("half");
+    if (id === active) { setSnap(snap === "peek" ? defSnap(id) : "peek"); return; }
+    showTab(id); setSnap(defSnap(id));
   }
 
   /* ── dragging the handle / title ─────────────────────────────────── */
@@ -204,6 +298,7 @@
       body.appendChild(c);                       /* in order, so #wp-card stays right after #panel */
     });
     on = true;
+    msEnter();
     document.documentElement.classList.add("msheet-on");
     showTab(active);
     setSnap(snap, true);
@@ -218,6 +313,7 @@
       var c = $(id), ph = places[id]; if (!c || !ph || !ph.parentNode) return;
       ph.parentNode.insertBefore(c, ph.nextSibling);
     });
+    msLeave();
     /* desktop state: the rail decides what shows */
     var svb = document.querySelector('.rail-btn[data-toggle="sv-panel"]');
     if ($("sv-panel")) $("sv-panel").hidden = !(svb && svb.getAttribute("aria-pressed") === "true");
@@ -249,8 +345,8 @@
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sync); else sync();
 
   window.mbesSheet = {
-    open: function (tab, s) { if (!on) return; if (tab && tab !== active) showTab(tab); setSnap(s || "half"); },
+    open: function (tab, s) { if (!on) return; if (tab && tab !== active) showTab(tab); setSnap(s || defSnap(tab || active)); },
     snap: function (s) { setSnap(s); },
-    state: function () { return { phone: on, tab: active, snap: snap, height: Math.round(curH), covered: on ? Math.round(tabH() + curH) : 0 }; },
+    state: function () { return { phone: on, tab: active, snap: snap, missionView: msView, height: Math.round(curH), covered: on ? Math.round(tabH() + curH) : 0 }; },
   };
 })();

@@ -400,7 +400,7 @@ function drawUi() {
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
     if (zoneClosed) { c.closePath(); c.fill(); } else if (mode === "zone" && hover) { var hm = mp(hover.lon, hover.lat), hq = toScr(hm[0], hm[1]); c.lineTo(hq[0], hq[1]); }
     c.setLineDash(zoneClosed ? [] : [5, 4]); c.stroke(); c.setLineDash([]);
-    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], k === 0 ? 6 : 5, 0, 6.2832); c.fill(); c.stroke(); });
+    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], touchUi ? (k === 0 ? 11 : 10) : (k === 0 ? 6 : 5), 0, 6.2832); c.fill(); c.stroke(); });
     c.restore();
   }
   if (waypoints.length) {
@@ -1147,7 +1147,8 @@ function missionApply() {
   buildRoute(); renderMission();
 }
 function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; } zoneClosed = true; missionRegen(); }
-function zoneHit(xy) { for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < 10) return i; } return -1; }
+/* corners are bigger, and easier to grab, after a touch (touchUi) */
+function zoneHit(xy) { var rad = touchUi ? 22 : 10; for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < rad) return i; } return -1; }
 function setMode(m) {
   if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; setPanelHelp(); mbesNotifyDrop("flash");
   $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
@@ -1335,15 +1336,74 @@ function startSim() {
 function instant() { if (!route) { flash("Place at least 2 waypoints first."); return; } nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
 
 /* ---------- Map interaction ---------- */
-var drag = null;
+/* Mouse/pen: drag pans, click adds a point, wheel zooms (unchanged).
+   Touch: one finger pans/taps the same way; two fingers pinch-zoom about
+   their midpoint and pan with it. A second finger cancels any one-finger
+   drag or tap in progress, so a pinch never drops a stray point. */
+var drag = null, touchPts = {}, pinch = null, touchUi = false;
+function capture(e) { try { cvUi.setPointerCapture(e.pointerId); } catch (err) { /* synthetic or already-gone pointer */ } }
 function localXY(e) { var r = cvUi.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
 function zoomAt(sx, sy, f) {
   var before = fromScr(sx, sy); view.z = clamp(view.z * f, zFit, MAX_ZOOM);
   view.cx = before[0] - (sx - cssW / 2) / view.z; view.cy = before[1] - (sy - cssH / 2) / view.z; touched = true; clampView(); requestDraw();
 }
-cvUi.addEventListener("pointerdown", function (e) { if (e.button !== 0 || !grid) return; cvUi.setPointerCapture(e.pointerId); if (mode === "zone" && !simRunning) { var zi = zoneHit(localXY(e)); if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; } } drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false }; });
+function touchIds() { return Object.keys(touchPts); }
+function pinchGeom() { var ids = touchIds(), a = touchPts[ids[0]], b = touchPts[ids[1]]; return { d: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
+function pinchStart() {
+  var g = pinchGeom(); pinch = { d: g.d, z: view.z, anchor: fromScr(g.mx, g.my) };
+  drag = null; cvUi.classList.add("dragging");
+  if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); }
+}
+function pinchMove() {
+  var g = pinchGeom(); view.z = clamp(pinch.z * g.d / pinch.d, zFit, MAX_ZOOM);
+  /* keep the map point that was under the fingers' midpoint under it */
+  view.cx = pinch.anchor[0] - (g.mx - cssW / 2) / view.z; view.cy = pinch.anchor[1] - (g.my - cssH / 2) / view.z;
+  touched = true; clampView(); requestDraw();
+}
+function touchUp(e) {
+  if (e.pointerType !== "touch" || !touchPts[e.pointerId]) return false;
+  delete touchPts[e.pointerId];
+  if (!pinch) return false;
+  var ids = touchIds();
+  if (ids.length >= 2) { pinchStart(); return true; }
+  pinch = null;
+  /* the finger left on the glass carries on panning, never taps */
+  if (ids.length === 1) { var p = touchPts[ids[0]]; drag = { x: p[2], y: p[3], cx: view.cx, cy: view.cy, moved: true }; }
+  else cvUi.classList.remove("dragging");
+  return true;
+}
+/* the tap/click action at canvas point xy: a waypoint, or a zone corner */
+function tapAt(xy) {
+  if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
+  var m = fromScr(xy[0], xy[1]);
+  if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
+  if (mode === "zone") {
+    if (zoneClosed) { flash("The zone is closed. Drag a corner to reshape it, or press Clear zone."); return; }
+    if (zone.length >= 3) { var q0 = toScr(zone[0].mx, zone[0].my); if (Math.hypot(q0[0] - xy[0], q0[1] - xy[1]) < (touchUi ? 22 : 14)) { closeZone(); return; } }
+    var gz = unmp(m[0], m[1]); zone.push({ lon: gz[0], lat: gz[1], mx: m[0], my: m[1] }); renderMission(); requestUi(); return;
+  }
+  var g = unmp(m[0], m[1]);
+  if (elevAt(g[0], g[1]) > 0) { flash("That point is on land. Pick a sea point."); return; }
+  waypoints.push({ lon: g[0], lat: g[1], mx: m[0], my: m[1] }); buildRoute();
+}
+cvUi.addEventListener("pointerdown", function (e) {
+  if (e.button !== 0 || !grid) return;
+  var wasTouch = touchUi; touchUi = e.pointerType === "touch"; if (wasTouch !== touchUi && zone.length) requestUi();
+  capture(e);
+  if (touchUi) {
+    if (e.isPrimary) { touchPts = {}; pinch = null; }   /* a new gesture: drop any lost fingers */
+    var xy0 = localXY(e); touchPts[e.pointerId] = [xy0[0], xy0[1], e.clientX, e.clientY];
+    if (touchIds().length >= 2) { if (!pinch) pinchStart(); return; }
+  }
+  if (mode === "zone" && !simRunning) { var zi = zoneHit(localXY(e)); if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; } }
+  drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false };
+});
 cvUi.addEventListener("pointermove", function (e) {
   if (!grid) return;
+  if (e.pointerType === "touch" && touchPts[e.pointerId]) {
+    var txy = localXY(e); touchPts[e.pointerId] = [txy[0], txy[1], e.clientX, e.clientY];
+    if (pinch) { if (touchIds().length >= 2) pinchMove(); return; }
+  }
   if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
   if (drag) {
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -1361,22 +1421,13 @@ cvUi.addEventListener("pointermove", function (e) {
 });
 cvUi.addEventListener("pointerleave", function () { hover = null; requestUi(); });
 cvUi.addEventListener("pointerup", function (e) {
+  if (touchUp(e)) return;
   if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); return; }
   var d = drag; drag = null; cvUi.classList.remove("dragging");
   if (!d || d.moved) return;
-  if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
-  var xy = localXY(e), m = fromScr(xy[0], xy[1]);
-  if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
-  if (mode === "zone") {
-    if (zoneClosed) { flash("The zone is closed. Drag a corner to reshape it, or press Clear zone."); return; }
-    if (zone.length >= 3) { var q0 = toScr(zone[0].mx, zone[0].my); if (Math.hypot(q0[0] - xy[0], q0[1] - xy[1]) < 14) { closeZone(); return; } }
-    var gz = unmp(m[0], m[1]); zone.push({ lon: gz[0], lat: gz[1], mx: m[0], my: m[1] }); renderMission(); requestUi(); return;
-  }
-  var g = unmp(m[0], m[1]);
-  if (elevAt(g[0], g[1]) > 0) { flash("That point is on land. Pick a sea point."); return; }
-  waypoints.push({ lon: g[0], lat: g[1], mx: m[0], my: m[1] }); buildRoute();
+  tapAt(localXY(e));
 });
-cvUi.addEventListener("pointercancel", function () { drag = null; cvUi.classList.remove("dragging"); });
+cvUi.addEventListener("pointercancel", function (e) { touchUp(e); if (!pinch) { drag = null; cvUi.classList.remove("dragging"); } });
 cvUi.addEventListener("wheel", function (e) { e.preventDefault(); if (!grid) return; var xy = localXY(e); zoomAt(xy[0], xy[1], Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016))); }, { passive: false });
 
 var profDown = false;
@@ -3145,6 +3196,16 @@ setPanelHelp(); updateCbar(); buildLegend(); setSizes();
 window.mbesRelayout = function () { setSizes(); syncDockOffset(); placeLegend(); refreshPanels(); requestDraw(); };
 window.mbesRefreshPanels = function () { refreshPanels(); requestDraw(); };
 window.mbesRenderTools = function () { renderTools(); };
+/* Map touch controls (mobile-touch.js). tapAt: run the map's tap/click
+   action (waypoint or zone corner) at a viewport point; probe: what lies
+   under a viewport point; view/mode/touchUi: read-only state. */
+window.mbesTapAt = function (clientX, clientY) { if (!grid) return false; var r = cvUi.getBoundingClientRect(); tapAt([clientX - r.left, clientY - r.top]); return true; };
+window.mbesProbe = function (clientX, clientY) {
+  if (!grid) return null; var r = cvUi.getBoundingClientRect(), m = fromScr(clientX - r.left, clientY - r.top), g = unmp(m[0], m[1]);
+  var inside = !(m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH), e = inside ? elevAt(g[0], g[1]) : null;
+  return { lon: g[0], lat: g[1], mx: m[0], my: m[1], inside: inside, land: inside && e > 0, depth: inside && e <= 0 ? -e : null, text: fmtLL(g[1], g[0]) };
+};
+window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mode: mode, touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 
