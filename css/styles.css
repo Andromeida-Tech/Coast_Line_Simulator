@@ -449,7 +449,8 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   text-transform: uppercase; color: var(--fg2);
   display: block; margin-bottom: 4px; margin-top: 12px;
 }
-.auth-box .auth-label:first-of-type { margin-top: 0; }
+/* no gap above the first field under the heading; every other label keeps its gap */
+.auth-box > .auth-error + .auth-label, .auth-box > .auth-error + .auth-row .auth-label { margin-top: 0; }
 .auth-box .auth-row { display: flex; gap: 10px; }
 .auth-box .auth-row > div { flex: 1; }
 .auth-input {

@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <title>Coastline Survey Planner</title>
 <link rel="icon" href="favicon.ico" sizes="32x32">
 <link rel="icon" href="assets/favicon/favicon-64.png" sizes="64x64" type="image/png">
@@ -15,6 +15,8 @@
 <link rel="stylesheet" href="css/mobile-map.css">
 <link rel="stylesheet" href="css/mobile-sheet.css">
 <link rel="stylesheet" href="css/mobile-touch.css">
+<link rel="stylesheet" href="css/mobile-setup.css">
+<link rel="stylesheet" href="css/mobile-auth.css">
 <script>
   /* Apply the saved theme before first paint. Default: light. */
   (function () {
@@ -39,7 +41,7 @@
       <h1>Coastline Survey Planner</h1>
       <div id="login-error" class="auth-error"></div>
       <label class="auth-label" for="login-email">Email</label>
-      <input class="auth-input" type="email" id="login-email" autocomplete="email" placeholder="you@example.com">
+      <input class="auth-input" type="email" id="login-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
       <label class="auth-label" for="login-password">Password</label>
       <div class="pw-wrap"><input class="auth-input" type="password" id="login-password" autocomplete="current-password" placeholder="••••••••"><button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password"><svg class="pw-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="pw-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.8M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button></div>
       <button class="auth-btn" id="login-btn">Sign in</button>
@@ -58,11 +60,11 @@
       <div class="auth-row">
         <div>
           <label class="auth-label" for="reg-first">First name</label>
-          <input class="auth-input" type="text" id="reg-first" autocomplete="given-name">
+          <input class="auth-input" type="text" id="reg-first" autocomplete="given-name" autocapitalize="words">
         </div>
         <div>
           <label class="auth-label" for="reg-last">Last name</label>
-          <input class="auth-input" type="text" id="reg-last" autocomplete="family-name">
+          <input class="auth-input" type="text" id="reg-last" autocomplete="family-name" autocapitalize="words">
         </div>
       </div>
       <label class="auth-label" for="reg-org">Organization <span style="opacity:.6">(optional)</span></label>
@@ -78,7 +80,7 @@
         </div>
       </div>
       <label class="auth-label" for="reg-email">Email</label>
-      <input class="auth-input" type="email" id="reg-email" autocomplete="email" placeholder="you@example.com">
+      <input class="auth-input" type="email" id="reg-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
       <label class="auth-label" for="reg-password">Password</label>
       <div class="pw-wrap"><input class="auth-input" type="password" id="reg-password" autocomplete="new-password" placeholder="At least 8 characters"><button type="button" class="pw-toggle" aria-label="Show password" aria-pressed="false" title="Show password"><svg class="pw-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="pw-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.8M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/><path d="M3 3l18 18"/></svg></button></div>
       <label class="auth-label" for="reg-password2">Confirm password</label>
