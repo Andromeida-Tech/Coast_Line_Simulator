@@ -253,6 +253,23 @@
     bottom: max(12px, env(safe-area-inset-bottom, 0px)) !important;
     transition: right var(--mland-ease);
   }
+  /* the expanded legend gets only the map left of the open side panel
+     (~280-430 px): when that is narrow it drops the row titles, as in
+     portrait (the bars get their width; the strip keeps its two short
+     rows, so it stays clear of the crosshair button above it) and, when
+     very narrow, the middle caption of the route heat bar; narrowest
+     (667 px phones with the panel open): Land goes under the depth bar */
+  .mmap-on body.mmap-legend-open #legend-dock .legend-strip { container: mland-legend / inline-size; }
+  @container mland-legend (max-width: 560px) {
+    .ls-label { display: none; }
+  }
+  @container mland-legend (max-width: 380px) {
+    .ls-heat #cbar-mid { display: none; }
+  }
+  @container mland-legend (max-width: 260px) {   /* the depth bar on its own line, Land under it */
+    .ls-base { flex-wrap: wrap; row-gap: 6px; }
+    .ls-base > .ls-depth { flex: 1 0 100%; }
+  }
 
   /* 3D panel (not the full-screen one, mobile-views.css): the whole free
      map area, left of the side panel (which folds away when 3D opens,

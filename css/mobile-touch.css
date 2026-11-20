@@ -118,6 +118,14 @@
   /* 3D panel */
   html:not(.mmap-on) #v3d #btn-3d-big, html:not(.mmap-on) #v3d #btn-3d-close { min-width: 44px; min-height: 44px; font-size: 14px; }
   html:not(.mmap-on) #v3d .mini input { height: 44px; min-width: 62px; }   /* room for "auto" even when the panel is narrow */
+  /* with 44 px buttons the one-row header needs ~660 px: below that, the
+     title, enlarge and close make the first row (the title gives way; its
+     basis leaves room for the two buttons and their gaps) and the
+     controls wrap to the second */
+  @container (max-width: 680px) {
+    html:not(.mmap-on) #v3d .head h3 { order: -2; flex: 1 1 calc(100% - 2 * 44px - 2 * 6px - 1px); min-width: 0; margin-right: 0; }
+    html:not(.mmap-on) #v3d .head #btn-3d-big, html:not(.mmap-on) #v3d .head #btn-3d-close { order: -1; }
+  }
 
   /* other buttons and fields */
   html:not(.mmap-on) .btn { min-height: 44px; }
@@ -150,7 +158,8 @@
 
 /* Phone landscape: the crosshair button stays under Layers (left of the
    side panel, --m-sheet-w), the action bar sits at the bottom of the free
-   map area between the rail and the panel, with a one-line hint. */
+   map area between the rail and the panel: one row of buttons, no hint
+   line; the crosshair is centred above it (centre() in mobile-touch.js). */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   .mmap-on .mtouch-fab, .mmap-on:has(#v3d:not([hidden])) .mtouch-fab {
     top: 62px; right: calc(var(--m-sheet-w, 0px) + max(12px, env(safe-area-inset-right, 0px)));
@@ -161,9 +170,20 @@
     bottom: max(10px, env(safe-area-inset-bottom, 0px));
     max-width: 460px; margin: 0 auto; padding: 6px;
   }
-  .mtouch-hint { margin: 0 6px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* short screen: one compact row of 44 px buttons; the hint stays for
+     screen readers only (the free map height is what the crosshair and
+     its label need, see centre() in mobile-touch.js) */
+  .mland-on .mtouch-hint {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+    clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
   .mtouch-row button { height: 44px; }
   .mtouch-ib { width: 44px; }
+  /* label beside the crosshair (right, else left) when the room under it is
+     short: the script adds .mtouch-side / .mtouch-side-l */
+  .mtouch-xhair .mtouch-coords.mtouch-side { transform: translateY(-50%); }
+  .mtouch-xhair .mtouch-coords.mtouch-side-l { transform: translate(-100%, -50%); }
+  .mtouch-xhair .mtouch-coords.mtouch-wrap { white-space: normal; overflow-wrap: anywhere; }
 }
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) and (prefers-reduced-motion: reduce) {
   .mmap-on .mtouch-fab { transition: none; }

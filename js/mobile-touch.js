@@ -98,7 +98,51 @@
     if (bottom - top < 40) bottom = top + 40;
     var left = r.left, right = Math.min(r.right, window.innerWidth - sheetW);
     if (right - left < 40) right = left + 40;
-    return { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2), wrap: r };
+    /* landscape (short screen): the bar sits over the bottom of the map, so
+       the crosshair is centred in the area above it; refresh() puts the
+       label beside the crosshair when there is no room under it */
+    var land = document.documentElement.classList.contains("mland-on"), free = null;
+    if (land && ui && active && ui.bar.offsetHeight) {
+      var barTop = window.innerHeight - (parseFloat(getComputedStyle(ui.bar).bottom) || 0) - ui.bar.offsetHeight;
+      if (barTop - 8 - top >= 72) bottom = Math.min(bottom, barTop - 8);
+      free = { top: top, bottom: bottom, left: left, right: right };
+      ui.bar.classList.toggle("mtouch-narrow", ui.bar.offsetWidth < 330);   /* "Add here" */
+    }
+    if (bottom - top < 40) bottom = top + 40;
+    return { x: Math.round((left + right) / 2), y: Math.round((top + bottom) / 2), wrap: r, free: free };
+  }
+
+  /* the coordinate label: 40 px under the crosshair; phone landscape: beside
+     it (right, else left) when it would reach the bar (c.free from centre()) */
+  function placeLabel(c) {
+    var lx = c.x - c.wrap.left, ly = c.y - c.wrap.top, f = c.free, side = "";
+    var L = ui.label, wrapIt = false;
+    L.classList.remove("mtouch-wrap");
+    if (f) {
+      var full = Math.max(120, Math.round(f.right - f.left - 16));
+      L.style.maxWidth = full + "px";
+      var lw = L.offsetWidth, lh = L.offsetHeight || 26;
+      if (c.y + 40 + lh > f.bottom + 4) {
+        var fr = f.right;   /* the Layers + crosshair buttons at the right edge */
+        [$("right"), ui.fab].forEach(function (n) {
+          if (!shown(n)) return;
+          var b = n.getBoundingClientRect();
+          if (b.top < c.y + 32 && b.bottom > c.y - 32) fr = Math.min(fr, b.left);
+        });
+        var roomR = fr - 6 - (c.x + 40), roomL = c.x - 40 - (f.left + 6);
+        if (lw <= roomR) side = "r";
+        else if (lw <= roomL) side = "l";
+        else if (Math.max(roomR, roomL) >= 90) {   /* on two or three lines beside it */
+          side = roomR >= roomL ? "r" : "l"; wrapIt = true;
+          L.style.maxWidth = Math.round(Math.max(roomR, roomL)) + "px";
+        }
+      }
+    } else L.style.maxWidth = "";
+    L.classList.toggle("mtouch-wrap", wrapIt);
+    L.classList.toggle("mtouch-side", side === "r");
+    L.classList.toggle("mtouch-side-l", side === "l");
+    L.style.left = (side === "r" ? lx + 40 : side === "l" ? lx - 40 : lx) + "px";
+    L.style.top = (side ? ly : ly + 40) + "px";
   }
 
   /* desktop layout (touch tablets in landscape): the free map area is
@@ -139,7 +183,7 @@
     var c = centre(); if (!c) return;
     var lx = c.x - c.wrap.left, ly = c.y - c.wrap.top;
     ui.cross.style.left = lx + "px"; ui.cross.style.top = ly + "px";
-    ui.label.style.left = lx + "px"; ui.label.style.top = (ly + 40) + "px";
+    placeLabel(c);
     if (c.bar) {   /* desktop layout: mobile-touch.css reads these */
       ui.bar.style.setProperty("--mtouch-bl", c.bar.l + "px");
       ui.bar.style.setProperty("--mtouch-br", c.bar.r + "px");
@@ -153,6 +197,7 @@
     var p = window.mbesProbe ? window.mbesProbe(c.x, c.y) : null;
     ui.label.textContent = !p ? "" : !p.inside ? p.text + " · outside the grid"
       : p.text + " · " + (p.land ? "land" : Math.round(p.depth) + " m");
+    placeLabel(c);   /* the new text may change its width */
     var zone = v && v.mode === "zone";
     var short = ui.bar.classList.contains("mtouch-narrow");
     ui.add.lastChild.textContent = zone && v.zoneClosed ? "Zone closed" : short ? "Add here" : zone ? "Add corner here" : "Add point here";

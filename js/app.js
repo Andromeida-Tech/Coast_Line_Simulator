@@ -134,8 +134,8 @@ function niceNum(m) {
 /* The map instructions sit behind the ⓘ on "Survey controls", and change
    with the planning mode (waypoints or survey zone). */
 function setPanelHelp() {
-  var h = $("panel-help");
-  if (h) h.innerHTML = DEFAULT_MSG;
+  var h = $("panel-help"), t = noHover();
+  if (h) h.innerHTML = mode === "zone" ? (t ? ZONE_MSG_TOUCH : ZONE_MSG) : (t ? WP_MSG_TOUCH : WP_MSG);
   if (window.mbesInfoRefresh) window.mbesInfoRefresh();
 }
 function flash(text) {
@@ -173,12 +173,38 @@ function fitView(mode) {
   var rr = rcol ? rcol.getBoundingClientRect() : { left: wr.right };
   var padL = Math.max(0, lr.right - wr.left + 12), padR = Math.max(0, wr.right - rr.left + 12), availW = cssW - padL - padR;
   if (availW < 300) { padL = 0; padR = 0; availW = cssW; }
-  zFit = Math.min(availW / MW, (cssH - 24) / MH) * 0.95;
+  var padT = 0, availH = cssH;
+  var free = phoneFree(wr);
+  if (free) { padL = free.l; padR = free.r; padT = free.t; availW = cssW - padL - padR; availH = cssH - padT - free.b; }
+  zFit = Math.min(availW / MW, (availH - 24) / MH) * 0.95;
   zCover = Math.max(cssW / MW, cssH / MH);
   if (viewMode === "fill") { view.z = zCover; view.cx = MW / 2; view.cy = MH / 2; }
-  else { view.z = zFit; view.cy = MH / 2; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z; }
+  else { view.z = zFit; view.cy = MH / 2 + (cssH / 2 - (padT + availH / 2)) / view.z; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z; }
   var b = $("btn-fit");
   if (b) { b.title = viewMode === "fill" ? "Show the whole region" : "Fill the map area"; b.setAttribute("aria-label", b.title); }
+}
+/* Phone layout (html.mmap-on, set by mobile-map.js): the part of the map
+   canvas that no panel covers, as px from each edge of #map-wrap. In
+   landscape the side panel covers --m-sheet-w px at the right (0 when it is
+   closed) and the rail sits at the left; in portrait the bottom sheet covers
+   --m-sheet-h px. For the sheet only its peek height counts (tab bar + 150,
+   PEEK in mobile-sheet.js), so a fit with a raised sheet still matches the
+   usual view. The stats strip floats over the top of the map. The zoom
+   buttons (#right) float over the map, as in "fill". Null on desktop. */
+function phoneFree(wr) {
+  var html = document.documentElement;
+  if (!html.classList.contains("mmap-on")) return null;
+  var cs = getComputedStyle(html), vw = window.innerWidth, vh = window.innerHeight;
+  var sheetW = parseFloat(cs.getPropertyValue("--m-sheet-w")) || 0, sheetH = parseFloat(cs.getPropertyValue("--m-sheet-h")) || 0;
+  var tabs = $("msheet-tabs"), tr = tabs && tabs.getClientRects().length ? tabs.getBoundingClientRect() : null;   /* fixed: no offsetParent */
+  if (sheetH && tr && tr.height) sheetH = Math.min(sheetH, tr.height + 150);
+  var L = wr.left, R = Math.min(wr.right, vw - sheetW), T = wr.top, B = Math.min(wr.bottom, vh - sheetH);
+  if (html.classList.contains("mland-on") && tr && tr.width && tr.right > L && tr.left <= L + 1) L = tr.right;   /* rail over the canvas */
+  var st = $("stats");
+  if (st && !st.hidden && st.offsetParent !== null) { var sr = st.getBoundingClientRect(); if (sr.height && sr.bottom > T && sr.bottom < B) T = sr.bottom + 6; }
+  if (R - L < 120) { L = wr.left; R = wr.right; }
+  if (B - T < 120) { T = wr.top; B = wr.bottom; }
+  return { l: L - wr.left, r: wr.right - R, t: T - wr.top, b: wr.bottom - B };
 }
 /* Zoom never goes below the whole-region view. Panning keeps the map on
    screen: when it is larger than the canvas its edges cannot be dragged
@@ -926,6 +952,20 @@ function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (rout
 var mode = "wp", zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
 var D2R = Math.PI / 180, PAT = { lawn: "Lawnmower", cross: "Lawnmower + cross-lines", spiral: "Spiral inward", perim: "Perimeter only" };
 var WP_MSG = DEFAULT_MSG, ZONE_MSG = "<b>Click</b> to place the corners of the survey zone (3 or more), then click the first corner or press Close zone. <b>Drag</b> empty sea to pan; drag a corner to reshape.";
+/* the same help for touch screens (noHover(): a touch was used, or the
+   screen has no hover); setPanelHelp() picks the right one */
+var WP_MSG_TOUCH = "<b>Tap</b> the sea to add waypoints, or use the crosshair button for exact spots. <b>Drag</b> to pan, <b>pinch</b> to zoom. The yellow line runs from the nearest coast to the crosshair. Strip display × only widens strips on screen.";
+var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or more), then tap the first corner or press Close zone. <b>Drag</b> empty sea to pan; drag a corner to reshape.";
+/* the one-line hint in the Mission planner ("Zone set" starts the closed
+   text: mobile-sheet.js looks for it) */
+function msHintText() {
+  if (zoneClosed) return "Zone set. Drag a corner to reshape it, or change the options below.";
+  var t = noHover();
+  if (!zone.length) return (t ? "Tap" : "Click") + " the map to place the corners of the survey zone.";
+  return zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? (t ? ". Tap" : ". Click") + " the first corner or press Close zone." : (t ? ". Keep tapping the map." : ". Keep clicking the map."));
+}
+/* touch and mouse wording follow the last pointer used and the screen */
+function syncTouchWording() { setPanelHelp(); if ($("ms-hint")) $("ms-hint").textContent = msHintText(); }
 
 function msFrame() {
   var la = 0, lo = 0; zone.forEach(function (z) { la += z.lat; lo += z.lon; }); la /= zone.length; lo /= zone.length;
@@ -1256,7 +1296,7 @@ function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 cor
 /* corners are bigger, and easier to grab, after a touch (touchUi) */
 function zoneHit(xy) { var rad = touchUi ? 22 : 10; for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < rad) return i; } return -1; }
 function setMode(m) {
-  if (simRunning) stopSim(); mode = m; DEFAULT_MSG = m === "zone" ? ZONE_MSG : WP_MSG; setPanelHelp(); mbesNotifyDrop("flash");
+  if (simRunning) stopSim(); mode = m; setPanelHelp(); mbesNotifyDrop("flash");
   $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
   if (m === "zone" && zoneClosed) missionRegen(); else renderMission(); requestUi();
 }
@@ -1276,7 +1316,7 @@ function renderMission() {
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
   $("btn-zone-close").hidden = zoneClosed;
-  $("ms-hint").textContent = zoneClosed ? "Zone set. Drag a corner to reshape it, or change the options below." : (zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? ". Click the first corner or press Close zone." : ". Keep clicking the map.") : "Click the map to place the corners of the survey zone.");
+  $("ms-hint").textContent = msHintText();
   var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
   $("ms-summary").hidden = !(mode === "zone" && mission);
   if (mode !== "zone" || !mission) { msWarnSync(null); return; }
@@ -1494,7 +1534,7 @@ function tapAt(xy) {
 }
 cvUi.addEventListener("pointerdown", function (e) {
   if (e.button !== 0 || !grid) return;
-  var wasTouch = touchUi; touchUi = e.pointerType === "touch"; if (wasTouch !== touchUi && zone.length) requestUi();
+  var wasTouch = touchUi; touchUi = e.pointerType === "touch"; if (wasTouch !== touchUi) { if (zone.length) requestUi(); syncTouchWording(); }
   capture(e);
   if (touchUi) {
     if (e.isPrimary) { touchPts = {}; pinch = null; }   /* a new gesture: drop any lost fingers */
@@ -2821,9 +2861,30 @@ $("btn-open").addEventListener("click", async function () {
 
   } catch (err) { $("loading").hidden = true; $("setup-err").textContent = err.message; console.error(err); }
 });
-$("btn-setup").addEventListener("click", function () { $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; initRecent(); });
-/* sonar edits apply live, so the panels and the readout catch up on return */
-$("btn-setup-cancel").addEventListener("click", function () { $("setup").hidden = true; if (grid) refreshPanels(); });
+/* What the route and the map depend on from the setup page: the sonar
+   values (applySonar) and the place names. Taken when setup opens, so that
+   "Back to dashboard" rebuilds only if something really changed. */
+function setupKey() {
+  return JSON.stringify([CROSS_DEG, ALONG_DEG, NUM_BEAMS, MAX_RANGE, VEH_MAX_DEPTH, PING_MAX, V_SOUND, vehicleDepth()]);
+}
+function placesKey() { return $("chk-builtin").checked + "|" + JSON.stringify(placesCustom); }
+var setupSnap = null;
+$("btn-setup").addEventListener("click", function () { setupSnap = grid ? { sonar: setupKey(), places: placesKey() } : null; $("setup").hidden = false; $("btn-setup-cancel").hidden = !grid; initRecent(); });
+/* sonar edits apply live, so the panels and the readout catch up on return;
+   when the sonar changed, the route (heat colours, usable %, swath) and a
+   zone plan (line spacing follows the swath) are rebuilt as "Open
+   dashboard" does. Nothing changed: the simulation keeps its progress. */
+$("btn-setup-cancel").addEventListener("click", function () {
+  $("setup").hidden = true;
+  if (!grid) return;
+  applySonar();
+  var snap = setupSnap; setupSnap = null;
+  var sonarChanged = !snap || snap.sonar !== setupKey(), placesChanged = !snap || snap.places !== placesKey();
+  if (placesChanged) applyPlaces();
+  if (sonarChanged) { stopSim(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); }
+  if (sonarChanged || placesChanged) requestDraw();
+  refreshPanels();
+});
 
 /* ── Left tool rail ──────────────────────────────────────────
    The dashboard panels live behind icons now. Opening one widens the
@@ -3419,6 +3480,7 @@ $("n-builtin").textContent = PLACES_BUILTIN.length; loadSonarSession(); buildSon
 document.addEventListener("mbes:auth:ready", function () { cancelRecentDownload(); clearRecentCache(); initRecent(); });
 $("logout-btn").addEventListener("click", function () { cancelRecentDownload(); clearRecentCache(); });   /* a later sign-in, possibly as someone else */
 setPanelHelp(); updateCbar(); buildLegend(); setSizes();
+if (window.matchMedia) { var hoverMq = matchMedia("(hover: none)"); if (hoverMq.addEventListener) hoverMq.addEventListener("change", syncTouchWording); else if (hoverMq.addListener) hoverMq.addListener(syncTouchWording); }
 /* Hooks for the phone layout (mobile-map.js, mobile-sheet.js), which live
    outside this closure. relayout: after the layout around the map changes;
    refreshPanels: after a panel with canvases becomes visible; renderTools:
@@ -3471,7 +3533,7 @@ window.mbesReadAt = function (clientX, clientY, mode) {
     return readAt.apply(this, arguments);
   };
 })();
-window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mode: mode, touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
+window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mw: MW, mh: MH, cssW: cssW, cssH: cssH, viewMode: viewMode, mode: mode, touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 
