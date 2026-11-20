@@ -400,3 +400,32 @@
   }
 
 })();
+
+/* Show / hide password on the sign-in and register screens. One listener for
+   every .pw-toggle; each field is switched on its own, and fields go back to
+   hidden when the screen changes or the form is sent. */
+(function () {
+  function setShown(btn, on) {
+    var input = btn.parentNode.querySelector("input");
+    if (!input) return;
+    input.type = on ? "text" : "password";
+    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-label", on ? "Hide password" : "Show password");
+    btn.title = on ? "Hide password" : "Show password";
+  }
+  function hideAll() {
+    Array.prototype.forEach.call(document.querySelectorAll(".pw-toggle"), function (b) { setShown(b, false); });
+  }
+  document.addEventListener("click", function (e) {
+    var btn = e.target.closest && e.target.closest(".pw-toggle");
+    if (btn) {
+      var input = btn.parentNode.querySelector("input");
+      setShown(btn, btn.getAttribute("aria-pressed") !== "true");
+      if (input) input.focus();
+      return;
+    }
+    /* sending a form or moving between the auth screens hides them again */
+    if (e.target.closest && e.target.closest("#login-btn, #register-btn, #go-login, #go-register, .auth-footer a, .auth-footer button")) hideAll();
+  });
+})();
+
