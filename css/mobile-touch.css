@@ -1,5 +1,8 @@
 /* mobile-touch.css — map touch controls on phones (see js/mobile-touch.js).
-   Nothing shows above 640 px; the crosshair parts show only while the mode
+   The phone layout is (max-width: 640px), (pointer: coarse) and
+   (orientation: portrait) and (max-width: 1100px), i.e. phones and portrait
+   touch tablets; the same list is in mobile-map.css, mobile-sheet.css and
+   the mobile-*.js files. The crosshair parts show only while the mode
    is on (html.mtouch-xhair). Map buttons stay at z-index <= 20, under the
    sheet (30-40), menus (50) and toasts. */
 
@@ -11,12 +14,14 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --mtouch-go-fg: #04211c; } }
 :root[data-theme="dark"] { --mtouch-go-fg: #04211c; }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   /* round button under the Layers button (#right sits 58 px down, 46 px tall) */
   .mmap-on .mtouch-fab {
     display: grid; position: absolute; z-index: 20; top: 114px;
     right: max(12px, env(safe-area-inset-right, 0px)); width: 46px; height: 46px;
   }
+  /* while the 3D panel is open (it starts at 114 px), sit beside Layers */
+  .mmap-on:has(#v3d:not([hidden])) .mtouch-fab { top: 58px; right: calc(max(12px, env(safe-area-inset-right, 0px)) + 54px); }
   .mmap-on .mtouch-fab[aria-pressed="true"] { background: var(--mtouch-go); color: var(--mtouch-go-fg); border-color: var(--mtouch-go); }
   .mmap-on .mtouch-fab:active { transform: scale(.96); }
 
@@ -75,7 +80,65 @@
   @keyframes mtouch-rise { from { opacity: 0; transform: translateY(8px); } }
 }
 
-@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce) {
   .mtouch-xhair .mtouch-bar { animation: none; }
   .mmap-on .mtouch-fab:active, .mtouch-row button:not(:disabled):active { transform: none; }
+}
+
+/* Landscape touch tablets (and large touch screens) keep the desktop
+   layout, with finger-sized targets: at least 44 x 44 px. Sizes grow with
+   min-width/height; the small round buttons (ⓘ, ×, −, the theme switch,
+   the sim chip) keep their look and get an invisible 44 px hit area from
+   ::after. Portrait tablets get the phone layout instead (above). */
+@media (pointer: coarse) and (min-width: 641px) and (orientation: landscape), (pointer: coarse) and (min-width: 1101px) {
+  html:not(.mmap-on) #toolpanels { width: 300px; }
+  html:not(.mmap-on) .rail-btn { width: 44px; height: 44px; }
+
+  /* Survey controls */
+  html:not(.mmap-on) .sc-play { height: 44px; }
+  html:not(.mmap-on) .ibtn, html:not(.mmap-on) .ibtn.solid { width: 44px; height: 44px; }
+  html:not(.mmap-on) .sc-tools { gap: 0; }
+  html:not(.mmap-on) .wp-count { height: 44px; min-width: 44px; justify-content: center; }
+  html:not(.mmap-on) #panel .sv { min-height: 44px; justify-content: center; }
+
+  /* Map layers toolbar */
+  html:not(.mmap-on) #layers .ib { width: 44px; height: 44px; border-radius: 15px; }
+  html:not(.mmap-on) #layers.layers-bar { padding: 4px; }
+
+  /* segmented pills: the pill itself is the target */
+  html:not(.mmap-on) .seg { padding: 0; }
+  html:not(.mmap-on) .seg button { min-height: 44px; padding-left: 14px; padding-right: 14px; }
+  html:not(.mmap-on) #v3d .seg button { padding-left: 10px; padding-right: 10px; }
+
+  /* 3D panel */
+  html:not(.mmap-on) #v3d #btn-3d-big, html:not(.mmap-on) #v3d #btn-3d-close { min-width: 44px; min-height: 44px; font-size: 14px; }
+  html:not(.mmap-on) #v3d .mini input { height: 44px; min-width: 62px; }   /* room for "auto" even when the panel is narrow */
+
+  /* other buttons and fields */
+  html:not(.mmap-on) .btn { min-height: 44px; }
+  html:not(.mmap-on) #topbar .btn, html:not(.mmap-on) #btn-setup, html:not(.mmap-on) #logout-btn { min-height: 44px; }
+  html:not(.mmap-on) #legend-dock .lg-chip { min-height: 44px; }
+
+  /* small round buttons: same look, 44 px invisible hit area */
+  html:not(.mmap-on) .card-min, html:not(.mmap-on) .card-x { position: relative; }
+  html:not(.mmap-on) .card-min::after, html:not(.mmap-on) .card-x::after,
+  html:not(.mmap-on) #sim-chip .sc-stop::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+  }
+  html:not(.mmap-on) #sim-chip .sc-stop, html:not(.mmap-on) #sim-chip .sc-finish { position: relative; }
+  html:not(.mmap-on) #sim-chip .sc-finish::after,
+  html:not(.mmap-on) #theme-btn::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%);
+  }
+  /* ⓘ: the circle stays 16 px. Its overflow is clipped (the letter is
+     hidden by text-indent), so clip with a margin instead of hiding: the
+     44 px ::after then still takes the taps. (Measured: same position as
+     with overflow:hidden everywhere but the setup title, fixed below.) */
+  html:not(.mmap-on) .info { overflow: clip; overflow-clip-margin: 14px; }
+  html:not(.mmap-on) .setup-card h1 .info { vertical-align: -5px; }
+  html:not(.mmap-on) .info::after {
+    content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px;
+    transform: translate(-50%, -50%); border-radius: 50%;
+  }
 }

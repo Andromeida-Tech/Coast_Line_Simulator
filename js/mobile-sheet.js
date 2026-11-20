@@ -1,6 +1,7 @@
 /* mobile-sheet.js — phone layout: bottom tab bar + bottom sheet.
    ─────────────────────────────────────────────────────────────────
-   On screens up to 640 px wide the left tool rail goes away. A tab bar
+   In the phone layout (PHONE_MQ: phones, portrait touch tablets) the left
+   tool rail goes away. A tab bar
    at the bottom (Controls, Mission, Readout, Coast, Views) opens one
    panel at a time in a bottom sheet that snaps to three heights:
      peek  ~150 px  — the title and the first controls
@@ -27,7 +28,9 @@
    Summary at full height by itself. */
 (function () {
   "use strict";
-  var MQ = window.matchMedia("(max-width: 640px)");
+  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
+  var MQ = window.matchMedia(PHONE_MQ);
   var TABS = [
     { id: "panel",     label: "Controls", cards: ["panel", "wp-card"], icon: '.rail-btn[data-panel="panel"]' },
     { id: "mission",   label: "Mission",  cards: ["mission"],          icon: '.rail-btn[data-panel="mission"]' },

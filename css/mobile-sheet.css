@@ -1,10 +1,12 @@
 /* mobile-sheet.css — phone layout: bottom tab bar + bottom sheet.
-   See the header in mobile-sheet.js. Only applies at max-width 640px;
-   the sheet and tab bar do not exist visually on wider screens. */
+   See the header in mobile-sheet.js. Only applies in the phone layout:
+   (max-width: 640px), (pointer: coarse) and (orientation: portrait) and
+   (max-width: 1100px) — phones and portrait touch tablets; the sheet and
+   tab bar do not exist visually otherwise. */
 
 .msheet, .msheet-tabs { display: none; }
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   /* the left rail is replaced by the tab bar */
   #leftdock { display: none !important; }
 
@@ -108,7 +110,7 @@
   .msheet-body .ibtn.solid { width: 48px; height: 48px; border-radius: 14px; }
   .msheet-body .ibtn svg { width: 19px; height: 19px; }
   .msheet-body .sc-tools { margin: 0 -6px; }
-  .msheet-body .wp-count { height: 40px; padding: 0 12px 0 10px; font-size: 13px; }
+  .msheet-body .wp-count { height: 44px; padding: 0 12px 0 10px; font-size: 13px; }
   .msheet-body .wp-count svg { width: 15px; height: 15px; }
   .msheet-body .sc-vals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .msheet-body .sv { min-height: 52px; padding: 7px 2px; justify-content: center; }
@@ -133,7 +135,7 @@
 }
 
 /* setup (and sign-in) cover the dashboard: no tabs there */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   body:has(#setup:not([hidden])) .msheet,
   body:has(#setup:not([hidden])) .msheet-tabs,
   #app-root[hidden] .msheet, #app-root[hidden] .msheet-tabs { display: none; }
@@ -146,7 +148,7 @@
 
 /* Integration: at peek height the sheet shows the title and the Simulate
    row (as in the mock); the region line is already in the top bar. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   .msheet-body > #panel > .sc-actions { order: 1; }
   .msheet-body > #panel > :not(h2):not(.sc-actions) { order: 2; }
   .msheet-body > #panel > #region-name { display: none; }
@@ -156,7 +158,7 @@
 /* ── Mission: Planner | Summary in one full-height sheet ──────────
    #ms-sbody lives in .msheet-msum on phones; the floating summary card
    is not needed there (app.js still toggles its hidden attribute). */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   html.msheet-on #map-wrap #ms-summary, html.msheet-on #ms-summary:not([hidden]) { display: none !important; }
 
   .msheet-body > #mission > h2 { justify-content: space-between; }
@@ -227,9 +229,16 @@
 /* Integration: with the sheet at full height, notifications move from the
    top (where they would cover the sheet's title, switch and first tiles) to
    just above the tab bar. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   html:has(#msheet[data-snap="full"]) #toasts {
     top: auto; bottom: calc(64px + env(safe-area-inset-bottom, 0px) + 10px);
     flex-direction: column-reverse;
   }
+}
+
+/* Portrait tablets (phone layout, wider than a phone): the sheet keeps the
+   full width, its content stays in a readable centred column. */
+@media (pointer: coarse) and (orientation: portrait) and (min-width: 641px) and (max-width: 1100px) {
+  .msheet-body { padding-left: max(24px, calc((100% - 680px) / 2)); padding-right: max(24px, calc((100% - 680px) / 2)); }
+  .msheet-tab { font-size: 12px; }
 }

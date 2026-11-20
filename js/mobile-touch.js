@@ -1,7 +1,7 @@
 /* mobile-touch.js — map touch controls on phones, part 3 of the phone layout.
    Works with mobile-touch.css. Pinch-zoom, two-finger pan and the bigger
    zone-corner handles live in app.js (the #cv-ui pointer handlers); this file
-   adds the crosshair placement mode (phones only, <= 640 px):
+   adds the crosshair placement mode (phone layout only, PHONE_MQ):
      - a round button under the Layers button toggles it;
      - a fixed crosshair sits in the middle of the free map area (between the
        stats strip and the top of the bottom sheet, --m-sheet-h), with a glass
@@ -14,7 +14,9 @@
    finger would hide the spot. The hint in the bar says so. */
 (function () {
   "use strict";
-  var MQ = window.matchMedia("(max-width: 640px)");
+  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
+  var MQ = window.matchMedia(PHONE_MQ);
   var $ = function (id) { return document.getElementById(id); };
   var ui = null, active = false, raf = 0, last = "";
 

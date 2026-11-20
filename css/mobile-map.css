@@ -1,9 +1,12 @@
-/* mobile-map.css — phone layout, part 1: "map first" (portrait, <= 640 px).
-   See the header of mobile-map.js. Nothing here applies above 640 px, and
+/* mobile-map.css — phone layout, part 1: "map first" (phones, and portrait
+   touch tablets: (max-width: 640px), (pointer: coarse) and (orientation:
+   portrait) and (max-width: 1100px); the same list is in mobile-sheet.css,
+   mobile-touch.css and the mobile-*.js files). Nothing here applies
+   outside it, and
    the rules that hide desktop controls also need html.mmap-on (set by the
    script), so the desktop controls stay usable if the script fails. */
 
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   :root {
     --mmap-top: calc(52px + env(safe-area-inset-top, 0px));   /* top bar */
     --mmap-glass: linear-gradient(color-mix(in srgb, var(--glass) 66%, transparent), color-mix(in srgb, var(--glass) 66%, transparent)), var(--glass-floor);
@@ -39,7 +42,7 @@
   .mmap-round svg { width: 21px; height: 21px; display: block; }
   .mmap-round:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .mmap-round[aria-expanded="true"] { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .mmap-more { width: 42px; height: 42px; }
+  .mmap-more { width: 44px; height: 44px; }
 
   /* ⋯ menu: hangs from the top bar (inside its z-index 80 layer) */
   .mmap-menu {
@@ -159,27 +162,51 @@
   @keyframes mmap-pop { from { opacity: 0; transform: scale(.96); } }
 }
 
-@media (max-width: 640px) and (prefers-reduced-motion: reduce) {
+@media (max-width: 640px) and (prefers-reduced-motion: reduce), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) and (prefers-reduced-motion: reduce) {
   .mmap-menu, .mmap-on body.mmap-layers-open #layers.layers-bar, .mmap-on body.mmap-legend-open #legend-dock .legend-strip { animation: none; }
 }
 
 /* Integration: the 3D view and the Mission summary float over the map on
    phones too. Give them the screen width under the stats strip, above the
    legend chip and below the sheet; they stay draggable by their title bar. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   #v3d:not(.big):not(.moved), #ms-summary:not(.moved) {
     left: 10px !important; right: 10px !important; width: auto; top: 108px; bottom: auto;
   }
+  /* the 3D panel starts under the Layers button (map top 58-104); the
+     crosshair button moves beside Layers while it is open (mobile-touch.css) */
+  #v3d:not(.big):not(.moved) { top: 114px; }
   #v3d:not(.big), #ms-summary { z-index: 25; }
-  #v3d:not(.big) { height: min(44vh, 360px); min-height: 220px; }
+  #v3d:not(.big) { height: min(54vh, 440px); min-height: 260px; max-height: none; }
+  /* the desktop rules (styles.css, min-width 641px) also reach portrait tablets */
+  #v3d { min-width: 0; max-width: none; }
   #ms-summary { max-height: calc(100vh - var(--m-sheet-h, 64px) - 130px); }
-  #v3d.big { left: 10px; right: 10px; top: 108px; bottom: calc(var(--m-sheet-h, 64px) + 10px); height: auto; z-index: 25; }
+  #v3d.big { left: 10px; right: 10px; top: 114px; bottom: calc(var(--m-sheet-h, 64px) + 10px); height: auto; z-index: 25; }
+  /* finger-sized 3D controls */
+  #v3d .head { row-gap: 6px; }
+  #v3d #btn-3d-big, #v3d #btn-3d-close { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 16px; border-radius: 12px; }
+  #v3d .mini input { height: 44px; min-width: 64px; font-size: 16px; border-radius: 12px; }
+  #v3d .seg button { min-height: 40px; padding: 0 12px; font-size: 12.5px; }
+  /* the title's ⓘ: same 16 px circle, a 44 px hit area (clip, not hide,
+     so the ::after can reach outside the circle) */
+  #v3d .head h3 .info { overflow: clip; overflow-clip-margin: 14px; }
+  #v3d .head h3 .info::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); border-radius: 50%; }
+}
+/* phone width: title with ⤢ ✕ on the first row, the settings under it */
+@media (max-width: 640px) {
+  #v3d .head h3 { flex: 1 1 auto; order: -2; min-width: 0; }
+  #v3d .head #btn-3d-big, #v3d .head #btn-3d-close { order: -1; }
+  #v3d .head .seg { flex: 1 1 100%; display: flex; }
+  #v3d .head .seg button { flex: 1; }
+  #v3d .mini .info { display: none; }
+  #v3d .mini { flex: 1 1 0; gap: 8px; }
+  #v3d .mini input { flex: 1; width: auto; min-width: 0; }
 }
 
 
 /* No top-edge progress bar or progress chip on phones: the Simulate/Stop
    button in the sheet fills up instead, and the "complete / stopped"
    notifications still appear when a run ends. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px) {
   #sim-edge, #sim-chip { display: none !important; }
 }

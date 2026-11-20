@@ -1,4 +1,4 @@
-/* mobile-map.js — phone layout, part 1: "map first" (portrait, <= 640 px).
+/* mobile-map.js — phone layout, part 1: "map first" (phones and portrait touch tablets, PHONE_MQ).
    Works with mobile-map.css. On phones it
      - turns the top bar into a compact one: "Coastline" + region name, and a
        round ⋯ button whose menu holds the existing theme switch, Setup,
@@ -8,11 +8,14 @@
      - folds the Map layers toolbar into one round button that opens the same
        buttons as a labelled vertical menu;
      - folds the legend strip into a "Legend" chip that expands on tap.
-   Everything moved is put back exactly where it was above 640 px. The bottom
+   Everything moved is put back exactly where it was when PHONE_MQ stops
+   matching (wider screen, or a tablet turned to landscape). The bottom
    sheet and tab bar are mobile-sheet.js; it publishes --m-sheet-h. */
 (function () {
   "use strict";
-  var MQ = window.matchMedia("(max-width: 640px)");
+  /* phone layout: phones, and portrait touch tablets (same list in mobile-*.css) */
+  var PHONE_MQ = "(max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px)";
+  var MQ = window.matchMedia(PHONE_MQ);
   var $ = function (id) { return document.getElementById(id); };
   var on = false;
   var parked = [];          /* [element, comment marker] for every moved node */

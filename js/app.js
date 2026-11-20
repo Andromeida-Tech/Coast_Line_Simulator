@@ -372,8 +372,26 @@ function drawUi() {
   var dark = isDark(), ink = dark ? "#e6f1f7" : "#0b1c2c", halo = dark ? "rgba(8,14,18,0.88)" : "rgba(255,255,255,0.88)";
   function ht(text, x, y, align, font) { c.font = font; c.textAlign = align; c.lineWidth = 3.5; c.lineJoin = "round"; c.strokeStyle = halo; c.strokeText(text, x, y); c.fillStyle = ink; c.fillText(text, x, y); }
   function onScr(x, y, m) { return x > -m && y > -m && x < cssW + m && y < cssH + m; }
+  /* waypoint and distance labels win over place names: their boxes are
+     reserved first, so a place label that would sit on one is skipped */
+  var ct = coastTarget(), keep = [];
   if (showLabels) {
-    var placed = [], gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
+    c.font = "600 10px 'Geist Mono', ui-monospace, monospace";
+    waypoints.forEach(function (w, k) {
+      if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
+      var q = toScr(w.mx, w.my); keep.push([q[0] - 6, q[1] - 8, q[0] + 10 + c.measureText("WP" + (k + 1)).width, q[1] + 7]);
+    });
+    if (ct && ct.d > 0.05) {
+      var ka = mp(ct.clon, ct.clat), kb = mp(ct.lon, ct.lat), qa = toScr(ka[0], ka[1]), qb = toScr(kb[0], kb[1]);
+      if (Math.hypot(qb[0] - qa[0], qb[1] - qa[1]) > 46) {
+        c.font = "600 11px 'Geist Mono', ui-monospace, monospace";
+        var kw = c.measureText(kmf(ct.d) + " km").width / 2 + 3, kx = (qa[0] + qb[0]) / 2, ky = (qa[1] + qb[1]) / 2 - 7;
+        keep.push([kx - kw, ky - 12, kx + kw, ky + 5]);
+      }
+    }
+  }
+  if (showLabels) {
+    var placed = keep.slice(), gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
     function freeBox(x0, y0, x1, y1) { for (var k = 0; k < placed.length; k++) { var r = placed[k]; if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false; } placed.push([x0, y0, x1, y1]); return true; }
     PLACES.forEach(function (t) {
       var rk = t.rank || 2;
@@ -420,7 +438,6 @@ function drawUi() {
     c.fillStyle = "#ffffff"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[0] + v.ux * 14, p[1] + v.uy * 14); c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.stroke();
   }
-  var ct = coastTarget();
   if (ct && ct.d > 0.05) {
     var ca = mp(ct.clon, ct.clat), cb = mp(ct.lon, ct.lat), pa = toScr(ca[0], ca[1]), pb = toScr(cb[0], cb[1]);
     c.lineCap = "round"; c.lineWidth = 4.5; c.strokeStyle = "rgba(6,13,22,0.75)"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
@@ -640,8 +657,16 @@ function drawCoast() {
 
 /* ---------- 3D view of the surveyed patch ---------- */
 var cv3 = $("cv-3d"), v3 = { az: 205 * Math.PI / 180, el: 40 * Math.PI / 180, dist: 1, mode: "follow", queued: false, drag: null, closed: false };
+/* touch screens pinch where a mouse scrolls */
+var coarse3d = window.matchMedia ? window.matchMedia("(pointer: coarse)") : { matches: false };
+function hint3d() { return coarse3d.matches ? "drag to rotate, pinch to zoom" : "drag to rotate, scroll to zoom"; }
+(function () {
+  var t = document.querySelector("#v3d .head h3 .info-text");
+  function upd() { if (t) t.textContent = coarse3d.matches ? "Drag to rotate \u00b7 pinch to zoom \u00b7 double-tap to reset." : "Drag to rotate \u00b7 scroll to zoom \u00b7 double-click to reset."; }
+  upd(); if (coarse3d.addEventListener) coarse3d.addEventListener("change", function () { upd(); request3d(); });
+})();
 function request3d() { if ($("v3d").hidden || v3.queued) return; v3.queued = true; requestAnimationFrame(draw3d); }
-function open3d(on) { $("v3d").hidden = !on; var b = $("btn-3d"); b.setAttribute("aria-pressed", String(on)); b.title = on ? "Hide the 3D patch view" : "3D patch view"; if (on) request3d(); }
+function open3d(on) { $("v3d").hidden = !on; var b = $("btn-3d"); b.setAttribute("aria-pressed", String(on)); b.title = on ? "Hide the 3D patch view" : "3D patch view"; placeLegend(); if (on) request3d(); }
 function set3dMode(m) { v3.mode = m; $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole"); request3d(); }
 function rgbOf(s) { var m = s.match(/\d+/g); return [+m[0], +m[1], +m[2]]; }
 var LX = -0.45, LY = -0.35, LZ = 0.82;
@@ -766,12 +791,26 @@ function draw3d() {
   ctx.strokeStyle = "#e6f1f7"; ctx.fillStyle = "#e6f1f7"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0 + 18 * ry / nl, cy0 - 18 * uy / nl); ctx.stroke();
   ctx.textAlign = "center"; ctx.fillText("N", cx0 + 28 * ry / nl, cy0 - 28 * uy / nl + 3);
 
-  lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m" + (widen > 1.2 ? " · strip drawn ×" + widen.toFixed(0) + " wider than the real swath" : "") + " · drag to rotate, scroll to zoom";
+  lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m" + (widen > 1.2 ? " · strip drawn ×" + widen.toFixed(0) + " wider than the real swath" : "") + " · " + hint3d();
+  lab.title = lab.textContent;
 }
-cv3.addEventListener("pointerdown", function (e) { cv3.setPointerCapture(e.pointerId); v3.drag = { x: e.clientX, y: e.clientY, az: v3.az, el: v3.el }; });
-cv3.addEventListener("pointermove", function (e) { if (!v3.drag) return; v3.az = v3.drag.az - (e.clientX - v3.drag.x) * 0.008; v3.el = clamp(v3.drag.el + (e.clientY - v3.drag.y) * 0.006, 0.12, 1.5); request3d(); });
-cv3.addEventListener("pointerup", function () { v3.drag = null; });
-cv3.addEventListener("pointercancel", function () { v3.drag = null; });
+/* one finger or the mouse rotates; two fingers pinch to zoom */
+var p3 = {};
+function pinch3() { var k = Object.keys(p3); return k.length < 2 ? 0 : Math.hypot(p3[k[0]].x - p3[k[1]].x, p3[k[0]].y - p3[k[1]].y) || 1; }
+cv3.addEventListener("pointerdown", function (e) {
+  try { cv3.setPointerCapture(e.pointerId); } catch (_) {}
+  p3[e.pointerId] = { x: e.clientX, y: e.clientY };
+  if (Object.keys(p3).length >= 2) { v3.drag = null; v3.pinch = { d: pinch3(), dist: v3.dist }; }
+  else { v3.pinch = null; v3.drag = { x: e.clientX, y: e.clientY, az: v3.az, el: v3.el }; }
+});
+cv3.addEventListener("pointermove", function (e) {
+  if (p3[e.pointerId]) { p3[e.pointerId].x = e.clientX; p3[e.pointerId].y = e.clientY; }
+  if (v3.pinch) { var d = pinch3(); if (d) { v3.dist = clamp(v3.pinch.dist * v3.pinch.d / d, 0.25, 4); request3d(); } return; }
+  if (!v3.drag) return; v3.az = v3.drag.az - (e.clientX - v3.drag.x) * 0.008; v3.el = clamp(v3.drag.el + (e.clientY - v3.drag.y) * 0.006, 0.12, 1.5); request3d();
+});
+function end3(e) { delete p3[e.pointerId]; v3.drag = null; v3.pinch = null; }
+cv3.addEventListener("pointerup", end3);
+cv3.addEventListener("pointercancel", end3);
 cv3.addEventListener("wheel", function (e) { e.preventDefault(); v3.dist = clamp(v3.dist * Math.exp(e.deltaY * 0.0012), 0.25, 4); request3d(); }, { passive: false });
 cv3.addEventListener("dblclick", function () { v3.az = 205 * Math.PI / 180; v3.el = 40 * Math.PI / 180; v3.dist = 1; request3d(); });
 
@@ -1587,7 +1626,7 @@ $("drawer").addEventListener("pointerdown", function (e) { if (e.target === $("d
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("drawer").hidden = true; });
 $("btn-3d").addEventListener("click", function () { v3.closed = !$("v3d").hidden; open3d($("v3d").hidden); });
 $("btn-3d-close").addEventListener("click", function () { v3.closed = true; open3d(false); });
-$("btn-3d-big").addEventListener("click", function () { if (v3dMove) v3dMove.reset(); var b = $("v3d").classList.toggle("big"); $("btn-3d-big").title = b ? "Shrink the 3D panel" : "Make the 3D panel fill the map area"; request3d(); });
+$("btn-3d-big").addEventListener("click", function () { if (v3dMove) v3dMove.reset(); var b = $("v3d").classList.toggle("big"); $("btn-3d-big").title = b ? "Shrink the 3D panel" : "Make the 3D panel fill the map area"; placeLegend(); request3d(); });
 $("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); });
 $("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
 $("inp-span").addEventListener("input", request3d);
@@ -2792,16 +2831,73 @@ function syncDockOffset() {
    only when its box would actually overlap the open tool panels, and
    narrows down to its minimum width before giving up (then it stays put,
    drawn above them). Phones lay it out in mobile-map.css instead. */
-var LEGEND_GAP = 12, LEGEND_MAX_W = 500;
+var LEGEND_GAP = 12, LEGEND_MAX_W = 500, V3D_MIN_W = 340;
+function visEl(el) { return !!el && !el.hidden && el.offsetParent !== null; }
+/* The 3D panel (desktop) runs from the left dock to the map's right edge,
+   or to the Side views card while that is open (CSS). If even its minimum
+   width does not fit there, it starts further left, over the map, rather
+   than shrinking: --v3d-left. */
+function place3d() {
+  var v = $("v3d");
+  if (!v) return;
+  var phone = window.matchMedia("(max-width: 640px)").matches || document.documentElement.classList.contains("mmap-on");
+  if (phone || v.hidden) { wrap.style.removeProperty("--v3d-left"); return; }
+  var w = wrap.getBoundingClientRect(), sv = $("sv-panel"), rail = $("toolrail");
+  var lo = parseFloat(getComputedStyle(wrap).getPropertyValue("--left-offset")) || 76;
+  var hi = visEl(sv) ? sv.getBoundingClientRect().left - w.left - 10 : w.width - 10;
+  var floor = visEl(rail) ? rail.getBoundingClientRect().right - w.left + 10 : 10;
+  var ly = $("layers");
+  wrap.style.setProperty("--v3d-big-top", (visEl(ly) ? Math.round(ly.getBoundingClientRect().bottom - w.top + 10) : 10) + "px");
+  if (hi - lo >= V3D_MIN_W) wrap.style.removeProperty("--v3d-left");
+  else wrap.style.setProperty("--v3d-left", Math.round(Math.max(floor, hi - V3D_MIN_W)) + "px");
+}
+/* While the 3D panel sits at the bottom of the map, the legend folds into
+   a small chip at the bottom-left; a click opens the strip above it. */
+var legendChip = null;
+function ensureLegendChip(dock) {
+  if (legendChip) return legendChip;
+  legendChip = document.createElement("button");
+  legendChip.type = "button"; legendChip.className = "lg-chip";
+  legendChip.setAttribute("aria-expanded", "false");
+  legendChip.title = "Show the map legend";
+  legendChip.innerHTML = '<span class="lg-chip-bar" aria-hidden="true"></span>Legend';
+  legendChip.addEventListener("click", function () {
+    var open = dock.classList.toggle("lg-open");
+    legendChip.setAttribute("aria-expanded", String(open));
+    legendChip.title = open ? "Fold the map legend" : "Show the map legend";
+    placeLegend();
+  });
+  document.addEventListener("pointerdown", function (e) {
+    if (dock.classList.contains("lg-open") && !dock.contains(e.target)) { dock.classList.remove("lg-open"); legendChip.setAttribute("aria-expanded", "false"); legendChip.title = "Show the map legend"; }
+  });
+  dock.appendChild(legendChip);
+  return legendChip;
+}
 function placeLegend() {
+  place3d();
   var dock = $("legend-dock"), strip = dock && dock.querySelector(".legend-strip");
   if (!dock || !strip) return;
-  function clear() { dock.style.left = dock.style.right = dock.style.width = ""; }
+  function clear() { dock.style.left = dock.style.right = dock.style.width = dock.style.bottom = ""; dock.classList.remove("lg-compact", "lg-open"); }
   if (window.matchMedia("(max-width: 640px)").matches || document.documentElement.classList.contains("mmap-on")) return clear();
+  var w = wrap.getBoundingClientRect(), v3 = $("v3d");
+  var vis = visEl;
+  if (vis(v3) && !v3.classList.contains("big") && !v3.classList.contains("moved")) {
+    var chip = ensureLegendChip(dock), vr = v3.getBoundingClientRect(), tp0 = $("toolpanels");
+    dock.classList.add("lg-compact");
+    var cw = chip.offsetWidth || 96, ch = chip.offsetHeight || 32;
+    /* bottom-left corner, above the scale bar; else just above the 3D panel */
+    var cx = 10, cb = 40, ok = cx + cw + LEGEND_GAP <= vr.left - w.left;
+    if (ok && vis(tp0)) { var tr = tp0.getBoundingClientRect(); if (tr.left - w.left < cx + cw && tr.bottom > w.bottom - cb - ch - LEGEND_GAP) ok = false; }
+    if (!ok) { cx = Math.max(10, vr.left - w.left); cb = w.bottom - vr.top + 8; }
+    dock.style.right = "auto";
+    dock.style.left = Math.round(cx) + "px";
+    dock.style.bottom = Math.round(cb) + "px";
+    dock.style.width = Math.round(Math.max(Math.min(300, w.width - cx - 10), Math.min(LEGEND_MAX_W, w.width - cx - 10))) + "px";
+    return;
+  }
+  dock.classList.remove("lg-compact", "lg-open"); dock.style.bottom = "";
   var s = strip.getBoundingClientRect();
   if (!s.height) return;                         /* hidden (big 3D view) */
-  var w = wrap.getBoundingClientRect();
-  function vis(el) { return el && !el.hidden && el.offsetParent !== null; }
   function hits(r) { return r.width > 0 && r.top < s.bottom + LEGEND_GAP && r.bottom > s.top - LEGEND_GAP; }
   var rail = $("toolrail"), tp = $("toolpanels"), sv = $("sv-panel");
   var lo = (vis(rail) ? rail.getBoundingClientRect().right : w.left) + LEGEND_GAP;
@@ -2838,6 +2934,8 @@ function placeLegend() {
     if ($("toolpanels")) mo.observe($("toolpanels"), { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
   }
   setTimeout(placeLegend, 0);
+  /* the 3D canvas follows its panel's size */
+  if (window.ResizeObserver && $("cv-3d")) new ResizeObserver(function () { request3d(); }).observe($("cv-3d"));
 })();
 
 function renderTools() {
