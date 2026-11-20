@@ -166,9 +166,21 @@
     var sbody = $("ms-sbody"); if (sbody && on) sbody.hidden = !got;
     msub.textContent = zm ? "Survey zone" + (msCorners ? " · " + msCorners + " corner" + (msCorners > 1 ? "s" : "") : "") : "Waypoints";
   }
+  /* On phones the sheet holds both the planner and the summary, so its
+     title reads "Mission" (the tab's name); desktop keeps "Mission planner". */
+  var msTitleNode = null, msTitleOrig = null;
+  function msTitle(on) {
+    var h2 = $("mission") && $("mission").querySelector(":scope > h2");
+    if (on) {
+      var t = h2 && h2.firstChild;
+      if (t && t.nodeType === 3 && msTitleNode !== t) { msTitleNode = t; msTitleOrig = t.textContent; }
+      if (msTitleNode) msTitleNode.textContent = "Mission";
+    } else if (msTitleNode) { msTitleNode.textContent = msTitleOrig; msTitleNode = null; }
+  }
   function msEnter() {
     var mis = $("mission"), sbody = $("ms-sbody"), h2 = mis && mis.querySelector(":scope > h2");
     if (!mis || !mseg) return;
+    msTitle(true);
     if (h2) { h2.parentNode.insertBefore(mseg, h2.nextSibling); h2.appendChild(msub); }
     else mis.insertBefore(mseg, mis.firstChild);
     mis.appendChild(msum);
@@ -180,6 +192,7 @@
   }
   function msLeave() {
     var mis = $("mission"), sbody = $("ms-sbody");
+    msTitle(false);
     if (sbody && msPlace && msPlace.parentNode) { msPlace.parentNode.insertBefore(sbody, msPlace.nextSibling); sbody.hidden = false; }
     [mseg, msum, msub].forEach(function (n) { if (n && n.parentNode) n.parentNode.removeChild(n); });
     if (mis) mis.classList.remove("msheet-sum");
