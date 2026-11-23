@@ -1142,6 +1142,19 @@ input[type=number]:focus, select.sel:focus {
   -webkit-backdrop-filter: var(--card-backdrop) blur(14px); backdrop-filter: var(--card-backdrop) blur(14px);
 }
 .drawer-card h3 { font: 700 14px/1.3 var(--font); letter-spacing: -.01em; }
+/* a thin rounded scroll bar that stays clear of the 20px corners, instead
+   of the browser's wide grey bar with arrows running into them */
+.drawer-card::-webkit-scrollbar { width: 12px; }
+.drawer-card::-webkit-scrollbar-button { display: none; height: 0; }
+.drawer-card::-webkit-scrollbar-track { background: transparent; margin: 20px 0; }
+.drawer-card::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--fg) 24%, transparent); border-radius: 99px;
+  border: 4px solid transparent; background-clip: padding-box;
+}
+.drawer-card::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--fg) 38%, transparent); }
+@supports not selector(::-webkit-scrollbar) {
+  .drawer-card { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 24%, transparent) transparent; }
+}
 .drawer-head h2 { font: 700 17px/1.2 var(--font); letter-spacing: -.02em; text-transform: none; color: var(--fg); }
 /* measured: the bold 15px card titles need the ⓘ 2px lower to centre on their capitals */
 .card h2 .info, #v3d .head h3 .info { top: 2px; }
