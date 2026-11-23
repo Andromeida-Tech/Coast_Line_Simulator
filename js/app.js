@@ -981,12 +981,14 @@ function refreshPanels() {
 function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
 
 /* ---------- Mission planner (survey zone → pattern → numbers) ---------- */
-var mode = "view", planMode = "wp", viewPin = null, viewHintShown = false, zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
+var mode = "view", planMode = "wp", msStale = false, viewPin = null, zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
 var D2R = Math.PI / 180, PAT = { lawn: "Lawnmower", cross: "Lawnmower + cross-lines", spiral: "Spiral inward", perim: "Perimeter only" };
 /* mode: what a click on the map does: "view" (read the spot), "wp" (Route:
    add a waypoint) or "zone" (add a zone corner). planMode: the last of "wp"
    and "zone" chosen, so the zone plan stays on show while in View.
-   viewPin: the spot read by the last View click (a ring on the map). */
+   viewPin: the spot read by the last View click (a ring on the map).
+   msStale: a setting changed, or the waypoints were edited, while the zone
+   plan was not on show, so the closed zone's pattern must be rebuilt. */
 function zonePlan() { return mode === "zone" || (mode === "view" && planMode === "zone"); }
 var VIEW_MSG = "<b>Click</b> the map to read a spot. Choose <b>Route</b> to add waypoints, or <b>Zone</b> to plan a survey area. <b>Drag</b> to pan, <b>scroll</b> to zoom. The yellow line runs from the nearest coast to the cursor.";
 var VIEW_MSG_TOUCH = "<b>Tap</b> the map to read a spot. Choose <b>Route</b> to add waypoints, or <b>Zone</b> to plan a survey area. <b>Drag</b> to pan, <b>pinch</b> to zoom. The yellow line runs from the nearest coast to the spot.";
@@ -998,7 +1000,7 @@ var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or m
 /* the one-line hint in the Mission planner ("Zone set" starts the closed
    text: mobile-sheet.js looks for it) */
 function msHintText() {
-  if (zoneClosed) return "Zone set. Drag a corner to reshape it, or change the options below.";
+  if (zoneClosed) return mode === "zone" ? "Zone set. Drag a corner to reshape it, or change the options below." : "Zone set. Choose Zone to reshape it, or change the options below.";
   var t = noHover();
   if (mode === "view") return zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed. Choose Zone to place more." : "Choose Zone, then " + (t ? "tap" : "click") + " the map to place the corners of the survey zone.";
   if (!zone.length) return (t ? "Tap" : "Click") + " the map to place the corners of the survey zone.";
@@ -1302,10 +1304,10 @@ function msMetrics(path, F, M) {
     avgSwath: lineLen ? gross / lineLen : 0, avgLine: path.passes ? lineLen / path.passes : 0 };
 }
 function missionRegen() {
-  clearTimeout(msTimer);
+  clearTimeout(msTimer); msStale = false;
   if (!(zonePlan() && zoneClosed && zone.length >= 3 && grid)) { mission = null; renderMission(); return; }
   var F = msFrame(), P = F.pts, A = Math.abs(polyArea(P));
-  if (A < 2000) { mission = { err: "The zone is too small (under 2,000 m²)." }; renderMission(); return; }
+  if (A < 2000) { mission = { err: "The zone is too small (under 2,000 m²)." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
   var vd = vehicleDepth(), speed = vehicleSpeed(), samp = msSamples(F, P, vd, speed), ov = num("ms-overlap", 20, 0, 80) / 100;
   if (!samp.ok) { mission = { err: "No part of this zone can be surveyed: it is land, shallower than the vehicle depth (" + vd + " m), or beyond the sonar range. Move the zone or change the Depth setting." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
   var basis = $("ms-space").value, manual = num("ms-space-m", 30, 2, 2000), refSw = basis === "p10" ? pct(samp.sw, 0.1) : pct(samp.sw, 0.5), spacing, warn = [];
@@ -1341,10 +1343,12 @@ function setMode(m) {
   mode = m; if (m !== "view") planMode = m; viewPin = null; setPanelHelp(); mbesNotifyDrop("flash");
   $("btn-mode-view").setAttribute("aria-pressed", m === "view"); $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
   cvUi.classList.toggle("mode-view", m === "view");
-  if (m === "zone" && zoneClosed) missionRegen(); else renderMission();
+  /* the pattern is rebuilt only when it is missing or out of date: a rebuild
+     stops the simulation and resets its progress */
+  if (m === "zone" && zoneClosed && (!mission || msStale)) missionRegen(); else renderMission();
   updateWpList(); requestUi();
 }
-function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDrag = -1; planMode = "wp"; setMode("view"); }
+function resetMission() { zone = []; zoneClosed = false; mission = null; msStale = false; zoneDrag = -1; planMode = "wp"; setMode("view"); }
 function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
 function tile(l, v, sub) { return '<div class="ms-tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
 function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
@@ -1507,8 +1511,25 @@ document.addEventListener("pointerdown", function (e) {
   var chip = $("sim-chip");
   if (chip.classList.contains("open") && !chip.contains(e.target)) chip.classList.remove("open");
 }, true);
+/* Why there is no route to run, in words that fit what is on the map:
+   zone corners not closed yet, a zone with no surveyable part, View clicks
+   (they only read the map), one waypoint, or waypoints all on one spot. */
+function noRouteMsg() {
+  var tc = noHover() ? "tap" : "click";
+  if (!waypoints.length && zone.length && !zoneClosed) {
+    var how = zone.length >= 3 ? "Close the zone first (" + tc + " the first corner or press Close zone)." : "Place at least 3 zone corners, then close the zone.";
+    return (mode === "zone" ? "" : "Choose <b>Zone</b>. ") + how;
+  }
+  if (!waypoints.length && zoneClosed && mission) {
+    if (mission.err) return mission.err;
+    var r = mission.res && mission.res[msSel]; if (r && r.err) return r.err + " Try another pattern.";
+  }
+  if (!waypoints.length) return "No route yet. Choose <b>Route</b> and " + tc + " the sea to add waypoints.";
+  if (waypoints.length === 1) return "Add at least one more waypoint" + (mode === "wp" ? "." : ": choose <b>Route</b> and " + tc + " the sea.");
+  return "The waypoints are all on the same spot. Add one further away.";
+}
 function startSim() {
-  if (!route) { flash("Place at least 2 waypoints first."); return; }
+  if (!route) { flash(noRouteMsg()); return; }
   stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true); simProgStart();
   if (!v3.closed) open3d(true);
   var last = null;
@@ -1524,7 +1545,7 @@ function startSim() {
   }
   animId = requestAnimationFrame(step);
 }
-function instant() { if (!route) { flash("Place at least 2 waypoints first."); return; } nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
+function instant() { if (!route) { flash(noRouteMsg()); return; } nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle"; if (!v3.closed) open3d(true); refreshAll(); }
 
 /* ---------- Map interaction ---------- */
 /* Mouse/pen: drag pans, click adds a point, wheel zooms (unchanged).
@@ -1576,6 +1597,12 @@ function tapAt(xy) {
   }
   var g = unmp(m[0], m[1]);
   if (elevAt(g[0], g[1]) > 0) { flash("That point is on land. Pick a sea point."); return; }
+  /* the waypoints are the closed zone's pattern: a Route click starts a new
+     route, and the zone plan goes (Route and Zone share one set of waypoints) */
+  if (zoneClosed) {
+    zone = []; zoneClosed = false; mission = null; msStale = false; waypoints = []; renderMission();
+    mbesNotify("New route started. The survey zone was cleared.", { kind: "info", key: "flash", ms: 4000, scope: "dash" });
+  }
   waypoints.push({ lon: g[0], lat: g[1], mx: m[0], my: m[1] }); buildRoute();
 }
 /* View: read the spot at map point m (Readout card, stats bar, Side views)
@@ -1586,9 +1613,8 @@ function viewAt(m) {
   viewPin = { lon: g[0], lat: g[1], mx: m[0], my: m[1] }; hover = { lon: g[0], lat: g[1] }; hoverBy = "cursor";
   if (simRunning) updateReadCard(g[0], g[1], "pin"); else readoutAt(g[0], g[1], "pin");
   requestUi();
-  if (!waypoints.length && !zone.length && !viewHintShown) {
-    viewHintShown = true;
-    mbesNotify("To add waypoints, choose <b>Route</b>.", { kind: "info", key: "viewhint", ms: 5000, html: true, scope: "dash" });
+  if (!waypoints.length && !zone.length) {
+    mbesNotify("View only reads the map, nothing is added. To add waypoints, choose <b>Route</b>.", { kind: "info", key: "viewhint", ms: 5000, html: true, scope: "dash" });
   }
 }
 cvUi.addEventListener("pointerdown", function (e) {
@@ -1712,9 +1738,14 @@ function setHeat(m) {
 }
 $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); else startSim(); });
 $("btn-inst").addEventListener("click", instant);
-$("btn-undo").addEventListener("click", function () { if (simRunning) stopSim(); if (zonePlan()) { if (zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); } return; } waypoints.pop(); buildRoute(); });
-/* Clear also puts the map back in View, so a stray click adds nothing */
-$("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; viewPin = null; if (zonePlan()) { zone = []; zoneClosed = false; mission = null; planMode = "wp"; } buildRoute(); setMode("view"); });
+$("btn-undo").addEventListener("click", function () {
+  if (simRunning) stopSim();
+  if (zonePlan() && zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); return; }
+  if (waypoints.length) { if (zoneClosed) msStale = true; waypoints.pop(); buildRoute(); }
+});
+/* Clear removes the whole plan, route and survey zone, in any mode, and
+   puts the map back in View, so a stray click adds nothing */
+$("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; viewPin = null; zone = []; zoneClosed = false; mission = null; msStale = false; zoneDrag = -1; planMode = "wp"; buildRoute(); setMode("view"); });
 $("btn-zin").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1.6); });
 $("btn-zout").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1 / 1.6); });
 /* Fit: from the filled view go to the whole region, and back again. After
@@ -1744,7 +1775,7 @@ $("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); 
 $("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
 $("inp-span").addEventListener("input", request3d);
 $("inp-ve").addEventListener("input", request3d);
-function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); }, 150); }
+function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else { if (zoneClosed) msStale = true; buildRoute(); } }, 150); }
 $("inp-depth").addEventListener("input", onParams);
 $("inp-speed").addEventListener("input", onParams);
 $("inp-stripx").addEventListener("input", requestDraw);
@@ -2882,7 +2913,7 @@ $("btn-open").addEventListener("click", async function () {
     applySonar();
     var key = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
     if (key !== dataKey) { await loadRegion(); }
-    else { stopSim(); applyPlaces(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
+    else { stopSim(); applyPlaces(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else { if (zoneClosed) msStale = true; buildRoute(); } requestDraw(); }
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
     /* The setup screen is gone now, so anything loadRegion had to say goes
        to the dashboard's message line, and stays long enough to read. */
@@ -2940,7 +2971,7 @@ $("btn-setup-cancel").addEventListener("click", function () {
   var snap = setupSnap; setupSnap = null;
   var sonarChanged = !snap || snap.sonar !== setupKey(), placesChanged = !snap || snap.places !== placesKey();
   if (placesChanged) applyPlaces();
-  if (sonarChanged) { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); }
+  if (sonarChanged) { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else { if (zoneClosed) msStale = true; buildRoute(); } }
   if (sonarChanged || placesChanged) requestDraw();
   refreshPanels();
 });

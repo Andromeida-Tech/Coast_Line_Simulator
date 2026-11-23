@@ -12,7 +12,7 @@
        seabed depth under it;
      - a bar above the sheet (desktop layout: at the bottom centre of the
        free map area, above the legend): "Add point here" ("Add corner
-       here" in Zone mode; in View it switches to Route first), Undo (the existing #btn-undo) and Done.
+       here" in Zone mode; in View it switches to the plan on show, Route or Zone), Undo (the existing #btn-undo) and Done.
    Touch has no hover, so the crosshair stands in for the mouse: each time
    it or the view moves, window.mbesReadAt (app.js) reads the spot under it
    into the stats bar, the Readout card and the Side views, with "Readout
@@ -78,7 +78,7 @@
       var c = centre(); if (!c || !window.mbesTapAt) return;
       /* View only reads the map: adding a point means Route */
       var v = window.mbesView ? window.mbesView() : null;
-      if (v && v.mode === "view" && window.mbesSetMode) window.mbesSetMode("wp");
+      if (v && v.mode === "view" && window.mbesSetMode) window.mbesSetMode(v.plan === "zone" ? "zone" : "wp");
       window.mbesTapAt(c.x, c.y); refresh(true);
     });
     return ui;
@@ -193,7 +193,7 @@
       ui.bar.style.setProperty("--mtouch-bb", c.bar.b + "px");
     }
     var v = window.mbesView ? window.mbesView() : null;
-    var key = [c.x, c.y, v && v.cx, v && v.cy, v && v.z, v && v.mode, v && v.zoneClosed, v && v.wps, v && v.zone].join("|");
+    var key = [c.x, c.y, v && v.cx, v && v.cy, v && v.z, v && v.mode, v && v.plan, v && v.zoneClosed, v && v.wps, v && v.zone].join("|");
     if (!force && key === last) return;
     last = key;
     read(c);
@@ -201,7 +201,8 @@
     ui.label.textContent = !p ? "" : !p.inside ? p.text + " · outside the grid"
       : p.text + " · " + (p.land ? "land" : Math.round(p.depth) + " m");
     placeLabel(c);   /* the new text may change its width */
-    var zone = v && v.mode === "zone";
+    /* in View the Add button works for the plan on show (it switches to it) */
+    var zone = !!v && (v.mode === "zone" || (v.mode === "view" && v.plan === "zone"));
     var short = ui.bar.classList.contains("mtouch-narrow");
     ui.add.lastChild.textContent = zone && v.zoneClosed ? "Zone closed" : short ? "Add here" : zone ? "Add corner here" : "Add point here";
     ui.add.disabled = !p || !p.inside || (zone ? v.zoneClosed : p.land);
