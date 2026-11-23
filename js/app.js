@@ -132,10 +132,10 @@ function niceNum(m) {
   return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
 }
 /* The map instructions sit behind the ⓘ on "Survey controls", and change
-   with the planning mode (waypoints or survey zone). */
+   with the map-click mode (View, Route or Zone). */
 function setPanelHelp() {
   var h = $("panel-help"), t = noHover();
-  if (h) h.innerHTML = mode === "zone" ? (t ? ZONE_MSG_TOUCH : ZONE_MSG) : (t ? WP_MSG_TOUCH : WP_MSG);
+  if (h) h.innerHTML = mode === "zone" ? (t ? ZONE_MSG_TOUCH : ZONE_MSG) : mode === "view" ? (t ? VIEW_MSG_TOUCH : VIEW_MSG) : (t ? WP_MSG_TOUCH : WP_MSG);
   if (window.mbesInfoRefresh) window.mbesInfoRefresh();
 }
 function flash(text) {
@@ -400,6 +400,23 @@ function drawUi() {
   function onScr(x, y, m) { return x > -m && y > -m && x < cssW + m && y < cssH + m; }
   /* waypoint and distance labels win over place names: their boxes are
      reserved first, so a place label that would sit on one is skipped */
+  /* The coast distance label: at the middle of the line when the text fits
+     along it with room to spare, else just past the pointer end, on the
+     line's extension (away from the coast), kept inside the map. Its box is
+     reserved before the place names are placed. */
+  function coastLabel(ct) {
+    var a = mp(ct.clon, ct.clat), b = mp(ct.lon, ct.lat), pa = toScr(a[0], a[1]), pb = toScr(b[0], b[1]);
+    var text = kmf(ct.d) + " km", font = "600 11px 'Geist Mono', ui-monospace, monospace";
+    c.font = font; var w = c.measureText(text).width, hw = w / 2 + 3, len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]), x, y;
+    if (len > w + 24) { x = (pa[0] + pb[0]) / 2; y = (pa[1] + pb[1]) / 2 - 7; }
+    else {
+      var ux = len > 0.5 ? (pb[0] - pa[0]) / len : 1, uy = len > 0.5 ? (pb[1] - pa[1]) / len : 0;
+      /* centre of the box where the ray from the pointer leaves it, plus a gap */
+      var r = Math.min(Math.abs(ux) > 1e-3 ? hw / Math.abs(ux) : 1e9, Math.abs(uy) > 1e-3 ? 8.5 / Math.abs(uy) : 1e9) + 7;
+      x = clamp(pb[0] + ux * r, hw + 2, cssW - hw - 2); y = clamp(pb[1] + uy * r, 10, cssH - 10) + 4;
+    }
+    return { pa: pa, pb: pb, text: text, font: font, x: x, y: y, box: [x - hw, y - 12, x + hw, y + 5] };
+  }
   var ct = coastTarget(), keep = [];
   if (showLabels) {
     c.font = "600 10px 'Geist Mono', ui-monospace, monospace";
@@ -407,14 +424,7 @@ function drawUi() {
       if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
       var q = toScr(w.mx, w.my); keep.push([q[0] - 6, q[1] - 8, q[0] + 10 + c.measureText("WP" + (k + 1)).width, q[1] + 7]);
     });
-    if (ct && ct.d > 0.05) {
-      var ka = mp(ct.clon, ct.clat), kb = mp(ct.lon, ct.lat), qa = toScr(ka[0], ka[1]), qb = toScr(kb[0], kb[1]);
-      if (Math.hypot(qb[0] - qa[0], qb[1] - qa[1]) > 46) {
-        c.font = "600 11px 'Geist Mono', ui-monospace, monospace";
-        var kw = c.measureText(kmf(ct.d) + " km").width / 2 + 3, kx = (qa[0] + qb[0]) / 2, ky = (qa[1] + qb[1]) / 2 - 7;
-        keep.push([kx - kw, ky - 12, kx + kw, ky + 5]);
-      }
-    }
+    if (ct && ct.d > 0.05) { var cl = coastLabel(ct); keep.push(cl.box); }
   }
   if (showLabels) {
     var placed = keep.slice(), gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
@@ -464,13 +474,23 @@ function drawUi() {
     c.fillStyle = "#ffffff"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(p[0], p[1], 5.5, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(p[0] + v.ux * 14, p[1] + v.uy * 14); c.strokeStyle = "#ffffff"; c.lineWidth = 2; c.stroke();
   }
+  if (viewPin) {
+    /* the spot read by the last View click: a ring with a dot */
+    var vq = toScr(viewPin.mx, viewPin.my);
+    c.beginPath(); c.arc(vq[0], vq[1], 7, 0, Math.PI * 2); c.lineWidth = 4.5; c.strokeStyle = "rgba(6,13,22,0.75)"; c.stroke();
+    c.lineWidth = 2; c.strokeStyle = "#ffffff"; c.stroke();
+    c.beginPath(); c.arc(vq[0], vq[1], 1.8, 0, Math.PI * 2); c.fillStyle = "#ffffff"; c.fill();
+  }
   if (ct && ct.d > 0.05) {
-    var ca = mp(ct.clon, ct.clat), cb = mp(ct.lon, ct.lat), pa = toScr(ca[0], ca[1]), pb = toScr(cb[0], cb[1]);
-    c.lineCap = "round"; c.lineWidth = 4.5; c.strokeStyle = "rgba(6,13,22,0.75)"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
-    c.lineWidth = 2.2; c.strokeStyle = "#ffe14a"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke(); c.lineCap = "butt";
+    var cl = coastLabel(ct), pa = cl.pa, pb = cl.pb;
+    /* dashed: a dark under-stroke and the yellow line, same dash pattern */
+    c.lineCap = "round"; c.setLineDash([7, 5]);
+    c.lineWidth = 4.5; c.strokeStyle = "rgba(6,13,22,0.75)"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
+    c.lineWidth = 2.2; c.strokeStyle = "#ffe14a"; c.beginPath(); c.moveTo(pa[0], pa[1]); c.lineTo(pb[0], pb[1]); c.stroke();
+    c.setLineDash([]); c.lineCap = "butt";
     c.fillStyle = "#ffe14a"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 1.5; c.beginPath(); c.arc(pa[0], pa[1], 3.8, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
-    if (Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) > 46) ht(kmf(ct.d) + " km", (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2 - 7, "center", "600 11px 'Geist Mono', ui-monospace, monospace");
+    ht(cl.text, cl.x, cl.y, "center", cl.font);
   }
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   /* scale bar: theme ink with a halo in the map background colour, so it
@@ -486,7 +506,7 @@ function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationF
 function requestUi() { if (!uiQueued) { uiQueued = true; requestAnimationFrame(function () { uiQueued = false; drawUi(); drawCoast(); }); } }
 /* target of the yellow coast line + side view: the pointer if it is on the map, otherwise the vehicle */
 function coastTarget() {
-  var t = hover;
+  var t = hover || viewPin;
   if (!t && route) { var p = posAt(curS); t = { lon: p.lon, lat: p.lat, veh: true }; }
   if (!t || !SEG) return null;
   var c = nearestCoast(t.lon, t.lat);
@@ -891,7 +911,7 @@ function readoutAt(lon, lat, mode, name) {
 var lastRead = null, hoverBy = "cursor";
 function rereadPoint() {
   if (route && readoutMode === "vehicle") { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); }
-  else if (lastRead && !simRunning && (readoutMode === "cursor" || readoutMode === "crosshair")) readoutAt(lastRead.lon, lastRead.lat, lastRead.mode, lastRead.name);
+  else if (lastRead && !simRunning && (readoutMode === "cursor" || readoutMode === "crosshair" || readoutMode === "pin")) readoutAt(lastRead.lon, lastRead.lat, lastRead.mode, lastRead.name);
 }
 function updateCbar() {
   var kind = heatMode === "depth" ? "seabed depth" : "altitude above seabed";
@@ -931,26 +951,45 @@ function wpRow(w, i) {
 function updateWpList() {
   var n = waypoints.length, h = "";
   if (n > 12) {
-    h = '<div class="wp-sum"><b>' + n + ' waypoints</b> from the ' + (mode === "zone" ? PAT[msSel].toLowerCase() + " plan" : "route") + (route ? " · " + fmtDist(route.total) : "") + '</div>' +
+    h = '<div class="wp-sum"><b>' + n + ' waypoints</b> from the ' + (zonePlan() ? PAT[msSel].toLowerCase() + " plan" : "route") + (route ? " · " + fmtDist(route.total) : "") + '</div>' +
         wpRow(waypoints[0], 0) + '<div class="wp-gap">⋯ ' + (n - 2) + ' more</div>' +
         wpRow(waypoints[n - 1], n - 1).replace(/<span class="lg"[^>]*>[^<]*<\/span>/, '<span class="lg">end</span>');
   } else waypoints.forEach(function (w, i) { h += wpRow(w, i); });
+  if (!n) h = '<p class="hint wp-empty">No waypoints yet. Set <b>Map click</b> to <b>Route</b>, then ' + (noHover() ? "tap" : "click") + ' the sea.</p>';
   $("wp-list").innerHTML = h;
-  $("wp-n").textContent = n;
-  var b = $("btn-wps"); b.disabled = !n; b.title = n ? n + " waypoint" + (n === 1 ? "" : "s") + ": show details" : "No waypoints yet";
-  if (!n) showWpCard(false);
+  $("wp-n").textContent = n; $("ms-wps-n").textContent = n;
+  /* the section opens by itself when the first waypoint comes, and closes when none are left */
+  var sec = $("ms-wps"); if (n && !wpHad) sec.open = true; else if (!n) sec.open = false; wpHad = n > 0;
+  var b = $("btn-wps"); b.disabled = !n; b.title = n ? n + " waypoint" + (n === 1 ? "" : "s") + ": show details in the Mission planner" : "No waypoints yet";
 }
-function showWpCard(on) { $("wp-card").hidden = !on; $("btn-wps").setAttribute("aria-expanded", String(on)); }
-$("btn-wps").addEventListener("click", function () { showWpCard($("wp-card").hidden); });
-$("wp-close").addEventListener("click", function () { showWpCard(false); });
+/* The waypoint count opens the Mission planner at its Waypoints section
+   (desktop: the rail panel; phones: the Mission tab of the bottom sheet). */
+var wpHad = false;
+function showWaypoints() {
+  var sec = $("ms-wps"); sec.open = true;
+  var sh = window.mbesSheet && window.mbesSheet.state ? window.mbesSheet.state() : null;
+  if (sh && sh.phone) {
+    if (window.mbesSheet.missionView) window.mbesSheet.missionView("planner");
+    window.mbesSheet.open("mission", "full");
+  } else openTool("mission");
+  setTimeout(function () { try { sec.scrollIntoView({ block: "nearest" }); } catch (e) { sec.scrollIntoView(false); } }, 80);
+}
+$("btn-wps").addEventListener("click", showWaypoints);
 function refreshPanels() {
   drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats(); rereadPoint();
 }
 function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
 
 /* ---------- Mission planner (survey zone → pattern → numbers) ---------- */
-var mode = "wp", zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
+var mode = "view", planMode = "wp", viewPin = null, viewHintShown = false, zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
 var D2R = Math.PI / 180, PAT = { lawn: "Lawnmower", cross: "Lawnmower + cross-lines", spiral: "Spiral inward", perim: "Perimeter only" };
+/* mode: what a click on the map does: "view" (read the spot), "wp" (Route:
+   add a waypoint) or "zone" (add a zone corner). planMode: the last of "wp"
+   and "zone" chosen, so the zone plan stays on show while in View.
+   viewPin: the spot read by the last View click (a ring on the map). */
+function zonePlan() { return mode === "zone" || (mode === "view" && planMode === "zone"); }
+var VIEW_MSG = "<b>Click</b> the map to read a spot. Choose <b>Route</b> to add waypoints, or <b>Zone</b> to plan a survey area. <b>Drag</b> to pan, <b>scroll</b> to zoom. The yellow line runs from the nearest coast to the cursor.";
+var VIEW_MSG_TOUCH = "<b>Tap</b> the map to read a spot. Choose <b>Route</b> to add waypoints, or <b>Zone</b> to plan a survey area. <b>Drag</b> to pan, <b>pinch</b> to zoom. The yellow line runs from the nearest coast to the spot.";
 var WP_MSG = DEFAULT_MSG, ZONE_MSG = "<b>Click</b> to place the corners of the survey zone (3 or more), then click the first corner or press Close zone. <b>Drag</b> empty sea to pan; drag a corner to reshape.";
 /* the same help for touch screens (noHover(): a touch was used, or the
    screen has no hover); setPanelHelp() picks the right one */
@@ -961,11 +1000,12 @@ var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or m
 function msHintText() {
   if (zoneClosed) return "Zone set. Drag a corner to reshape it, or change the options below.";
   var t = noHover();
+  if (mode === "view") return zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed. Choose Zone to place more." : "Choose Zone, then " + (t ? "tap" : "click") + " the map to place the corners of the survey zone.";
   if (!zone.length) return (t ? "Tap" : "Click") + " the map to place the corners of the survey zone.";
   return zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? (t ? ". Tap" : ". Click") + " the first corner or press Close zone." : (t ? ". Keep tapping the map." : ". Keep clicking the map."));
 }
 /* touch and mouse wording follow the last pointer used and the screen */
-function syncTouchWording() { setPanelHelp(); if ($("ms-hint")) $("ms-hint").textContent = msHintText(); }
+function syncTouchWording() { setPanelHelp(); if ($("ms-hint")) $("ms-hint").textContent = msHintText(); if (!waypoints.length) updateWpList(); }
 
 function msFrame() {
   var la = 0, lo = 0; zone.forEach(function (z) { la += z.lat; lo += z.lon; }); la /= zone.length; lo /= zone.length;
@@ -1263,7 +1303,7 @@ function msMetrics(path, F, M) {
 }
 function missionRegen() {
   clearTimeout(msTimer);
-  if (!(mode === "zone" && zoneClosed && zone.length >= 3 && grid)) { mission = null; renderMission(); return; }
+  if (!(zonePlan() && zoneClosed && zone.length >= 3 && grid)) { mission = null; renderMission(); return; }
   var F = msFrame(), P = F.pts, A = Math.abs(polyArea(P));
   if (A < 2000) { mission = { err: "The zone is too small (under 2,000 m²)." }; renderMission(); return; }
   var vd = vehicleDepth(), speed = vehicleSpeed(), samp = msSamples(F, P, vd, speed), ov = num("ms-overlap", 20, 0, 80) / 100;
@@ -1296,11 +1336,15 @@ function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 cor
 /* corners are bigger, and easier to grab, after a touch (touchUi) */
 function zoneHit(xy) { var rad = touchUi ? 22 : 10; for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < rad) return i; } return -1; }
 function setMode(m) {
-  if (simRunning) stopSim(); mode = m; setPanelHelp(); mbesNotifyDrop("flash");
-  $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
-  if (m === "zone" && zoneClosed) missionRegen(); else renderMission(); requestUi();
+  /* View only reads: a running simulation carries on */
+  if (simRunning && m !== "view") stopSim();
+  mode = m; if (m !== "view") planMode = m; viewPin = null; setPanelHelp(); mbesNotifyDrop("flash");
+  $("btn-mode-view").setAttribute("aria-pressed", m === "view"); $("btn-mode-wp").setAttribute("aria-pressed", m === "wp"); $("btn-mode-zone").setAttribute("aria-pressed", m === "zone");
+  cvUi.classList.toggle("mode-view", m === "view");
+  if (m === "zone" && zoneClosed) missionRegen(); else renderMission();
+  updateWpList(); requestUi();
 }
-function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDrag = -1; if (mode !== "wp") setMode("wp"); else renderMission(); }
+function resetMission() { zone = []; zoneClosed = false; mission = null; zoneDrag = -1; planMode = "wp"; setMode("view"); }
 function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
 function tile(l, v, sub) { return '<div class="ms-tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
 function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
@@ -1312,14 +1356,14 @@ function msSection(key, title, inner) {
   return '<details class="ms-sec" data-sec="' + key + '"' + (msOpen[key] ? " open" : "") + '><summary>' + title + '</summary><div class="ms-rows">' + inner + '</div></details>';
 }
 function renderMission() {
-  var body = $("ms-body"); body.hidden = mode !== "zone";
+  var body = $("ms-body"); body.hidden = !zonePlan(); $("ms-modehint").hidden = zonePlan();
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
   $("btn-zone-close").hidden = zoneClosed;
   $("ms-hint").textContent = msHintText();
   var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
-  $("ms-summary").hidden = !(mode === "zone" && mission);
-  if (mode !== "zone" || !mission) { msWarnSync(null); return; }
+  $("ms-summary").hidden = !(zonePlan() && mission);
+  if (!zonePlan() || !mission) { msWarnSync(null); return; }
   if (mission.err) { res.innerHTML = '<div class="ms-warn">' + mission.err + '</div>'; msWarnSync([]); return; }
   var m = mission, s = m.samp, R = m.res[msSel], h = "";
   var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
@@ -1381,8 +1425,9 @@ function msFade() {
   var b = $("ms-sbody"); if (!b) return;
   requestAnimationFrame(function () { b.classList.toggle("more", b.scrollHeight - b.scrollTop - b.clientHeight > 4); });
 }
-function msDebounce() { clearTimeout(msTimer); msTimer = setTimeout(function () { if (mode === "zone" && zoneClosed) missionRegen(); else renderMission(); }, 250); }
+function msDebounce() { clearTimeout(msTimer); msTimer = setTimeout(function () { if (zonePlan() && zoneClosed) missionRegen(); else renderMission(); }, 250); }
 $("ms-sbody").addEventListener("scroll", msFade);
+$("btn-mode-view").addEventListener("click", function () { setMode("view"); });
 $("btn-mode-wp").addEventListener("click", function () { setMode("wp"); });
 $("btn-mode-zone").addEventListener("click", function () { setMode("zone"); });
 $("btn-zone-close").addEventListener("click", closeZone);
@@ -1520,8 +1565,9 @@ function touchUp(e) {
 }
 /* the tap/click action at canvas point xy: a waypoint, or a zone corner */
 function tapAt(xy) {
-  if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
   var m = fromScr(xy[0], xy[1]);
+  if (mode === "view") { viewAt(m); return; }
+  if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
   if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
   if (mode === "zone") {
     if (zoneClosed) { flash("The zone is closed. Drag a corner to reshape it, or press Clear zone."); return; }
@@ -1531,6 +1577,19 @@ function tapAt(xy) {
   var g = unmp(m[0], m[1]);
   if (elevAt(g[0], g[1]) > 0) { flash("That point is on land. Pick a sea point."); return; }
   waypoints.push({ lon: g[0], lat: g[1], mx: m[0], my: m[1] }); buildRoute();
+}
+/* View: read the spot at map point m (Readout card, stats bar, Side views)
+   and mark it with a ring until the next click or a pan. Nothing is added. */
+function viewAt(m) {
+  var g = unmp(m[0], m[1]);
+  if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { viewPin = null; requestUi(); readoutOutside(g[0], g[1], !simRunning); return; }
+  viewPin = { lon: g[0], lat: g[1], mx: m[0], my: m[1] }; hover = { lon: g[0], lat: g[1] }; hoverBy = "cursor";
+  if (simRunning) updateReadCard(g[0], g[1], "pin"); else readoutAt(g[0], g[1], "pin");
+  requestUi();
+  if (!waypoints.length && !zone.length && !viewHintShown) {
+    viewHintShown = true;
+    mbesNotify("To add waypoints, choose <b>Route</b>.", { kind: "info", key: "viewhint", ms: 5000, html: true, scope: "dash" });
+  }
 }
 cvUi.addEventListener("pointerdown", function (e) {
   if (e.button !== 0 || !grid) return;
@@ -1553,7 +1612,7 @@ cvUi.addEventListener("pointermove", function (e) {
   if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
   if (drag) {
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cvUi.classList.add("dragging"); }
+    if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cvUi.classList.add("dragging"); if (viewPin) { viewPin = null; requestUi(); } }
     if (drag.moved) { view.cx = drag.cx - dx / view.z; view.cy = drag.cy - dy / view.z; touched = true; clampView(); requestDraw(); }
     return;
   }
@@ -1568,6 +1627,7 @@ cvUi.addEventListener("pointermove", function (e) {
 });
 /* a finger lifting also fires pointerleave: keep a crosshair spot then */
 cvUi.addEventListener("pointerleave", function () { hover = null; if (lastRead && lastRead.mode === "cursor") lastRead = null; requestUi(); });
+cvUi.classList.toggle("mode-view", mode === "view");
 cvUi.addEventListener("pointerup", function (e) {
   if (touchUp(e)) return;
   if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); return; }
@@ -1652,8 +1712,9 @@ function setHeat(m) {
 }
 $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); else startSim(); });
 $("btn-inst").addEventListener("click", instant);
-$("btn-undo").addEventListener("click", function () { if (simRunning) stopSim(); if (mode === "zone") { if (zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); } return; } waypoints.pop(); buildRoute(); });
-$("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; if (mode === "zone") { zone = []; zoneClosed = false; mission = null; renderMission(); requestUi(); } buildRoute(); });
+$("btn-undo").addEventListener("click", function () { if (simRunning) stopSim(); if (zonePlan()) { if (zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); } return; } waypoints.pop(); buildRoute(); });
+/* Clear also puts the map back in View, so a stray click adds nothing */
+$("btn-clear").addEventListener("click", function () { stopSim(); waypoints = []; viewPin = null; if (zonePlan()) { zone = []; zoneClosed = false; mission = null; planMode = "wp"; } buildRoute(); setMode("view"); });
 $("btn-zin").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1.6); });
 $("btn-zout").addEventListener("click", function () { zoomAt(cssW / 2, cssH / 2, 1 / 1.6); });
 /* Fit: from the filled view go to the whole region, and back again. After
@@ -1683,7 +1744,7 @@ $("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); 
 $("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
 $("inp-span").addEventListener("input", request3d);
 $("inp-ve").addEventListener("input", request3d);
-function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); }, 150); }
+function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); }, 150); }
 $("inp-depth").addEventListener("input", onParams);
 $("inp-speed").addEventListener("input", onParams);
 $("inp-stripx").addEventListener("input", requestDraw);
@@ -2821,7 +2882,7 @@ $("btn-open").addEventListener("click", async function () {
     applySonar();
     var key = chosen.elev.key + "|" + (chosen.tid ? chosen.tid.key : "");
     if (key !== dataKey) { await loadRegion(); }
-    else { stopSim(); applyPlaces(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
+    else { stopSim(); applyPlaces(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); requestDraw(); }
     $("loading").hidden = true; $("setup").hidden = true; setSizes(); refreshPanels();
     /* The setup screen is gone now, so anything loadRegion had to say goes
        to the dashboard's message line, and stays long enough to read. */
@@ -2879,7 +2940,7 @@ $("btn-setup-cancel").addEventListener("click", function () {
   var snap = setupSnap; setupSnap = null;
   var sonarChanged = !snap || snap.sonar !== setupKey(), placesChanged = !snap || snap.places !== placesKey();
   if (placesChanged) applyPlaces();
-  if (sonarChanged) { stopSim(); buildBase(); if (mode === "zone" && zoneClosed) missionRegen(); else buildRoute(); }
+  if (sonarChanged) { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else buildRoute(); }
   if (sonarChanged || placesChanged) requestDraw();
   refreshPanels();
 });
@@ -3039,6 +3100,18 @@ function toggleTool(id) {
   renderTools();
 }
 
+/* Make sure a tool is open (no toggle). If that pushes one out, Survey
+   controls stays, as its waypoint count is what asks for the Mission planner. */
+function openTool(id) {
+  if (openTools.indexOf(id) < 0) {
+    openTools.push(id);
+    while (openTools.length > MAX_OPEN_TOOLS) {
+      var k = 0; while (k < openTools.length - 1 && (openTools[k] === "panel" || openTools[k] === id)) k++;
+      openTools.splice(k, 1);
+    }
+  }
+  renderTools();
+}
 Array.prototype.forEach.call(document.querySelectorAll(".rail-btn[data-panel]"), function (b) {
   b.addEventListener("click", function () { toggleTool(b.getAttribute("data-panel")); });
 });
@@ -3488,6 +3561,8 @@ window.mbesRenderTools = function () { renderTools(); };
 /* Map touch controls (mobile-touch.js). tapAt: run the map's tap/click
    action (waypoint or zone corner) at a viewport point; probe: what lies
    under a viewport point; view/mode/touchUi: read-only state. */
+/* mbesSetMode("view" | "wp" | "zone"): the Map click mode (View, Route, Zone) */
+window.mbesSetMode = function (m) { if (m === "view" || m === "wp" || m === "zone") { if (m !== mode) setMode(m); return true; } return false; };
 window.mbesTapAt = function (clientX, clientY) { if (!grid) return false; var r = cvUi.getBoundingClientRect(); tapAt([clientX - r.left, clientY - r.top]); return true; };
 window.mbesProbe = function (clientX, clientY) {
   if (!grid) return null; var r = cvUi.getBoundingClientRect(), m = fromScr(clientX - r.left, clientY - r.top), g = unmp(m[0], m[1]);
@@ -3530,7 +3605,7 @@ window.mbesReadAt = function (clientX, clientY, mode) {
     return readAt.apply(this, arguments);
   };
 })();
-window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mw: MW, mh: MH, cssW: cssW, cssH: cssH, viewMode: viewMode, mode: mode, touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
+window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mw: MW, mh: MH, cssW: cssW, cssH: cssH, viewMode: viewMode, mode: mode, plan: zonePlan() ? "zone" : "wp", touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
 if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
 else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
 

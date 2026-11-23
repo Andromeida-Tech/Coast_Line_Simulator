@@ -96,7 +96,7 @@
    the sim chip) keep their look and get an invisible 44 px hit area from
    ::after. Portrait tablets get the phone layout instead (above). */
 @media (pointer: coarse) and (min-width: 641px) and (orientation: landscape), (pointer: coarse) and (min-width: 1101px) {
-  html:not(.mmap-on) #toolpanels { width: 300px; }
+  html:not(.mmap-on) #toolpanels { --tp-w: 300px; }
   html:not(.mmap-on) .rail-btn { width: 44px; height: 44px; }
 
   /* Survey controls */

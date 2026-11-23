@@ -12,7 +12,7 @@
        seabed depth under it;
      - a bar above the sheet (desktop layout: at the bottom centre of the
        free map area, above the legend): "Add point here" ("Add corner
-       here" in Survey zone mode), Undo (the existing #btn-undo) and Done.
+       here" in Zone mode; in View it switches to Route first), Undo (the existing #btn-undo) and Done.
    Touch has no hover, so the crosshair stands in for the mouse: each time
    it or the view moves, window.mbesReadAt (app.js) reads the spot under it
    into the stats bar, the Readout card and the Side views, with "Readout
@@ -76,6 +76,9 @@
     ui.undo.addEventListener("click", function () { var u = $("btn-undo"); if (u) u.click(); refresh(true); });
     ui.add.addEventListener("click", function () {
       var c = centre(); if (!c || !window.mbesTapAt) return;
+      /* View only reads the map: adding a point means Route */
+      var v = window.mbesView ? window.mbesView() : null;
+      if (v && v.mode === "view" && window.mbesSetMode) window.mbesSetMode("wp");
       window.mbesTapAt(c.x, c.y); refresh(true);
     });
     return ui;

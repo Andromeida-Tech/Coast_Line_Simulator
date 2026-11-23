@@ -31,6 +31,7 @@
   /* dashboard glass sits on a thin light floor, and dims/softens what shows
      through, so dark text stays readable over deep-blue sea */
   --glass-floor: rgba(247, 248, 250, 0.5);
+  --glass-flat:  rgba(236, 244, 248, 0.78);   /* card look without backdrop-filter (masked scroller) */
   --border:    #d6d9e3;
   --border2:   #e9ebf1;
   /* ink */
@@ -82,6 +83,7 @@
     /* dashboard glass sits on a thin charcoal floor so light icons keep
        their contrast over bright parts of the map */
     --glass-floor: rgba(24, 26, 29, 0.45);
+    --glass-flat:  rgba(50, 57, 61, 0.84);
     --line:      rgba(255, 255, 255, 0.85);
     --border:    #3a3e44;
     --border2:   #2e3136;
@@ -123,6 +125,7 @@
   /* dashboard glass sits on a thin charcoal floor so light icons keep
      their contrast over bright parts of the map */
   --glass-floor: rgba(24, 26, 29, 0.45);
+  --glass-flat:  rgba(50, 57, 61, 0.84);
   --line:      rgba(255, 255, 255, 0.85);
   --border:    #3a3e44;
   --border2:   #2e3136;
@@ -208,7 +211,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .rail-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 .rail-btn svg { width: 19px; height: 19px; display: block; }
 #toolpanels {
-  flex: none; width: 272px; max-height: 100%; overflow-y: auto;
+  flex: none; width: var(--tp-w, 272px); max-height: 100%; overflow-y: auto;
   display: flex; flex-direction: column; gap: 10px;
 }
 #right { right: 10px; width: min(540px, 46vw); }
@@ -319,7 +322,7 @@ ul.notes { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--fg2); 
 
 /* ── Responsive breakpoints ─────────────────────────────────── */
 @media (max-width: 900px) { #right { width: 330px; } #v3d, #legend-dock { right: 350px; } }
-@media (max-width: 640px) { #toolpanels { width: 196px; } #right { width: 260px; } #v3d, #legend-dock { right: 280px; } }
+@media (max-width: 640px) { #toolpanels { --tp-w: 196px; } #right { width: 260px; } #v3d, #legend-dock { right: 280px; } }
 
 /* ── Setup screen ───────────────────────────────────────────── */
 .btn.sm { flex: none; padding: 4px 9px; font-size: 11px; }
@@ -829,6 +832,24 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .setup-next { background: rgba(255, 255, 255, .07); } }
 :root[data-theme="dark"] .setup-next { background: rgba(255, 255, 255, .07); }
 @media (prefers-reduced-motion: reduce) { .setup-next, .setup-next svg { transition: none; } }
+/* Desktop (everything except the phone layout of mobile-setup.css, where the
+   footer itself is pinned and the button floats above it): the button stays
+   at the bottom of the window while the tiles scroll under it, and rests just
+   above the footer line at the end of the page. Pure CSS: the footer box is
+   dissolved (display: contents) so the button becomes an in-flow child of the
+   card and can be position: sticky against the scrolling #setup; the footer
+   line moves onto the error line, which is now the first footer row. */
+@media not ((max-width: 640px) or ((pointer: coarse) and (orientation: portrait) and (max-width: 1100px)) or ((pointer: coarse) and (orientation: landscape) and (max-height: 500px)) or ((max-width: 950px) and (orientation: landscape) and (max-height: 500px))) {
+  .setup-card > .setup-foot { display: contents; }
+  .setup-foot > .err { border-top: 1px solid var(--border); padding-top: 14px; }
+  .setup-foot > .setup-actions { margin-top: -10px; }        /* card gap 18 → footer gap 8 */
+  .setup-foot > .setup-next {
+    position: sticky; bottom: 0; z-index: 5;               /* + #setup padding (28 px) from the window edge */
+    left: auto; transform: none; align-self: center;
+    margin: 0 0 -6px;                                           /* 12 px above the footer line, as before */
+  }
+  .setup-foot > .setup-next:not(:disabled):active { transform: scale(.95); }
+}
 /* .btn is flex:1 for the dashboard toolbar; here buttons size to content */
 .setup-foot .setup-actions .btn { flex: 0 0 auto; padding: 9px 20px; font-size: 13px; }
 
@@ -1110,6 +1131,16 @@ input[type=number]:focus, select.sel:focus {
 
 /* Region data & notes */
 .drawer-card { border-radius: 20px; padding: 20px 22px; border-color: var(--line); }
+/* glass like the cards over the map, with a denser tint (the floor twice)
+   and a stronger blur, since it holds a lot of small text; the scrim behind
+   is lighter so the map still shows round it */
+#drawer { background: color-mix(in srgb, var(--scrim) 55%, transparent); }
+.drawer-card {
+  background:
+    linear-gradient(color-mix(in srgb, var(--glass) 20%, transparent), color-mix(in srgb, var(--glass) 20%, transparent)),
+    linear-gradient(var(--glass-floor), var(--glass-floor)), var(--glass-floor);
+  -webkit-backdrop-filter: var(--card-backdrop) blur(14px); backdrop-filter: var(--card-backdrop) blur(14px);
+}
 .drawer-card h3 { font: 700 14px/1.3 var(--font); letter-spacing: -.01em; }
 .drawer-head h2 { font: 700 17px/1.2 var(--font); letter-spacing: -.02em; text-transform: none; color: var(--fg); }
 /* measured: the bold 15px card titles need the ⓘ 2px lower to centre on their capitals */
@@ -1382,6 +1413,27 @@ body:has(#setup:not([hidden])) .toast[data-scope="dash"] { display: none; }
 #toolpanels::-webkit-scrollbar-track { background: transparent; }
 #toolpanels::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--fg) 22%, transparent); border-radius: 99px; }
 #toolpanels.scrolls { padding-right: 8px; }
+/* Card shadows and glass in the column. A scroll container clips what is
+   drawn outside it, so the cards' shadows were cut off at the column's
+   rectangle: shadow filled the square corners round each card's curve and
+   stopped in a straight line along the edges, a rectangular tint behind the
+   cards (and one big rectangle behind two). The column is therefore only a
+   scroll container while it has more than fits (.scrolls, set by app.js);
+   otherwise nothing is clipped. While it scrolls it reaches out to the rail
+   (left), past the cards (right) and to the map edges (top, bottom), with
+   the same padding inside, so the cards stay where they were and their
+   shadows fit inside the clip. */
+#toolpanels:not(.scrolls) { overflow: visible; }
+#toolpanels.scrolls {
+  width: calc(var(--tp-w, 272px) + 22px); max-height: calc(100% + 20px);
+  margin: -10px -14px -10px -8px; padding: 10px 22px 10px 8px;
+}
+/* The fade below is a mask, and in Chrome a masked element is a backdrop
+   root: the cards' backdrop-filter then sees nothing behind them (no blur,
+   no darkening), so a dark card turned pale and the map showed through
+   sharp. While the column scrolls the cards get a denser tint that gives
+   the same colour without the filter. */
+#toolpanels.scrolls > .card { background: var(--glass-flat); }
 #toolpanels.fade-b { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent); }
 #toolpanels.fade-t { -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to top, #000 calc(100% - 26px), transparent); }
 #toolpanels.fade-t.fade-b { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 26px, #000 calc(100% - 26px), transparent); }

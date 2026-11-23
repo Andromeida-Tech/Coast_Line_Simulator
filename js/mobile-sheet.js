@@ -12,7 +12,7 @@
    with a flick carrying it on); tap a tab to open its panel at half, tap
    the open tab again to switch between peek and half.
 
-   The cards themselves (#panel + #wp-card, #mission, #readout,
+   The cards themselves (#panel, #mission (with the Waypoints section), #readout,
    #coastcard, #sv-panel) are moved into the sheet, and put back exactly
    where they were (comment placeholders mark the spots) when the screen
    gets wider; the desktop rail state is then re-applied by app.js.
@@ -46,13 +46,13 @@
   var LAND_MQ = "(pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px)";
   var MQ = window.matchMedia(PHONE_MQ), LMQ = window.matchMedia(LAND_MQ);
   var TABS = [
-    { id: "panel",     label: "Controls", cards: ["panel", "wp-card"], icon: '.rail-btn[data-panel="panel"]' },
+    { id: "panel",     label: "Controls", cards: ["panel"],            icon: '.rail-btn[data-panel="panel"]' },
     { id: "mission",   label: "Mission",  cards: ["mission"],          icon: '.rail-btn[data-panel="mission"]' },
     { id: "readout",   label: "Readout",  cards: ["readout"],          icon: '.rail-btn[data-panel="readout"]' },
     { id: "coastcard", label: "Coast",    cards: ["coastcard"],        icon: '.rail-btn[data-panel="coastcard"]' },
     { id: "sv-panel",  label: "Views",    cards: ["sv-panel"],         icon: '.rail-btn[data-toggle="sv-panel"]' },
   ];
-  var ALL_CARDS = ["panel", "wp-card", "mission", "readout", "coastcard", "sv-panel"];
+  var ALL_CARDS = ["panel", "mission", "readout", "coastcard", "sv-panel"];
   /* the part of each card that also works as a drag handle */
   var TITLE_SEL = "#panel > h2, #mission > h2, #readout > h2, #coastcard > h3:first-of-type, #sv-panel > .card-head";
   var PEEK = 150, DUR = 260;
@@ -159,7 +159,12 @@
     }
     msClosed = /^Zone set/.test(($("ms-hint") || {}).textContent || "");
   }
-  function zoneMode() { var z = $("btn-mode-zone"); return !!z && z.getAttribute("aria-pressed") === "true"; }
+  /* the zone plan is shown in Zone mode, and in View after Zone (app.js) */
+  function zoneMode() {
+    var v = window.mbesView ? window.mbesView() : null;
+    if (v && v.plan) return v.plan === "zone";
+    var z = $("btn-mode-zone"); return !!z && z.getAttribute("aria-pressed") === "true";
+  }
   function hasMission() { var ms = $("ms-summary"); return !!ms && !ms.hidden; }
   function setMsView(v) {
     msView = v === "summary" ? "summary" : "planner";
@@ -174,7 +179,7 @@
   function msSync() {
     var hint = (($("ms-hint") || {}).textContent || ""), closed = /^Zone set/.test(hint);
     var m = /^(\d+) corner/.exec(hint);
-    if (m) msCorners = +m[1]; else if (/^Click the map/.test(hint)) msCorners = 0;
+    if (m) msCorners = +m[1]; else if (/^(Click|Tap) the map|^Choose Zone,/.test(hint)) msCorners = 0;
     if (closed && !msClosed) msPending = true;      /* the zone was just closed */
     if (!closed) msPending = false;
     msClosed = closed;
@@ -189,7 +194,7 @@
     if (!mseg) return;
     var sb = mseg.querySelector('[data-v="summary"]');
     sb.setAttribute("aria-disabled", String(!got));
-    msempty.textContent = closed && !zm ? "Switch to Survey zone to see the mission summary."
+    msempty.textContent = closed && !zm ? "Choose Zone to see the mission summary."
                                         : "Close a survey zone to see the mission summary.";
     msempty.hidden = got;
     var sbody = $("ms-sbody"); if (sbody && on) sbody.hidden = !got;
@@ -316,7 +321,7 @@
     fitWatched = true;
     if (window.ResizeObserver) {
       var ro = new ResizeObserver(refit);
-      ["panel", "wp-card", "mission", "readout", "coastcard", "sv-panel", "ms-sbody"].forEach(function (id) { var n = $(id); if (n) ro.observe(n); });
+      ["panel", "mission", "readout", "coastcard", "sv-panel", "ms-sbody"].forEach(function (id) { var n = $(id); if (n) ro.observe(n); });
     }
     window.addEventListener("resize", refit);
   }
@@ -338,7 +343,7 @@
   function showTab(id) {
     active = id;
     TABS.forEach(function (t) {
-      var c = $(t.cards[0]); if (c) c.hidden = t.id !== id;   /* #wp-card follows #panel via CSS */
+      var c = $(t.cards[0]); if (c) c.hidden = t.id !== id;
     });
     Array.prototype.forEach.call(tabbar.querySelectorAll(".msheet-tab"), function (b) {
       b.setAttribute("aria-selected", String(b.dataset.tab === id));
@@ -431,7 +436,7 @@
     ALL_CARDS.forEach(function (id) {
       var c = $(id); if (!c) return;
       if (!places[id]) { places[id] = document.createComment(" msheet: #" + id + " "); c.parentNode.insertBefore(places[id], c); }
-      body.appendChild(c);                       /* in order, so #wp-card stays right after #panel */
+      body.appendChild(c);
     });
     on = true;
     land = LMQ.matches;
@@ -501,6 +506,8 @@
   window.mbesSheet = {
     open: function (tab, s) { if (!on) return; if (tab && tab !== active) showTab(tab); setSnap(s || defSnap(tab || active)); },
     snap: function (s) { setSnap(s); },
+    /* the Mission tab's Planner | Summary switch ("planner" or "summary") */
+    missionView: function (v) { setMsView(v); },
     /* landscape: side true, open = panel shown, width = px covered at the right */
     state: function () {
       return { phone: on, side: on && land, open: on && (land ? snap !== "peek" : true), tab: active, snap: snap, missionView: msView,

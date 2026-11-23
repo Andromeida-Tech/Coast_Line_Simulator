@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="css/mobile-setup.css">
 <link rel="stylesheet" href="css/mobile-auth.css">
 <link rel="stylesheet" href="css/mobile-views.css">
+<link rel="stylesheet" href="css/waypoints.css">
 <script>
   /* Apply the saved theme before first paint. Default: light. */
   (function () {
@@ -164,6 +165,15 @@
           <label class="sv" title="Playback: simulation speed as a multiple of real time"><span class="k">Playback</span><span class="v"><input type="number" id="inp-simspeed" min="1" max="1000" step="10" value="200" aria-label="Playback speed (times real time)"><small>×</small></span></label>
           <label class="sv" title="Strip display: widens the drawn strips so they stay visible when zoomed out. Display only; stats stay true to scale."><span class="k">Strip</span><span class="v"><input type="number" id="inp-stripx" min="1" max="200" step="1" value="1" aria-label="Strip display width (times)"><small>×</small></span></label>
         </div>
+        <!-- what a click or tap on the map does -->
+        <div class="mode-row">
+          <span class="mode-k" id="mode-k">Map click</span>
+          <div class="seg mode-seg" role="group" aria-labelledby="mode-k">
+            <button type="button" id="btn-mode-view" aria-pressed="true" title="View: a click reads that spot">View</button>
+            <button type="button" id="btn-mode-wp" aria-pressed="false" title="Route: a click adds a waypoint">Route</button>
+            <button type="button" id="btn-mode-zone" aria-pressed="false" title="Zone: a click adds a survey zone corner">Zone</button>
+          </div>
+        </div>
         <!-- actions: a wide Simulate, then icon buttons -->
         <div class="sc-actions">
           <button class="sc-play" id="btn-sim" type="button" aria-pressed="false"><span class="sim-fill" aria-hidden="true"></span><svg class="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15l12.5-7.5z"/></svg><svg class="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg><span id="sim-label">Simulate</span><span class="sim-pct" id="sim-pct" aria-hidden="true"></span></button>
@@ -177,26 +187,16 @@
           <button class="ibtn" id="btn-zout" type="button" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
           <button class="ibtn" id="btn-fit" type="button" title="Fit the grid" aria-label="Fit the grid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
           <span class="grow"></span>
-          <button class="wp-count" id="btn-wps" type="button" aria-expanded="false" aria-controls="wp-card" title="Waypoint details" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6.5-6 6.5-11.2a6.5 6.5 0 1 0-13 0C5.5 15 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.3"/></svg><span id="wp-n">0</span></button>
+          <button class="wp-count" id="btn-wps" type="button" aria-controls="ms-wps" title="Waypoint details" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6.5-6 6.5-11.2a6.5 6.5 0 1 0-13 0C5.5 15 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.3"/></svg><span id="wp-n">0</span></button>
           <span class="grow"></span>
           <button class="ibtn" id="btn-data" type="button" title="Region data &amp; notes" aria-label="Region data and notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 10h16M10 10v10"/></svg></button>
           <button class="ibtn" id="btn-3d" type="button" title="3D patch view" aria-label="3D patch view" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>
         </div>
       </div>
 
-      <!-- Waypoint details: its own card under Survey controls, opened from the count.
-           Not a rail tool, so it never counts towards the two-panel limit. -->
-      <div id="wp-card" class="card sub-card" hidden>
-        <div class="card-head"><h2>Waypoints</h2><button class="card-x" id="wp-close" type="button" title="Close" aria-label="Close waypoint details">×</button></div>
-        <div id="wp-list"></div>
-      </div>
-
       <div id="mission" class="card">
         <h2>Mission planner</h2>
-        <div class="seg" role="group" aria-label="Planning mode">
-          <button type="button" id="btn-mode-wp" aria-pressed="true">Waypoints</button>
-          <button type="button" id="btn-mode-zone" aria-pressed="false">Survey zone</button>
-        </div>
+        <p class="hint" id="ms-modehint">Set <b>Map click</b> to <b>Zone</b> to plan a survey area with a line pattern.</p>
         <div id="ms-body" hidden>
           <p class="hint" id="ms-hint"></p>
           <div class="row">
@@ -218,6 +218,11 @@
             <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross">Cross-line (×) <button type="button" class="info" aria-label="About cross-line spacing" aria-expanded="false">i<span class="info-text" hidden>Cross-line spacing as a multiple of the main line spacing.</span></button></label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
           </div>
         </div>
+        <!-- Waypoint details (opened from the count in Survey controls) -->
+        <details class="ms-sec ms-wps" id="ms-wps">
+          <summary>Waypoints <span class="ms-wps-n" id="ms-wps-n">0</span></summary>
+          <div id="wp-list"></div>
+        </details>
       </div>
 
       <div id="readout" class="card" aria-live="polite">
