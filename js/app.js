@@ -957,24 +957,12 @@ function updateWpList() {
   } else waypoints.forEach(function (w, i) { h += wpRow(w, i); });
   if (!n) h = '<p class="hint wp-empty">No waypoints yet. Set <b>Map click</b> to <b>Route</b>, then ' + (noHover() ? "tap" : "click") + ' the sea.</p>';
   $("wp-list").innerHTML = h;
-  $("wp-n").textContent = n; $("ms-wps-n").textContent = n;
+  $("ms-wps-n").textContent = n;
   /* the section opens by itself when the first waypoint comes, and closes when none are left */
   var sec = $("ms-wps"); if (n && !wpHad) sec.open = true; else if (!n) sec.open = false; wpHad = n > 0;
-  var b = $("btn-wps"); b.disabled = !n; b.title = n ? n + " waypoint" + (n === 1 ? "" : "s") + ": show details in the Mission planner" : "No waypoints yet";
 }
-/* The waypoint count opens the Mission planner at its Waypoints section
-   (desktop: the rail panel; phones: the Mission tab of the bottom sheet). */
+/* the Waypoints section opens by itself when the first waypoint comes */
 var wpHad = false;
-function showWaypoints() {
-  var sec = $("ms-wps"); sec.open = true;
-  var sh = window.mbesSheet && window.mbesSheet.state ? window.mbesSheet.state() : null;
-  if (sh && sh.phone) {
-    if (window.mbesSheet.missionView) window.mbesSheet.missionView("planner");
-    window.mbesSheet.open("mission", "full");
-  } else openTool("mission");
-  setTimeout(function () { try { sec.scrollIntoView({ block: "nearest" }); } catch (e) { sec.scrollIntoView(false); } }, 80);
-}
-$("btn-wps").addEventListener("click", showWaypoints);
 function refreshPanels() {
   drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats(); rereadPoint();
 }

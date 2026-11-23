@@ -110,8 +110,6 @@
   .msheet-body .ibtn.solid { width: 48px; height: 48px; border-radius: 14px; }
   .msheet-body .ibtn svg { width: 19px; height: 19px; }
   .msheet-body .sc-tools { margin: 0 -6px; }
-  .msheet-body .wp-count { height: 44px; padding: 0 12px 0 10px; font-size: 13px; }
-  .msheet-body .wp-count svg { width: 15px; height: 15px; }
   .msheet-body .sc-vals { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .msheet-body .sv { min-height: 52px; padding: 7px 2px; justify-content: center; }
   .msheet-body .sv .k { font-size: 11px; }

@@ -184,13 +184,11 @@
           <button class="ibtn solid" id="btn-undo" type="button" title="Undo the last point" aria-label="Undo the last point"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
           <button class="ibtn solid danger" id="btn-clear" type="button" title="Clear the route and the survey zone" aria-label="Clear the route and the survey zone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
         </div>
-        <!-- map and view tools, with the waypoint count in the middle -->
+        <!-- map and view tools (the waypoint list lives in the Mission planner) -->
         <div class="sc-tools">
           <button class="ibtn" id="btn-zin" type="button" title="Zoom in" aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
           <button class="ibtn" id="btn-zout" type="button" title="Zoom out" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
           <button class="ibtn" id="btn-fit" type="button" title="Fit the grid" aria-label="Fit the grid"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
-          <span class="grow"></span>
-          <button class="wp-count" id="btn-wps" type="button" aria-controls="ms-wps" title="Waypoint details" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s6.5-6 6.5-11.2a6.5 6.5 0 1 0-13 0C5.5 15 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.3"/></svg><span id="wp-n">0</span></button>
           <span class="grow"></span>
           <button class="ibtn" id="btn-data" type="button" title="Region data &amp; notes" aria-label="Region data and notes"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M4 10h16M10 10v10"/></svg></button>
           <button class="ibtn" id="btn-3d" type="button" title="3D patch view" aria-label="3D patch view" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg></button>

@@ -1275,19 +1275,7 @@ input[type=number]:focus, select.sel:focus {
 .ibtn.solid:hover { background: color-mix(in srgb, var(--fg) 13%, transparent); }
 .ibtn.danger { color: var(--danger); }
 .ibtn.danger:hover { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-.wp-count {
-  height: 28px; padding: 0 9px 0 7px; border-radius: 999px; flex: none; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 4px;
-  border: 1px solid var(--border); background: transparent; color: var(--fg);
-  font: 600 11.5px var(--mono); transition: background-color .13s ease, border-color .13s ease;
-}
-.wp-count svg { width: 13px; height: 13px; color: var(--accent); }
-.wp-count:hover:not(:disabled) { border-color: var(--accent); }
-.wp-count[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); }
-.wp-count:disabled { opacity: .45; cursor: default; }
-.wp-count:disabled svg { color: var(--fg2); }
-.sc-play:focus-visible, .wp-count:focus-visible, .ibtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
+.sc-play:focus-visible, 
 /* waypoint card: its own card under Survey controls; goes when that panel closes */
 #panel[hidden] + #wp-card { display: none; }
 #wp-card { padding: 12px 12px 10px 16px; gap: 6px; }

@@ -103,7 +103,6 @@
   html:not(.mmap-on) .sc-play { height: 44px; }
   html:not(.mmap-on) .ibtn, html:not(.mmap-on) .ibtn.solid { width: 44px; height: 44px; }
   html:not(.mmap-on) .sc-tools { gap: 0; }
-  html:not(.mmap-on) .wp-count { height: 44px; min-width: 44px; justify-content: center; }
   html:not(.mmap-on) #panel .sv { min-height: 44px; justify-content: center; }
 
   /* Map layers toolbar */
