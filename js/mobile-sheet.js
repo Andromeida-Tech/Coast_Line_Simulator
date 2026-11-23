@@ -30,7 +30,9 @@
      half, full    -> open
    --m-sheet-h is then 0, --m-sheet-w = px covered at the right (the open
    panel, else 0) and --m-rail-w = the rail's width; in portrait both are 0.
-   html.mland-on marks the landscape variant. Swipe the panel's edge handle
+   html.mland-on marks the landscape variant (the landscape CSS in
+   mobile-sheet.css / mobile-map.css also requires it, so the JS decision
+   is the single source: see landNow(), which keeps portrait while typing). Swipe the panel's edge handle
    or title to the right, or tap the open tab again, to close it.
 
    Mission tab: opens at full height and has its own Planner | Summary
@@ -234,6 +236,15 @@
 
   /* ── heights ─────────────────────────────────────────────────────── */
   function tabH() { return tabbar ? tabbar.getBoundingClientRect().height || 64 : 64; }
+  /* On-screen keyboard (mobile-keyboard.js, window.mbesKb): while it is up
+     in portrait the tab bar hides under it and the sheet sits on top of it,
+     so the px covered at the bottom is the keyboard, not the tab bar. */
+  function kbH() { var k = window.mbesKb; return on && !land && k && k.up() ? k.height() : 0; }
+  function botH() { return kbH() || tabH(); }
+  /* landscape variant: the viewport shape, except while a field is being
+     typed into on a phone held upright (a keyboard that shrinks the page
+     can make it wider than tall; the layout must not flip then) */
+  function landNow() { var k = window.mbesKb; return LMQ.matches && !(k && k.holdPortrait()); }
   function topY() {
     var tb = $("topbar"), y = 0;
     if (tb && tb.offsetParent !== null) y = tb.getBoundingClientRect().bottom;
@@ -257,12 +268,23 @@
   function heights() {
     var vh = window.innerHeight, t = tabH();
     var full = Math.max(PEEK, Math.min(Math.round(vh - t - topY()), Math.ceil(contentH())));
-    var half = Math.min(full, Math.max(PEEK + 60, Math.round(vh * 0.5 - t)));
-    return { peek: Math.min(PEEK, full), half: half, full: full };
+    /* half: the top at half the screen; a panel only a little taller than
+       that (up to 10% of the screen, e.g. Controls with its stepper grid)
+       opens whole instead of clipping its last row */
+    var want = Math.max(PEEK + 60, Math.round(vh * 0.5 - t));
+    var half = Math.min(full, full <= want + Math.round(vh * 0.1) ? full : want);
+    var H = { peek: Math.min(PEEK, full), half: half, full: full };
+    /* keyboard up: same snap heights, capped to the room above it */
+    var k = kbH();
+    if (k) {
+      var room = Math.max(60, Math.round(vh - k - topY()));
+      H.peek = Math.min(H.peek, room); H.half = Math.min(H.half, room); H.full = Math.min(H.full, room);
+    }
+    return H;
   }
   function setVar(h) {
     var st = document.documentElement.style;
-    st.setProperty("--m-sheet-h", Math.round(tabH() + h) + "px");
+    st.setProperty("--m-sheet-h", Math.round(botH() + h) + "px");
     st.setProperty("--m-sheet-w", "0px");
     st.setProperty("--m-rail-w", "0px");
   }
@@ -439,7 +461,7 @@
       body.appendChild(c);
     });
     on = true;
-    land = LMQ.matches;
+    land = landNow();
     msEnter();
     document.documentElement.classList.add("msheet-on");
     document.documentElement.classList.toggle("mland-on", land);
@@ -476,7 +498,7 @@
      tab and snap, only the frame changes */
   function syncLand() {
     if (!on) return;
-    var l = LMQ.matches;
+    var l = landNow();
     if (l === land) return;
     land = l;
     document.documentElement.classList.toggle("mland-on", land);
@@ -513,7 +535,10 @@
       return { phone: on, side: on && land, open: on && (land ? snap !== "peek" : true), tab: active, snap: snap, missionView: msView,
                height: on && !land ? Math.round(curH) : 0,
                width: on && land ? Math.round(panelW() - curX) : 0,
-               covered: on ? (land ? 0 : Math.round(tabH() + curH)) : 0 };
+               covered: on ? (land ? 0 : Math.round(botH() + curH)) : 0 };
     },
+    /* mobile-keyboard.js: a field got or lost focus, or the keyboard height
+       changed: re-decide portrait/landscape and re-fit the sheet */
+    keyboard: function () { if (!on) return; syncLand(); if (!land) setSnap(snap, true); },
   };
 })();

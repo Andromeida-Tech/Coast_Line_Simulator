@@ -248,9 +248,12 @@
    sheet a side panel on the right that slides open or closed
    (mobile-sheet.js: peek = closed, half/full = open; it publishes
    --m-sheet-w, the px covered at the right). Widths: --mland-rail and
-   --mland-side, defined in mobile-map.css. */
+   --mland-side, defined in mobile-map.css.
+   Every rule also needs html.mland-on (zero specificity via :where()):
+   mobile-sheet.js decides landscape, and keeps portrait while a field is
+   typed into on an upright phone whose keyboard shrinks the page. */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
-  .msheet-tabs {
+  :where(html.mland-on) .msheet-tabs {
     top: var(--mmap-top, 48px); right: auto; bottom: 0; left: 0;
     width: var(--mland-rail, 64px); height: auto;
     padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) calc(4px + env(safe-area-inset-left, 0px));
@@ -258,29 +261,29 @@
     align-items: center; align-content: stretch;
     border-top: 0; border-right: 1px solid var(--line);
   }
-  .msheet-tab { height: 100%; max-height: 64px; justify-content: center; gap: 2px; padding: 0; font-size: 10px; }
-  .msheet-pill { width: 44px; height: 28px; }
+  :where(html.mland-on) .msheet-tab { height: 100%; max-height: 64px; justify-content: center; gap: 2px; padding: 0; font-size: 10px; }
+  :where(html.mland-on) .msheet-pill { width: 44px; height: 28px; }
 
-  .msheet {
+  :where(html.mland-on) .msheet {
     top: var(--mmap-top, 48px); bottom: 0; left: auto; right: 0;
     width: var(--mland-side, 340px); height: auto !important; max-height: none;
     border-radius: 20px 0 0 0;
     border-top: 0; border-left: 1px solid var(--line);
     box-shadow: -6px 0 24px rgba(0, 21, 59, .12);
   }
-  :root[data-theme="dark"] .msheet { box-shadow: -6px 0 28px rgba(0, 0, 0, .45); }
-  .msheet.msheet-anim { transition: transform var(--mland-ease, .25s ease), visibility 0s linear .25s; }
-  .msheet.msheet-anim:not(.msheet-closed) { transition: transform var(--mland-ease, .25s ease); }
-  .msheet.msheet-closed { visibility: hidden; }
+  :root:where(.mland-on)[data-theme="dark"] .msheet { box-shadow: -6px 0 28px rgba(0, 0, 0, .45); }
+  :where(html.mland-on) .msheet.msheet-anim { transition: transform var(--mland-ease, .25s ease), visibility 0s linear .25s; }
+  :where(html.mland-on) .msheet.msheet-anim:not(.msheet-closed) { transition: transform var(--mland-ease, .25s ease); }
+  :where(html.mland-on) .msheet.msheet-closed { visibility: hidden; }
 
   /* the handle runs down the panel's left edge: swipe right to close */
-  .msheet-grab { position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 20px; height: auto; }
-  .msheet-handle { width: 5px; height: 40px; }
-  .msheet-body { padding: 14px calc(14px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) 22px; }
-  .msheet-body .sc-vals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :where(html.mland-on) .msheet-grab { position: absolute; z-index: 1; left: 0; top: 0; bottom: 0; width: 20px; height: auto; }
+  :where(html.mland-on) .msheet-handle { width: 5px; height: 40px; }
+  :where(html.mland-on) .msheet-body { padding: 14px calc(14px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) 22px; }
+  :where(html.mland-on) .msheet-body .sc-vals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
   /* notifications: top of the free map area, whatever the snap */
-  #toasts, html:has(#msheet[data-snap="full"]) #toasts {
+  :where(html.mland-on) #toasts, html:where(.mland-on):has(#msheet[data-snap="full"]) #toasts {
     top: calc(var(--mmap-top, 48px) + 8px); bottom: auto; flex-direction: column;
     left: calc(var(--mland-rail, 64px) + (100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px)) / 2);
     width: min(440px, calc(100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px) - 24px));

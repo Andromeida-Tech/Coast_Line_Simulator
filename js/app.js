@@ -3528,7 +3528,9 @@ function openSonarEditor(id) {
     $("sonar-grid").classList.add("editing");
     refreshSonarCards();
   }, true);
-  setTimeout(function () { var f = m.preset ? $("p-freq") : $("se-name"); if (f) f.focus({ preventScroll: true }); }, 380);
+  /* mouse only: on touch, focusing a field would pop the keyboard up at once */
+  if (!(window.matchMedia && matchMedia("(pointer: coarse)").matches))
+    setTimeout(function () { var f = m.preset ? $("p-freq") : $("se-name"); if (f) f.focus({ preventScroll: true }); }, 380);
 }
 
 function closeSonarEditor() {

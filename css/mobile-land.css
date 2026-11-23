@@ -1,0 +1,71 @@
+/* mobile-land.css: phone landscape (html.mland-on) side panel.
+   Loaded last, so it overrides mobile-sheet.css / mobile-map.css / steppers.css.
+   Everything is scoped to html.mland-on: portrait and desktop are untouched.
+
+   1. The panel is a floating glass card, rounded on all four corners and
+      inset from the screen edges. (Before it was docked: radius only on the
+      top-left because the right and bottom edges sit on the screen edge, so
+      Readout / Coast / Controls showed one round and three square corners.)
+   2. Controls, Readout and Coast: the card is as tall as its content (scrolls
+      past the free height). Mission and Views keep the full height.
+   3. Controls: Depth / Speed / Playback / Strip in one row, each tile
+      label over value with a small - / + pair under it. */
+
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
+  :root.mland-on {
+    --mland-gap: 8px;
+    --mland-side: calc(clamp(300px, 48vw, 372px) + env(safe-area-inset-right, 0px));
+  }
+
+  html.mland-on .msheet {
+    top: calc(var(--mmap-top, 48px) + 6px); bottom: calc(var(--mland-gap) + env(safe-area-inset-bottom, 0px));
+    margin-right: var(--mland-gap);
+    border: 1px solid var(--line); border-radius: 20px;
+    box-shadow: 0 6px 24px rgba(0, 21, 59, .16);
+  }
+  html.mland-on:root[data-theme="dark"] .msheet { box-shadow: 0 6px 28px rgba(0, 0, 0, .5); }
+  html.mland-on .msheet-body { padding: 10px calc(12px + env(safe-area-inset-right, 0px)) 12px 22px; }
+
+  /* short tabs: the card is as tall as its content */
+  html.mland-on:has(.msheet-tab[data-tab="panel"][aria-selected="true"], .msheet-tab[data-tab="readout"][aria-selected="true"], .msheet-tab[data-tab="coastcard"][aria-selected="true"]) .msheet {
+    bottom: auto; max-height: calc(100% - var(--mmap-top, 48px) - 6px - var(--mland-gap) - env(safe-area-inset-bottom, 0px));
+  }
+  html.mland-on:has(.msheet-tab[data-tab="panel"][aria-selected="true"], .msheet-tab[data-tab="readout"][aria-selected="true"], .msheet-tab[data-tab="coastcard"][aria-selected="true"]) .msheet-body {
+    flex: 0 1 auto;
+  }
+
+  /* ── Controls, compact ─────────────────────────────────────────── */
+  html.mland-on .msheet-body > #panel { gap: 6px; }
+  html.mland-on .msheet-body > #panel > h2 { min-height: 26px; }
+  html.mland-on .msheet-body > #panel .sc-play { height: 44px; }
+  html.mland-on .msheet-body > #panel .ibtn.solid { width: 44px; height: 44px; }
+  html.mland-on .msheet-body > #panel .sc-actions { gap: 6px; }
+  html.mland-on .msheet-body > #panel .mode-row { gap: 8px; }
+  html.mland-on .msheet-body > #panel .seg button { min-height: 40px; }
+
+  /* four tiles in one row: label, value, then a - | + pair */
+  html.mland-on .msheet-body > #panel .sc-vals { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; gap: 3px; padding: 3px; }
+  html.mland-on.has-stp .sv.stp-tile {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto auto;
+    column-gap: 2px; row-gap: 1px; padding: 3px 2px 2px !important; justify-items: stretch;
+  }
+  html.mland-on.has-stp .sv.stp-tile > .k { grid-column: 1 / 3; grid-row: 1; align-self: end; font-size: 10px !important; line-height: 12px; }
+  html.mland-on.has-stp .sv.stp-tile > .v { grid-column: 1 / 3; grid-row: 2; align-self: center; justify-content: center; }
+  html.mland-on.has-stp .sv.stp-tile > .stp-dn { grid-column: 1; grid-row: 3; }
+  html.mland-on.has-stp .sv.stp-tile > .stp-up { grid-column: 2; grid-row: 3; }
+  html.mland-on.has-stp .sv.stp-tile > .stp-btn { width: 100%; max-width: none; height: 36px; border-radius: 10px; justify-self: stretch; }
+  html.mland-on.has-stp .sv.stp-tile > .stp-btn svg { width: 16px; height: 16px; }
+  html.mland-on.has-stp #panel .sv.stp-tile input[type=number] { min-height: 20px; height: 20px; line-height: 20px; }
+
+  /* --m-sheet-w counts the card's width only; the card floats --mland-gap in
+     from the screen edge, so the map controls move left by the same amount */
+  html.mmap-on.mland-on #right { right: calc(var(--m-sheet-w, 0px) + var(--mland-gap) + max(12px, env(safe-area-inset-right, 0px))); }
+  html.mmap-on.mland-on #legend-dock { right: calc(var(--m-sheet-w, 0px) + var(--mland-gap) + max(12px, env(safe-area-inset-right, 0px))) !important; }
+  html.mmap-on.mland-on #v3d:not(.mviews-fs):not(.moved) { right: calc(var(--m-sheet-w, 0px) + var(--mland-gap) + max(10px, env(safe-area-inset-right, 0px))) !important; }
+  html.mmap-on.mland-on .mtouch-fab { right: calc(var(--m-sheet-w, 0px) + var(--mland-gap) + max(12px, env(safe-area-inset-right, 0px))); }
+  html.mmap-on.mland-on .mtouch-xhair .mtouch-bar { right: calc(var(--m-sheet-w, 0px) + var(--mland-gap) + max(12px, env(safe-area-inset-right, 0px))); }
+  html.mland-on #toasts, html.mland-on:has(#msheet[data-snap="full"]) #toasts {
+    left: calc(var(--mland-rail, 64px) + (100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px) - var(--mland-gap)) / 2);
+    width: min(440px, calc(100vw - var(--mland-rail, 64px) - var(--m-sheet-w, 0px) - var(--mland-gap) - 24px));
+  }
+}
