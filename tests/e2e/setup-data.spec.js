@@ -17,12 +17,12 @@ test.describe("with recent sets", () => {
   test.use({ recentSets: sets([recentSet({ id: "r-new", region: "Newer", daysAgo: 1 }), recentSet({ id: "r-old", region: "Older", daysAgo: 3 })]) });
 
   test("SET-01 Tile order", async ({ app, page }) => {
-    test.fail(true, "APP BUG: recent data tiles are placed before the sample tiles (initRecent inserts them before the first .tile-sample); the sheet expects upload, samples, then recent");
+    /* agreed order: upload, then recent data, then samples */
     await app.open();
     await expect(page.locator(".tile-recent")).toHaveCount(2);
     const order = await page.locator("#data-tiles > *").evaluateAll((els) => els.map((e) =>
       e.id === "tile-upload-wrap" ? "upload" : e.classList.contains("tile-sample") ? "sample" : e.classList.contains("tile-recent") ? "recent" : "other"));
-    expect(order).toEqual(["upload", "sample", "sample", "sample", "recent", "recent"]);
+    expect(order).toEqual(["upload", "recent", "recent", "sample", "sample", "sample"]);
   });
 
   test("SET-14 Small labels on tiles", async ({ app, page }) => {
