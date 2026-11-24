@@ -1,0 +1,16 @@
+[
+ {
+  "name": "QA Buoy Alpha",
+  "lat": 18.2,
+  "lon": 72.0,
+  "type": "port",
+  "rank": 1
+ },
+ {
+  "name": "QA Reef Beta",
+  "lat": 17.0,
+  "lon": 72.5,
+  "type": "field",
+  "rank": 1
+ }
+]

@@ -1,3 +1,7 @@
 # local test pages and editor/OS clutter
 _preview*.html
 .DS_Store
+# Playwright / npm (package.json and package-lock.json stay tracked)
+node_modules/
+playwright-report/
+test-results/
