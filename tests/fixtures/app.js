@@ -22,7 +22,7 @@ export const test = base.extend({
   apiOverrides: [{}, { option: true }],
   allowedConsole: [[], { option: true }],
 
-  app: async ({ page, theme, signedIn, recentSets, apiOverrides, allowedConsole }, use, testInfo) => {
+  app: async ({ page, theme, signedIn, recentSets, apiOverrides, allowedConsole, headless }, use, testInfo) => {
     const errors = [];
     const allowed = [...HARMLESS, ...allowedConsole];
     const harmless = (t) => allowed.some((p) => (typeof p === "string" ? t.includes(p) : p.test(t)));
@@ -55,6 +55,33 @@ export const test = base.extend({
       };
       new MutationObserver(scan).observe(document, { childList: true, subtree: true, characterData: true });
     }, { signedIn });
+
+    /* Test name banner: when you watch a run (--headed, --debug, UI mode) the
+       test's name and screen size show in a strip at the top of the page and
+       in the window title. Off in normal headless runs, so screenshots and
+       measurements are not affected; SHOWTEST=1 forces it on, SHOWTEST=0 off.
+       pointer-events: none, so it never takes a click. */
+    const showName = process.env.SHOWTEST ? process.env.SHOWTEST !== "0" : !headless;
+    if (showName) {
+      await page.addInitScript(({ name, size }) => {
+        const put = () => {
+          if (!document.body || document.getElementById("__pw-name")) return;
+          const b = document.createElement("div");
+          b.id = "__pw-name";
+          b.textContent = "▶ " + name + "  ·  " + size;
+          b.setAttribute("aria-hidden", "true");
+          b.style.cssText = "position:fixed;top:0;left:50%;transform:translateX(-50%);z-index:2147483647;" +
+            "pointer-events:none;max-width:92vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" +
+            "font:600 13px/1.3 system-ui,sans-serif;color:#fff;background:rgba(21,37,123,.92);" +
+            "padding:5px 14px;border-radius:0 0 10px 10px;box-shadow:0 2px 10px rgba(0,0,0,.25)";
+          document.body.appendChild(b);
+          document.title = name + " · " + size;
+        };
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", put); else put();
+        /* the app may set its own title later; keep the test name in it */
+        window.addEventListener("load", () => setTimeout(() => { document.title = name + " · " + size; }, 50));
+      }, { name: testInfo.title, size: testInfo.project.name });
+    }
 
     const isTouch = !!testInfo.project.use.hasTouch;
     let opened = false;
