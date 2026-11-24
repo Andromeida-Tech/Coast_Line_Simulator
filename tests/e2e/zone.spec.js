@@ -183,3 +183,38 @@ test("ZONE-09 Switching to Zone does not rebuild for no reason", async ({ app, p
   expect((await canvasInfo(page, "cv-cov")).hash, "surveyed coverage kept").toBe(cov);
   expect(await resText(page)).toBe(res);
 });
+
+test("ZONE-10 Waypoints list in Mission planner", async ({ app, page }) => {
+  await chooseMode(app, page, "btn-mode-wp");
+  await placeRoute(app, page, [0.3, 0.5, 0.7]);
+  await app.openPanel("mission");
+  const sec = page.locator("#ms-wps");
+  if (!(await sec.evaluate((d) => d.open))) await app.tap(sec.locator("summary"));
+  await expect(sec).toHaveJSProperty("open", true);
+  await expect(page.locator("#ms-wps-n")).toHaveText("3");
+  const rows = page.locator("#wp-list .wp-row");
+  await expect(rows).toHaveCount(3);
+  for (let i = 0; i < 3; i++) {
+    const r = rows.nth(i);
+    await expect(r.locator("b")).toHaveText("WP" + (i + 1));
+    await expect(r.locator(".ll")).toHaveText(/^\d+\.\d{3}°[NS] \d+\.\d{3}°[EW]$/);
+    await expect(r.locator(".wp-meta")).toContainText(/seabed \d+ m/);
+    await expect(r.locator(".lg")).toHaveText(i ? /^leg \d+(\.\d+)? k?m$/ : "start");
+  }
+});
+
+test("ZONE-11 Long waypoint list is short", async ({ app, page }) => {
+  await patternZone(app, page);
+  const n = (await view(page)).wps;
+  expect(n, "the pattern has more than 12 waypoints").toBeGreaterThan(12);
+  await app.openPanel("mission");
+  const sec = page.locator("#ms-wps");
+  if (!(await sec.evaluate((d) => d.open))) await app.tap(sec.locator("summary"));
+  await expect(page.locator("#wp-list .wp-sum")).toContainText(n + " waypoints");
+  const rows = page.locator("#wp-list .wp-row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().locator("b")).toHaveText("WP1");
+  await expect(rows.last().locator("b")).toHaveText("WP" + n);
+  await expect(rows.last().locator(".lg")).toHaveText("end");
+  await expect(page.locator("#wp-list .wp-gap")).toHaveText("⋯ " + (n - 2) + " more");
+});
