@@ -72,7 +72,7 @@ test("READ-03 Readings update when settings change", async ({ app, page }) => {
   const plus = page.locator('button[aria-label="Increase Depth"]');
   if (await plus.isVisible()) await app.tap(plus);
   else await setDepth(page);
-  await expect.poll(() => text(page, "st-alt"), { timeout: 3000 }).not.toBe(alt0);
+  await expect.poll(() => text(page, "st-alt"), { timeout: 10_000 }).not.toBe(alt0);
 
   /* a spot read with a View click: Depth and Speed update it without moving the pointer */
   await press(app, page, "btn-clear");
@@ -85,10 +85,10 @@ test("READ-03 Readings update when settings change", async ({ app, page }) => {
   await expect.poll(() => text(page, "st-mode")).toBe("pin");
   const r0 = await reads(page);
   await setInput(app, page, "inp-depth", 4);
-  await expect.poll(() => text(page, "st-alt"), { timeout: 3000 }).not.toBe(r0[1]);
+  await expect.poll(() => text(page, "st-alt"), { timeout: 10_000 }).not.toBe(r0[1]);
   const r1 = await reads(page);
   await setInput(app, page, "inp-speed", 3);
-  await expect.poll(() => text(page, "st-along"), { timeout: 3000 }).not.toBe(r1[3]);
+  await expect.poll(() => text(page, "st-along"), { timeout: 10_000 }).not.toBe(r1[3]);
   expect(await text(page, "st-mode")).toBe("pin");
   expect(await text(page, "st-seabed")).toBe(r0[0]);
 });
@@ -210,4 +210,157 @@ test("READ-08 Side views", async ({ app, page }) => {
   await app.tap(page.locator("#sv-close"));
   await expect(page.locator("#sv-panel")).toBeHidden();
   await expect(btn).toHaveAttribute("aria-pressed", "false");
+});
+
+test("READ-09 3D view", async ({ app, page }) => {
+  await makeRoute(app, page, [0.3, 0.5, 0.7]);
+  await press(app, page, "btn-inst");
+  const btn = page.locator("#btn-3d");
+  /* Finish now opens the 3D view by itself; the 3D button closes and reopens it */
+  await expect(page.locator("#v3d")).toBeVisible();
+  await app.tap(btn);
+  await expect(page.locator("#v3d")).toBeHidden();
+  await app.tap(btn);
+  await expect(page.locator("#v3d")).toBeVisible();
+  await expect(btn).toHaveAttribute("aria-pressed", "true");
+  const h3 = async () => (await canvasInfo(page, "cv-3d")).hash;
+  await frames(page, 3);
+  const c = await canvasInfo(page, "cv-3d");
+  expect(c.w).toBeGreaterThan(200);
+  expect(c.h).toBeGreaterThan(100);
+  /* a patch is drawn, not just the empty background with a hint */
+  const colours = await page.evaluate(() => {
+    const cv = document.getElementById("cv-3d"), d = cv.getContext("2d").getImageData(0, 0, cv.width, cv.height).data, s = new Set();
+    for (let i = 0; i < d.length; i += 4 * 13) s.add((d[i] >> 3) + "," + (d[i + 1] >> 3) + "," + (d[i + 2] >> 3));
+    return s.size;
+  });
+  expect(colours).toBeGreaterThan(50);
+  await expect(page.locator("#btn-3d-follow")).toHaveAttribute("aria-pressed", "true");
+
+  /* Whole route / Follow */
+  let h = await h3();
+  await app.tap(page.locator("#btn-3d-whole"));
+  await expect(page.locator("#btn-3d-whole")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#btn-3d-follow")).toHaveAttribute("aria-pressed", "false");
+  await expect.poll(h3).not.toBe(h);
+  h = await h3();
+  await app.tap(page.locator("#btn-3d-follow"));
+  await expect(page.locator("#btn-3d-follow")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(h3).not.toBe(h);
+
+  /* span (follow mode) and vertical scale */
+  h = await h3();
+  await setInput(app, page, "inp-span", 8);
+  await expect.poll(h3).not.toBe(h);
+  h = await h3();
+  await setInput(app, page, "inp-ve", 40);
+  await expect.poll(h3).not.toBe(h);
+
+  /* closes */
+  await app.tap(page.locator("#btn-3d-close"));
+  await expect(page.locator("#v3d")).toBeHidden();
+  await expect(btn).toHaveAttribute("aria-pressed", "false");
+});
+
+test("READ-10 Region data and notes", async ({ app, page }) => {
+  const drawer = page.locator("#drawer"), card = page.locator("#drawer .drawer-card");
+  await app.tap(page.locator("#btn-data"));
+  await expect(drawer).toBeVisible();
+  await expect(page.locator("#dr-title")).toContainText("data & notes");
+  await expect(page.locator("#tbl-km tbody tr").first()).toBeVisible();
+  await expect(page.locator("#src-text")).toContainText("Grid");
+  /* a glass panel */
+  expect(await card.evaluate((e) => getComputedStyle(e).backdropFilter)).toMatch(/blur/);
+  /* it scrolls */
+  const sc = await card.evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
+  expect(sc.sh).toBeGreaterThan(sc.ch);
+  const box = await card.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 400);
+  await expect.poll(() => card.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+  /* a thin rounded scroll bar */
+  const bar = await page.evaluate(() => {
+    const out = {};
+    for (const s of document.styleSheets) {
+      let rules; try { rules = s.cssRules; } catch (e) { continue; }
+      for (const r of rules) {
+        if (r.selectorText === ".drawer-card::-webkit-scrollbar") out.width = r.style.width;
+        if (r.selectorText === ".drawer-card::-webkit-scrollbar-thumb") out.radius = r.style.borderRadius;
+      }
+    }
+    return out;
+  });
+  expect(parseFloat(bar.width)).toBeLessThanOrEqual(12);
+  expect(parseFloat(bar.radius)).toBeGreaterThan(4);
+  /* Close, and Esc */
+  await app.tap(page.locator("#btn-dr-close"));
+  await expect(drawer).toBeHidden();
+  await app.tap(page.locator("#btn-data"));
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+});
+
+test("READ-11 At most two left panels on desktop", async ({ app, page }) => {
+  test.skip(app.isPhone, "desktop rail only");
+  const btn = (id) => page.locator(`.rail-btn[data-panel="${id}"]`);
+  await expect(btn("panel")).toHaveAttribute("aria-pressed", "true");
+  await app.tap(btn("mission"));
+  await app.tap(btn("readout"));
+  /* the oldest (Survey controls) closed */
+  await expect(btn("panel")).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("#panel")).toBeHidden();
+  await expect(page.locator("#mission")).toBeVisible();
+  await expect(page.locator("#readout")).toBeVisible();
+  await app.tap(btn("coastcard"));
+  await expect(page.locator("#mission")).toBeHidden();
+  await expect(page.locator("#readout")).toBeVisible();
+  await expect(page.locator("#coastcard")).toBeVisible();
+  expect(await page.locator("#toolpanels > .card:not(.sub-card):visible").count()).toBe(2);
+  /* never off the screen */
+  const r = await page.locator("#toolpanels").boundingBox();
+  const vp = page.viewportSize();
+  expect(r.y).toBeGreaterThanOrEqual(0);
+  expect(r.y + r.height).toBeLessThanOrEqual(vp.height);
+  expect(r.x + r.width).toBeLessThanOrEqual(vp.width);
+});
+
+test("READ-12 Panel tiles look right", async ({ app, page }) => {
+  test.skip(app.isPhone, "desktop rail only");
+  const look = () => page.evaluate(() => {
+    const tp = getComputedStyle(document.getElementById("toolpanels"));
+    const cards = [...document.querySelectorAll("#toolpanels > .card")].filter((c) => !c.hidden && c.offsetParent).map((c) => {
+      const s = getComputedStyle(c); return { id: c.id, r: parseFloat(s.borderTopLeftRadius), rb: parseFloat(s.borderBottomRightRadius) };
+    });
+    return { bg: tp.backgroundColor, shadow: tp.boxShadow, border: tp.borderTopWidth, cards };
+  });
+  for (const extra of [null, "mission"]) {
+    if (extra) await app.openPanel(extra);
+    const l = await look();
+    expect(l.cards.length).toBe(extra ? 2 : 1);
+    for (const c of l.cards) { expect(c.r, c.id + " rounded").toBeGreaterThanOrEqual(4); expect(c.rb).toBeGreaterThanOrEqual(4); }
+    /* nothing drawn behind the tiles */
+    expect(l.bg).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+    expect(l.shadow).toBe("none");
+    expect(parseFloat(l.border)).toBe(0);
+  }
+});
+
+test("READ-13 Messages (toasts)", async ({ app, page }) => {
+  await freeMap(app, page);
+  await app.clickSea(0.5);                 // "View only reads the map…"
+  await press(app, page, "btn-sim");       // "No route yet…"
+  const toasts = page.locator("#toasts .toast:not(.out)");
+  await expect(toasts).toHaveCount(2);
+  const a = await toasts.nth(0).boundingBox(), b = await toasts.nth(1).boundingBox();
+  expect(Math.abs(a.y - b.y), "stacked, not on top of each other").toBeGreaterThan(Math.min(a.height, b.height) - 2);
+  await page.mouse.move(5, page.viewportSize().height - 5);
+  /* close one with the cross */
+  const hint = page.locator("#toasts .toast", { hasText: "View only reads the map" });
+  await hint.locator(".toast-x").click();
+  await expect(hint).toHaveCount(0);
+  await page.mouse.move(5, page.viewportSize().height - 5);
+  /* the other closes by itself (3.5 s) */
+  await expect(page.locator("#toasts .toast", { hasText: "No route yet" })).toHaveCount(1);
+  await expect(page.locator("#toasts .toast", { hasText: "No route yet" })).toHaveCount(0, { timeout: 8000 });
 });

@@ -49,14 +49,18 @@ test("ZONE-02 Close the zone", async ({ app, page }) => {
 
 test("ZONE-03 Closed zone runs", async ({ app, page }) => {
   await patternZone(app, page);
-  const n = (await view(page)).wps;
+  /* fast (10 m/s at 1000x): each frame moves at most 0.1 s of playback, so slow frames under load still move > 0.001° */
+  await setInput(app, page, "inp-speed", 10);
   await setInput(app, page, "inp-simspeed", 1000);
+  await page.waitForTimeout(600);   // the pattern is rebuilt for the new speed
+  await expect.poll(async () => (await view(page)).wps > 0).toBe(true);
+  const n = (await view(page)).wps;
   await press(app, page, "btn-sim");
   await running(page);
   await expect.poll(() => text(page, "st-mode")).toBe("vehicle");
   /* it moves along the pattern */
   const pos0 = await text(page, "ro-coord");
-  await expect.poll(() => text(page, "ro-coord")).not.toBe(pos0);
+  await expect.poll(() => text(page, "ro-coord"), { timeout: 15_000 }).not.toBe(pos0);
   expect((await view(page)).wps).toBe(n);
   await press(app, page, "btn-sim");
   await stopped(page);

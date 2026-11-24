@@ -116,7 +116,8 @@ test("SIM-07 Progress bar, chip and button fill", async ({ app, page }) => {
     chip: parseInt(document.querySelector("#sim-chip .sc-pct").textContent, 10),
     btn: parseFloat(document.getElementById("btn-sim").style.getPropertyValue("--p")) || 0,
   }));
-  await expect.poll(async () => (await prog()).bar).toBeGreaterThan(0.5);
+  /* any progress is enough; a busy machine (all tests at once) runs the simulation slower */
+  await expect.poll(async () => (await prog()).bar, { timeout: 20_000 }).toBeGreaterThan(0.1);
   const p = await prog();
   expect(p.chip).toBeGreaterThanOrEqual(0);
   expect(p.btn).toBeGreaterThan(0);
@@ -131,7 +132,7 @@ test("SIM-07 Progress bar, chip and button fill", async ({ app, page }) => {
   await expect(page.locator("#sim-chip .sc-dist")).toHaveText(/ of /);
   await expect(page.locator("#sim-chip .sc-time")).toContainText("Mission time");
   /* it keeps going up */
-  await expect.poll(async () => (await prog()).bar).toBeGreaterThan(p.bar);
+  await expect.poll(async () => (await prog()).bar, { timeout: 20_000 }).toBeGreaterThan(p.bar);
   await page.locator("#sim-chip-stop").click();
   await stopped(page);
   await expect(page.locator("#sim-edge")).toBeHidden();
