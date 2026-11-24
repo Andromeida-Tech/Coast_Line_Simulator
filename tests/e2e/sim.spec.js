@@ -1,9 +1,9 @@
 // SIM: the route and its simulation (Simulate / Stop, Finish now, progress, Undo, Clear).
 import { test, expect } from "../fixtures/app.js";
-import { view, text, press, freeMap, chooseMode, makeRoute, placeRoute, simBtn, setInput, canvasInfo } from "../helpers/dash.js";
+import { view, text, press, freeMap, chooseMode, makeRoute, placeRoute, simBtn, setInput, canvasInfo, closedZone, openDash } from "../helpers/dash.js";
 
 test.beforeEach(async ({ app }) => {
-  await app.openDashboard("maharashtra");
+  await openDash(app);
 });
 
 const running = (page) => expect(simBtn(page)).toHaveAttribute("aria-pressed", "true");
@@ -173,4 +173,18 @@ test("SIM-11 A click in View during a simulation", async ({ app, page }) => {
   await expect.poll(() => text(page, "st-mode")).toBe("vehicle");
   await press(app, page, "btn-sim");
   await stopped(page);
+});
+
+test("SIM-12 Route click after a closed zone", async ({ app, page }) => {
+  const z = await closedZone(app, page);
+  expect((await view(page)).zoneClosed).toBe(true);
+  await chooseMode(app, page, "btn-mode-wp");
+  await freeMap(app, page);
+  await app.clickSea(0.5);
+  await expect.poll(() => app.messages()).toContainEqual("New route started. The survey zone was cleared.");
+  const v = await view(page);
+  expect(v.zone).toBe(0);
+  expect(v.zoneClosed).toBe(false);
+  expect(v.wps).toBe(1);
+  expect(z.corners.length).toBeGreaterThanOrEqual(3);
 });

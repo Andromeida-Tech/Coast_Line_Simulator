@@ -123,12 +123,12 @@ export async function clickAt(app, page, p) {
   else await page.mouse.click(p.x, p.y);
 }
 
-/* Zone mode, zoom in twice, place the four corners (stops early if a click closes it).
-   Returns the corners clicked. */
-export async function drawZone(app, page) {
+/* Zone mode, zoom in (`zoom` presses of +), place the four corners (stops early
+   if a click closes it). Returns the corners clicked. At the default zoom the
+   zone is a few km², so a pattern is rebuilt in well under a second. */
+export async function drawZone(app, page, { zoom = 6 } = {}) {
   await chooseMode(app, page, "btn-mode-zone");
-  await press(app, page, "btn-zin");
-  await press(app, page, "btn-zin");
+  for (let k = 0; k < zoom; k++) await press(app, page, "btn-zin");
   await freeMap(app, page);
   const corners = await zoneCorners(app, page);
   const used = [];
@@ -144,8 +144,8 @@ export async function drawZone(app, page) {
 
 /* Draw and close a zone. Returns true when a pattern (waypoints) was built;
    false (with the mission card's reason in `why`) when it was not. */
-export async function closedZone(app, page) {
-  const corners = await drawZone(app, page);
+export async function closedZone(app, page, opts) {
+  const corners = await drawZone(app, page, opts);
   if (!(await view(page)).zoneClosed) await press(app, page, "btn-zone-close");
   await expect.poll(async () => (await view(page)).zoneClosed).toBe(true);
   await expect.poll(async () => (await view(page)).wps > 0
@@ -249,4 +249,14 @@ export async function noSidewaysScroll(page) {
   const s = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, bw: document.body.scrollWidth, iw: window.innerWidth }));
   expect(s.sw, "horizontal page scroll").toBeLessThanOrEqual(s.iw);
   expect(s.bw, "horizontal body scroll").toBeLessThanOrEqual(s.iw);
+}
+
+/* app.openDashboard() with one more try: with 4 workers busy building survey
+   patterns the setup tiles can take longer than the fixture's 5 s wait. */
+export async function openDash(app, sample = "maharashtra") {
+  try { await app.openDashboard(sample); }
+  catch (e) {
+    if (!/tile-sample|toBeAttached|toBeVisible/.test(String(e && e.message))) throw e;
+    await app.openDashboard(sample);
+  }
 }
