@@ -968,6 +968,18 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 }
 .se-close:hover { background: var(--border); }
 .se-params { gap: 12px 14px; }
+/* limits hint under an echosounder field: the allowed range while typing,
+   and a note when a value was changed to the nearest limit */
+/* it floats under the field, so showing it never moves the rows below
+   (a moving Done button would swallow the click that closes the editor) */
+.se-params .ctrl { position: relative; }
+.se-params .lim-hint {
+  position: absolute; left: 0; top: calc(100% + 3px); z-index: 4; max-width: 100%;
+  font-size: 11px; line-height: 1.35; color: var(--fg2); text-transform: none; letter-spacing: 0;
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 3px 7px;
+  box-shadow: var(--shadow); pointer-events: none;
+}
+.se-params .lim-hint.warn { color: var(--warn); font-weight: 600; border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .se-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--border2); padding-top: 12px; }
 .se-foot #se-done { margin-left: auto; padding: 7px 18px; }
 .se-foot [hidden] { display: none; }

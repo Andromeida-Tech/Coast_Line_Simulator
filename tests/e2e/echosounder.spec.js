@@ -131,12 +131,16 @@ test("ECHO-05 Delete a custom echosounder", async ({ app, page }) => {
 });
 
 test("ECHO-06 Value limits in the editor", async ({ app, page }) => {
-  test.fail(true, "APP BUG: out-of-range values stay in the editor field and on the card (e.g. 500° swath, 1° swath); only the planner's internal value is clamped");
   await toSonar(app, page);
   await openEditor(app, page, PRESET);
   const cross = page.locator("#p-cross"), sound = page.locator("#p-sound"), beams = page.locator("#p-beams");
 
+  /* the hint shows the allowed range while typing */
+  await cross.focus();
+  await expect(page.locator("#p-cross-hint")).toHaveText("Allowed 5 – 170 °");
   await cross.fill("500"); await cross.blur();
+  /* leaving the field changes it to the limit and the hint says so */
+  await expect(page.locator("#p-cross-hint")).toHaveText("Changed to 170 °, the most allowed.");
   await sound.fill("1000"); await sound.blur();
   await beams.fill("1"); await beams.blur();
   /* above the maximum → the maximum; below the minimum → the minimum */

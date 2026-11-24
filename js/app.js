@@ -3339,9 +3339,20 @@ function loadSonarSession() {
 }
 
 function writeFields(vals) { SONAR_IDS.forEach(function (k) { if ($(k)) $(k).value = vals[k]; }); }
+/* Allowed range of each echosounder value: the same limits applySonar uses,
+   so what the field and the card show is what the planner really uses. */
+var SONAR_LIM = {
+  "p-freq": [1, 2000, "kHz"], "p-along": [0.1, 90, "°"], "p-cross": [5, 170, "°"], "p-beams": [2, 512, "", true],
+  "p-range": [1, 5000, "m"], "p-rating": [1, 12000, "m"], "p-ping": [0.1, 200, "Hz"], "p-sound": [1400, 1600, "m/s"],
+};
+function sonarClamp(k, v) {
+  var L = SONAR_LIM[k]; if (!L) return v;
+  v = Math.min(L[1], Math.max(L[0], v));
+  return L[3] ? Math.round(v) : v;
+}
 function readFields() {
   var o = {};
-  SONAR_IDS.forEach(function (k) { var v = parseFloat($(k).value); o[k] = isFinite(v) ? v : activeModel().vals[k]; });
+  SONAR_IDS.forEach(function (k) { var v = parseFloat($(k).value); o[k] = isFinite(v) ? sonarClamp(k, v) : activeModel().vals[k]; });
   return o;
 }
 
@@ -3540,6 +3551,47 @@ SONAR_IDS.forEach(function (k) {
     saveSonarSession();
   });
 });
+
+/* Limits hint under each echosounder field. While typing it shows the
+   allowed range; on leaving the field a value outside it is changed to the
+   nearest limit (500° swath → 170°) and the hint says so, so the field and
+   the card never show a number the planner does not use. */
+(function () {
+  function fmt(x) { return String(+x.toFixed(2)); }
+  SONAR_IDS.forEach(function (k) {
+    var inp = $(k), L = SONAR_LIM[k]; if (!inp || !L) return;
+    var ctrl = inp.closest(".ctrl"); if (!ctrl) return;
+    var u = L[2] ? " " + L[2] : "", range = "Allowed " + fmt(L[0]) + " – " + fmt(L[1]) + u;
+    inp.min = L[0]; inp.max = L[1];
+    var hint = document.createElement("span");
+    hint.className = "lim-hint"; hint.id = k + "-hint"; hint.setAttribute("aria-live", "polite"); hint.hidden = true;
+    ctrl.appendChild(hint);
+    inp.setAttribute("aria-describedby", hint.id);
+    var timer = 0;
+    function show(text, warn) {
+      clearTimeout(timer); hint.textContent = text; hint.classList.toggle("warn", !!warn); hint.hidden = false;
+    }
+    function hideSoon(ms) { clearTimeout(timer); timer = setTimeout(function () { hint.hidden = true; }, ms); }
+    inp.addEventListener("focus", function () { show(range, false); });
+    inp.addEventListener("input", function () {
+      var v = parseFloat(inp.value);
+      if (isFinite(v) && (v < L[0] || v > L[1])) show(range + ". Leave the field to use " + fmt(sonarClamp(k, v)) + u + ".", true);
+      else show(range, false);
+    });
+    inp.addEventListener("change", function () {
+      var v = parseFloat(inp.value);
+      if (!isFinite(v)) { inp.value = activeModel().vals[k]; show("Kept " + fmt(+inp.value) + u + ": type a number. " + range + ".", true); hideSoon(4000); return; }
+      var c = sonarClamp(k, v);
+      if (c !== v) {
+        inp.value = fmt(c);
+        inp.dispatchEvent(new Event("input", { bubbles: true }));   /* model, card and planner follow */
+        show("Changed to " + fmt(c) + u + ", the " + (v > L[1] ? "most" : "least") + " allowed.", true);
+        hideSoon(4000);
+      }
+    });
+    inp.addEventListener("blur", function () { if (!hint.classList.contains("warn")) hint.hidden = true; });
+  });
+})();
 $("se-name").addEventListener("input", function () {
   var m = activeModel();
   if (m.preset) return;
