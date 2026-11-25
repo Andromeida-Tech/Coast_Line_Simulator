@@ -239,7 +239,7 @@ NO_RECORD=1 bash dev/docs-videos.sh      # convert the last recordings again
 GitHub plays video in a Markdown page only from an uploaded attachment, not from a file in the repository. The MP4 files in `docs/videos/` are the source copies. After you record a clip again:
 
 1. On GitHub, edit any Markdown file and drag the new MP4 into the editor. GitHub uploads it and inserts a `https://github.com/user-attachments/assets/...` link. Cancel the edit.
-2. In `docs/user-guide.md`, replace the old link of that clip (under its **▶ Video** line, and in the **Video tutorials** table) with the new one. The link must be on its own line to show as a player.
+2. In `docs/user-guide.md`, replace the old link of that clip (under its **▶ Video** line) with the new one. The link must be on its own line to show as a player.
 3. Commit the new MP4 and the changed guide.
 
 Raw recordings stay in `test-results/docs-videos-clips/` (git-ignored).
