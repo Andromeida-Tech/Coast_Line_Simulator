@@ -134,8 +134,12 @@ dev/
   tune.js                   surface-transparency tuner (open the site with ?tune)
   docs-screenshots.spec.js  generates the README screenshots
   docs-screenshots.config.js  Playwright config for those screenshots only
+  docs-videos.spec.js       records the video tutorials
+  docs-videos.config.js     Playwright config for those videos only
+  docs-videos.sh            records and converts the videos (ffmpeg)
 docs/
-  images/                   README screenshots (generated)
+  images/                   screenshots and the README animation (generated)
+  videos/                   video tutorials, .mp4 + .gif (generated)
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
@@ -219,7 +223,22 @@ The images in `docs/images/` come from `dev/docs-screenshots.spec.js`. It reuses
 npx playwright test --config dev/docs-screenshots.config.js
 ```
 
-It writes `01-sign-in.png` to `08-readings.png` at 1440 × 900 and `09-mobile.png` at 390 × 844 (device scale 2). Files over 400 KB are reduced to a 256-colour palette when `python3` with Pillow is available; otherwise they are kept unchanged.
+It writes `01-sign-in.png` to `08-readings.png` and `10-create-account.png` to `13-data-terms.png` at 1440 × 900, and `09-mobile.png` at 390 × 844 (device scale 2). Files over 400 KB are reduced to a 256-colour palette when `python3` with Pillow is available; otherwise they are kept unchanged.
+
+### Video tutorials
+
+The clips in `docs/videos/` (`v1-create-account` to `v6-phone`, each as `.mp4` and `.gif`) come from `dev/docs-videos.spec.js`, with its own config `dev/docs-videos.config.js`. `dev/docs-videos.sh` records them and converts them with `ffmpeg`:
+
+```bash
+npx playwright install ffmpeg            # once per machine: Playwright's video recorder
+bash dev/docs-videos.sh                  # record and convert all clips
+bash dev/docs-videos.sh v2-setup v6-phone   # only some clips
+NO_RECORD=1 bash dev/docs-videos.sh      # convert the last recordings again
+```
+
+MP4: H.264, crf 28, full size (1280 × 800 desktop, 390 × 844 phone). GIF: 720 px wide (desktop) or 300 px (phone), 8–10 fps, kept under 3 MB each. GitHub does not play repository MP4 files inline, so the guides show the GIF and link it to the MP4. Raw recordings stay in `test-results/docs-videos-clips/` (git-ignored).
+
+### README animation
 
 The README animation (`docs/images/mbes-survey.gif`) is drawn by `tools/make_readme_anim.py` (Python 3 with Pillow and NumPy):
 
@@ -229,7 +248,7 @@ python3 tools/make_readme_anim.py
 
 ## Deployment
 
-The site is deployed on Vercel as static files from the repository root; there is no build command. [TODO: Vercel project name, production URL, and which branch deploys to production.]
+The site is deployed on Vercel as static files from the repository root; there is no build command. The production site is <https://coastlinesimulator.vercel.app/>. [TODO: Vercel project name, and which branch deploys to production.]
 
 `.vercelignore` decides what is published. Published: `index.html`, `favicon.ico`, `css/`, `js/`, `assets/` and `samples/`. Excluded:
 

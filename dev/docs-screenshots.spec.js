@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { test, expect } from "../tests/fixtures/app.js";
 import { view, press, setInput, chooseMode, freeMap, frames, simBtn, openDash, mapPoints, clickAt } from "../tests/helpers/dash.js";
-import { pickSample, goSonar } from "../tests/helpers/setup.js";
+import { pickSample, goSonar, SAMPLES, SAMPLE_FILES } from "../tests/helpers/setup.js";
 
 const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "docs", "images");
 /* Maharashtra: its wide shallow shelf is inside the sonar's range, so the map
@@ -82,6 +82,31 @@ test.describe("sign-in", () => {
   });
 });
 
+test.describe("create account", () => {
+  test.use({ signedIn: false, allowedConsole: [/status of 4\d\d/] });
+  test("10 and 11 create account, check inbox", async ({ app, page }, info) => {
+    desktopOnly(info);
+    await page.goto("/");
+    await expect(page.locator("#screen-login")).toBeVisible();
+    await page.locator("#go-register").click();
+    await expect(page.locator("#screen-register")).toBeVisible();
+    const fields = {
+      "reg-first": "Asha", "reg-last": "Rao", "reg-org": "Western Coast Survey Team",
+      "reg-country": "India", "reg-phone": "+91 22 5550 0142",
+      "reg-email": "asha.rao@example.com", "reg-password": "Survey-2026!", "reg-password2": "Survey-2026!",
+    };
+    for (const [id, v] of Object.entries(fields)) await page.locator("#" + id).fill(v);
+    await page.locator("#reg-password2").blur();
+    await shot(page, "10-create-account.png");
+
+    /* the mocked POST /api/register/ answers 201 */
+    await page.locator("#register-btn").click();
+    await expect(page.locator("#screen-verify")).toBeVisible();
+    await expect(page.locator("#verify-info strong")).toHaveText("asha.rao@example.com");
+    await shot(page, "11-check-inbox.png");
+  });
+});
+
 test("02 region select", async ({ app, page }, info) => {
   desktopOnly(info);
   await app.open();
@@ -96,6 +121,36 @@ test("03 sonar setup", async ({ app, page }, info) => {
   await pickSample(app, page, SAMPLE);
   await goSonar(app, page);
   await shot(page, "03-sonar-setup.png");
+});
+
+test("12 sonar editor", async ({ app, page }, info) => {
+  desktopOnly(info);
+  await app.open();
+  await pickSample(app, page, SAMPLE);
+  await goSonar(app, page);
+  await app.tap(page.locator('.sonar-card[data-sonar="cerulean-240-16"] .sonar-edit'));
+  await expect(page.locator("#sonar-grid")).toHaveClass(/\bediting\b/);
+  await expect(page.locator("#sonar-editor")).toBeVisible();
+  await expect(page.locator("#p-cross")).toBeVisible();
+  /* no field focused, so its range hint is not shown (the editor focuses
+     its first field once it has slid in) */
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.activeElement && document.activeElement.blur());
+  await shot(page, "12-sonar-editor.png");
+});
+
+test("13 data terms", async ({ app, page }, info) => {
+  desktopOnly(info);
+  await app.open();
+  /* the Maharashtra sample pair, chosen as the user's own upload */
+  const f = SAMPLE_FILES.maharashtra;
+  await page.locator("#in-files").setInputFiles([path.join(SAMPLES, f.elev), path.join(SAMPLES, f.tid)]);
+  await expect(page.locator("#tile-upload")).toHaveClass(/\bhas-files\b/);
+  await expect(page.locator("#tile-upload-name")).toHaveText("Elevation + TID");
+  await app.tap(page.locator("#btn-open"));
+  await expect(page.locator("#terms-modal")).toBeVisible();
+  await expect(page.locator("#terms-version-label")).not.toHaveText("—");
+  await shot(page, "13-data-terms.png");
 });
 
 test("04 to 08 dashboard", async ({ app, page }, info) => {
