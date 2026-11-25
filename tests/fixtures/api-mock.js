@@ -32,6 +32,13 @@ export async function mockApi(page, opts = {}) {
     ["GET", /^\/api\/me\/$/, () => signedIn ? json(200, USER) : json(401, { detail: "Not authenticated" })],
     ["POST", /^\/api\/logout\/$/, () => ({ status: 205, body: "" })],
     ["POST", /^\/api\/accept-terms\/$/, (req) => json(200, { accepted: true, version: safeBody(req).version || "1.0" })],
+    /* password reset: email on by default (override for the email-off case) */
+    ["GET", /^\/api\/password-reset\/$/, () => json(200, { email_enabled: true })],
+    ["POST", /^\/api\/password-reset\/$/, (req) => safeBody(req).email
+      ? json(200, { message: "If an account exists for this email, we sent a link to reset your password.", email_enabled: true })
+      : json(400, { error: "Enter your email address." })],
+    ["POST", /^\/api\/password-reset\/status\/$/, () => json(200, { status: "pending" })],
+    ["POST", /^\/api\/password-reset\/confirm\/$/, () => json(200, { message: "Your password is changed. Sign in with the new password." })],
     ["GET", /^\/api\/health\/$/, () => json(200, { status: "ok" })],
     ["GET", /^\/api\/surveys\/recent\/$/, () => json(200, { sets: recent })],
     ["GET", /^\/api\/surveys\/list\/$/, () => json(200, [])],
