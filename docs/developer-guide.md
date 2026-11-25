@@ -137,10 +137,9 @@ dev/
   docs-videos.spec.js       records the video tutorials
   docs-videos.config.js     Playwright config for those videos only
   docs-videos.sh            records and converts the videos (ffmpeg)
-  docs-video-thumb.py       makes the preview picture of a video
 docs/
   images/                   screenshots and the README animation (generated)
-  videos/                   video tutorials, .mp4 + .jpg preview (generated)
+  videos/                   video tutorials as .mp4 (generated; shown from GitHub attachments)
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
@@ -228,7 +227,7 @@ It writes `01`, `03`, `04`, `07`, `11`, `12` and `13` at 1440 × 900. The screen
 
 ### Video tutorials
 
-The clips in `docs/videos/` (`v1-create-account` to `v6-phone`) come from `dev/docs-videos.spec.js`, with its own config `dev/docs-videos.config.js`. `dev/docs-videos.sh` records them, converts each one to MP4 with `ffmpeg`, and makes a preview picture with `dev/docs-video-thumb.py`:
+The clips in `docs/videos/` (`v1-create-account` to `v6-phone`) come from `dev/docs-videos.spec.js`, with its own config `dev/docs-videos.config.js`. `dev/docs-videos.sh` records them and converts each one to MP4 with `ffmpeg` (H.264, crf 28, 1280 × 800 desktop or 390 × 844 phone, under 3 MB):
 
 ```bash
 npx playwright install ffmpeg            # once per machine: Playwright's video recorder
@@ -237,10 +236,13 @@ bash dev/docs-videos.sh v2-setup v6-phone   # only some clips
 NO_RECORD=1 bash dev/docs-videos.sh      # convert the last recordings again
 ```
 
-- **MP4:** H.264, crf 28, full size (1280 × 800 desktop, 390 × 844 phone), under 3 MB each.
-- **Preview (`.jpg`):** the frame at 70 % of the clip, with a play button and the clip length, 960 px wide (desktop) or 390 px (phone), about 30–60 KB.
+GitHub plays video in a Markdown page only from an uploaded attachment, not from a file in the repository. The MP4 files in `docs/videos/` are the source copies. After you record a clip again:
 
-GitHub does not play repository MP4 files inside a Markdown page, so the guides show the preview and link it to the MP4. Raw recordings stay in `test-results/docs-videos-clips/` (git-ignored).
+1. On GitHub, edit any Markdown file and drag the new MP4 into the editor. GitHub uploads it and inserts a `https://github.com/user-attachments/assets/...` link. Cancel the edit.
+2. In `docs/user-guide.md`, replace the old link of that clip (under its **▶ Video** line, and in the **Video tutorials** table) with the new one. The link must be on its own line to show as a player.
+3. Commit the new MP4 and the changed guide.
+
+Raw recordings stay in `test-results/docs-videos-clips/` (git-ignored).
 
 ### README animation
 

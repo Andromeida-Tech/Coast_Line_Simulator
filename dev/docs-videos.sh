@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Video tutorials: record them with Playwright, then convert each recording
-# into docs/videos/<name>.mp4 (H.264) and a preview picture docs/videos/<name>.jpg
-# (one frame with a play button, made by dev/docs-video-thumb.py).
+# into docs/videos/<name>.mp4 (H.264). Upload each MP4 to GitHub as an attachment
+# and put its link in docs/user-guide.md (see docs/developer-guide.md).
 #
 #   bash dev/docs-videos.sh            record all, then convert
 #   bash dev/docs-videos.sh v3-manual-route v6-phone   only these
@@ -52,9 +52,8 @@ for name in "${names[@]}"; do
   # test's), end a little after the last mark
   ss="$(python3 -I -c "print(round($start + 0.15, 2))")"
   to="$(python3 -I -c "print(round($end + 0.3, 2))")"
-  if [ "$project" = "phone" ]; then width=390; else width=960; fi
 
-  mp4="$OUT/$name.mp4"; jpg="$OUT/$name.jpg"
+  mp4="$OUT/$name.mp4"
   for crf in 28 31 34; do
     ffmpeg -v error -y -ss "$ss" -to "$to" -i "$video" -an \
       -c:v libx264 -preset slow -crf "$crf" -pix_fmt yuv420p -movflags +faststart \
@@ -62,8 +61,6 @@ for name in "${names[@]}"; do
     [ "$(size "$mp4")" -le $MAX ] && break
   done
 
-  python3 -I "$ROOT/dev/docs-video-thumb.py" "$mp4" "$jpg" 0.7 "$width" >/dev/null
-
   dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$mp4")"
-  printf '%-18s %6.1f s  mp4 %5d KB  jpg %4d KB\n' "$name" "$dur" $(( $(size "$mp4") / 1024 )) $(( $(size "$jpg") / 1024 ))
+  printf '%-18s %6.1f s  mp4 %5d KB\n' "$name" "$dur" $(( $(size "$mp4") / 1024 ))
 done
