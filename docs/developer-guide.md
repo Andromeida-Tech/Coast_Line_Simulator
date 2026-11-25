@@ -2,7 +2,10 @@
 
 This guide is for developers and QA engineers who maintain the Coastline Survey Planner. For the operator procedures, see the [user guide](user-guide.md).
 
-**Contents:** [Architecture](#architecture) · [Project structure](#project-structure) · [Development and testing](#development-and-testing) · [Deployment](#deployment)
+**Contents:** [Architecture](#architecture) · [Project structure](#project-structure) · [Development](#development) · [Deployment](#deployment)
+
+> [!IMPORTANT]
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 ## Architecture
 
@@ -121,33 +124,20 @@ js/
   mobile-keyboard.js        on-screen keyboard handling
 assets/                     files the site loads: brand/, bg/, favicon/, sonar/, thumbs/
 samples/                    sample GEBCO regions (.nc), manifest.json, thumbnails, README.md
-tests/
-  e2e/*.spec.js             Playwright specs (AUTH, SES, SET, REC, ECHO, MAP, MODE, SIM, ZONE, READ, UI, MOB)
-  e2e/ui.spec.js-snapshots/ screenshot baselines for ui.spec.js
-  fixtures/app.js           the `app` test fixture
-  fixtures/api-mock.js      mocked backend
-  helpers/dash.js           dashboard helpers
-  helpers/setup.js          sign-in and setup-screen helpers
-  data/                     small test grids and places files
-  README.md                 how to run and write the tests
 dev/
   tune.js                   surface-transparency tuner (open the site with ?tune)
-  docs-screenshots.spec.js  generates the README screenshots
-  docs-screenshots.config.js  Playwright config for those screenshots only
 docs/
-  images/                   README screenshots (generated)
+  images/                   README screenshots and animation
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
 tools/make_readme_anim.py   offline script that renders docs/images/mbes-survey.gif
 source-assets/              full-size image originals (kept in git, not published)
 .github/workflows/keep_alive.yml  pings the backend to keep it awake
-playwright.config.js        test configuration (devices, local server)
-package.json                test tooling only (@playwright/test)
 .vercelignore               files kept in git but not published
 ```
 
-## Development and testing
+## Development
 
 ### Run locally
 
@@ -157,69 +147,14 @@ The site needs an HTTP server (it fetches `samples/manifest.json` and the sample
 python3 -m http.server 8000
 ```
 
-Then open <http://localhost:8000/>. Any static server and port work; the test suite uses port 4173.
+Then open <http://localhost:8000/>. Any static server and port work.
 
 Sign-in is required before the planner starts, and there is no offline mode. A local copy uses the same backend as production, because the URL is hard-coded in `js/auth.js` (`API_BASE`) and `js/app.js` (`API_BASE_SURVEYS`). To use another backend, change both constants. [TODO: confirm that the backend's CORS settings allow `http://localhost:<port>` origins.] The backend is hosted on Render and may take some time to answer after a period of inactivity.
 
-### Tests
+### Tests and documentation screenshots
 
-The end-to-end tests use Playwright with the installed Google Chrome (`channel: "chrome"`). They serve the site with `python3 -m http.server 4173` and mock the backend in `tests/fixtures/api-mock.js`, so they make no calls to the real API. A test also fails if the page logs a console error.
-
-```bash
-npm install                                   # once
-npm test                                      # all specs on all device projects
-npm run test:ui                               # Playwright UI mode
-npm run test:update                           # re-record screenshot baselines (ui.spec.js)
-npx playwright test --project=desktop         # one device project
-npx playwright test tests/e2e/sim.spec.js     # one file
-npx playwright test -g "SIM-05"               # one test by ID
-npx playwright show-report                    # open the last HTML report
-```
-
-Without Chrome installed, run `npx playwright install chromium` and remove `channel: "chrome"` from `playwright.config.js`.
-
-Device projects (`playwright.config.js`):
-
-| Project | Viewport | Input |
-|---|---|---|
-| `desktop` | 1440 × 900 | mouse |
-| `laptop-small` | 1280 × 720 | mouse |
-| `tablet-upright` | 820 × 1180 | touch |
-| `tablet-sideways` | 1180 × 820 | touch |
-| `phone-upright` | 390 × 844 | touch |
-| `phone-sideways` | 844 × 390 | touch |
-| `phone-small` | 360 × 740 | touch |
-
-Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
-
-Every test name starts with an ID from the QA sheet:
-
-| Prefix | Spec | Area |
-|---|---|---|
-| `AUTH-xx` | `auth.spec.js` | sign-in, registration, email verification |
-| `SES-xx` | `session.spec.js` | session handling (refresh token, restore, sign-out) |
-| `SET-xx` | `setup-data.spec.js` | setup screen, Survey data step |
-| `REC-xx` | `recent.spec.js` | recently uploaded data |
-| `ECHO-xx` | `echosounder.spec.js` | echosounder step and options |
-| `MAP-xx` | `map.spec.js` | map pan, zoom, fit, layers, legend, labels |
-| `MODE-xx` | `modes.spec.js` | View / Route / Zone modes |
-| `SIM-xx` | `sim.spec.js` | route and simulation |
-| `ZONE-xx` | `zone.spec.js` | Mission planner survey zones |
-| `READ-xx` | `readings.spec.js` | readings, Readout, Coast profile, Side views, 3D |
-| `UI-xx` | `ui.spec.js` | look and feel: themes, sideways scroll, screenshot baselines |
-| `MOB-xx` | `mobile.spec.js` | phones and tablets |
-
-`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for the `app` fixture, slow-motion and debug runs, and reports.
-
-### Documentation screenshots
-
-The images in `docs/images/` come from `dev/docs-screenshots.spec.js`. It reuses the test fixture (mocked backend, light theme) and has its own config, so `npm test` does not run it:
-
-```bash
-npx playwright test --config dev/docs-screenshots.config.js
-```
-
-It writes `01-sign-in.png` to `08-readings.png` at 1440 × 900 and `09-mobile.png` at 390 × 844 (device scale 2). Files over 400 KB are reduced to a 256-colour palette when `python3` with Pillow is available; otherwise they are kept unchanged.
+> [!IMPORTANT]
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 The README animation (`docs/images/mbes-survey.gif`) is drawn by `tools/make_readme_anim.py` (Python 3 with Pillow and NumPy):
 
@@ -237,7 +172,6 @@ The site is deployed on Vercel as static files from the repository root; there i
 - documentation: `*.md`, `docs/`
 - local tools and helpers: `tools/`, `dev/`, `_preview*.html`
 - full-size originals: `source-assets/`
-- test tooling: `tests/`, `playwright.config.js`, `package.json`, `package-lock.json`, `node_modules/`, `playwright-report/`, `test-results/`
 
 Because `dev/` is excluded, `?tune` has no effect on the deployed site.
 

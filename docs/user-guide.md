@@ -74,7 +74,7 @@ To remove your own files from the selection, select the **×** on the upload til
 
 To add a custom model, select **+** in the echosounder list, then enter a name and the values. To return a preset to its values, select **Reset to defaults**. To remove a custom model, select **Delete**.
 
-If you enter a value out of range, the planner changes it to the nearest limit when you leave the field. The hint under the field shows the allowed range.
+If you enter a value out of range, the planner uses the nearest limit in its calculations. The field continues to show the value that you entered.
 
 > **CAUTION:** Read the **Data use & terms** dialog before you select **Agree & open dashboard**. When you open the dashboard with your own new files, the planner uploads the grids and the settings to the server.
 
@@ -211,7 +211,7 @@ These parameters are on the **Echosounder** tab. The defaults are the Cerulean S
 
 | Parameter | Unit | Default | Range | Effect |
 |---|---|---|---|---|
-| **Frequency (kHz)** | kHz | 240 | 1 – 2000 | Saved with the session. The planner does not use it in calculations. |
+| **Frequency (kHz)** | kHz | 240 | – | Saved with the session. The planner does not use it in calculations. |
 | **Along-track beam (°)** | ° | 4 | 0.1 – 90 | Sets the footprint along the track: 2 × altitude × tan(beam / 2). |
 | **Across-track swath (°)** | ° | 80 | 5 – 170 | Sets the swath width: 2 × altitude × tan(swath / 2), limited by the max range. |
 | **RX beams / elements** | – | 16 | 2 – 512 (integer) | Sets the number of beams in the cross-track side view. |

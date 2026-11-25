@@ -145,7 +145,7 @@ For all procedures, with screenshots, see the [user guide](docs/user-guide.md).
 |---|---|---|
 | [User guide](docs/user-guide.md) | Survey operators | Procedures with screenshots, sonar parameters, data, limitations, glossary |
 | [Developer guide](docs/developer-guide.md) | Developers and QA | Architecture, project structure, local run, tests, deployment |
-| [Test guide](tests/README.md) | QA | How to run, watch and write the Playwright tests |
+| [Test guide](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/tests/README.md) | QA | How to run, watch and write the Playwright tests (on the `qa-playwright-tests` branch) |
 | [Sample regions](samples/README.md) | Developers | How to add or replace a sample GEBCO region |
 
 ## Project status
@@ -173,14 +173,12 @@ The site is static HTML, CSS and JavaScript with no build step. To run it locall
 python3 -m http.server 8000      # then open http://localhost:8000/
 ```
 
-Sign-in uses the production backend, so a local copy needs network access. End-to-end tests use Playwright with a mocked backend:
+Sign-in uses the production backend, so a local copy needs network access.
 
-```bash
-npm install
-npm test
-```
+> [!IMPORTANT]
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
-See the [developer guide](docs/developer-guide.md) for the architecture, the test ID scheme and deployment.
+See the [developer guide](docs/developer-guide.md) for the architecture and deployment.
 
 ## License and credits
 
