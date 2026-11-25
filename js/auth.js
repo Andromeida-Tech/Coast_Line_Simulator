@@ -122,6 +122,16 @@
     return "An error occurred.";
   }
 
+  /* Messages for a request that gets no usable reply from the server */
+  var NO_CONNECTION = "Could not connect to the server. Check your internet connection and try again.";
+  function _badReply(res) {
+    return { error: "The server sent an incorrect reply (HTTP " + res.status + "). Wait a minute and try again." };
+  }
+  /* The reply as JSON, or null when it is not JSON (e.g. a proxy's HTML error page) */
+  async function _json(res) {
+    try { return await res.json(); } catch (_) { return null; }
+  }
+
   /* ── API calls ─────────────────────────────────────────────── */
   async function _register(email, password, password2, firstName, lastName, organization, phone, country) {
     var res = await fetch(API_BASE + "/api/register/", {
@@ -138,7 +148,9 @@
         country: country,
       }),
     });
-    return [res.ok, await res.json()];
+    var data = await _json(res);
+    if (!data) return [false, _badReply(res)];
+    return [res.ok, data];
   }
 
   async function _login(email, password) {
@@ -147,7 +159,8 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: email, password: password }),
     });
-    var data = await res.json();
+    var data = await _json(res);
+    if (!data) return [false, _badReply(res)];
     if (res.ok) {
       _accessToken = data.access;
       _saveRefresh(data.refresh);
@@ -260,8 +273,15 @@
         return;
       }
       _setLoading("login-btn", true);
-      var result = await _login(email, password);
-      _setLoading("login-btn", false);
+      var result;
+      try {
+        result = await _login(email, password);
+      } catch (_) {
+        /* no reply at all: offline, server down, or the request was blocked */
+        result = [false, { error: NO_CONNECTION }];
+      } finally {
+        _setLoading("login-btn", false);
+      }
       var ok = result[0], data = result[1];
       if (ok) {
         _onLoginSuccess(email);
@@ -292,8 +312,14 @@
         return;
       }
       _setLoading("register-btn", true);
-      var result = await _register(email, password, password2, firstName, lastName, org, phone, country);
-      _setLoading("register-btn", false);
+      var result;
+      try {
+        result = await _register(email, password, password2, firstName, lastName, org, phone, country);
+      } catch (_) {
+        result = [false, { error: NO_CONNECTION }];
+      } finally {
+        _setLoading("register-btn", false);
+      }
       var ok = result[0], data = result[1];
       if (ok) {
         var title = document.getElementById("verify-title");
@@ -311,7 +337,7 @@
         }
         _showScreen("verify");
       } else {
-        _setError("register-error", _flattenErrors(data));
+        _setError("register-error", data.error || _flattenErrors(data));
       }
     });
 

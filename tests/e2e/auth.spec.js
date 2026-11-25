@@ -218,4 +218,61 @@ test.describe("sign-in screen", () => {
       await expect(page.locator("#screen-login")).toBeVisible();
     });
   });
+
+  /* The server cannot be reached, or answers with something that is not JSON:
+     the button must come back and a message must show (it used to stay at
+     "Please wait…" until a reload). */
+  test.describe("server not reachable", () => {
+    /* one pattern: Playwright reads a longer array here as [value, options] */
+    test.use({ allowedConsole: [/status of [45]\d\d|net::ERR_/] });
+
+    test("AUTH-11 Sign in when the server cannot be reached", async ({ app, page }) => {
+      await page.route("**/api/login/", (route) => route.abort("internetdisconnected"));
+      await openSignIn(page);
+      await page.locator("#login-email").fill(EMAIL);
+      await page.locator("#login-password").fill("correct-horse");
+      await page.locator("#login-btn").click();
+
+      await expect(page.locator("#login-error")).toHaveText(/Could not connect to the server/);
+      await expect(page.locator("#login-btn")).toBeEnabled();
+      await expect(page.locator("#login-btn")).toHaveText("Sign in");
+      await expect(page.locator("#screen-login")).toBeVisible();
+      expect(await page.evaluate(() => sessionStorage.getItem("mbes_rt"))).toBeNull();
+    });
+
+    test("AUTH-12 Register when the server cannot be reached", async ({ app, page }) => {
+      await page.route("**/api/register/", (route) => route.abort("internetdisconnected"));
+      await openSignIn(page);
+      await page.locator("#go-register").click();
+      await fillRegister(page);
+      await page.locator("#register-btn").click();
+
+      await expect(page.locator("#register-error")).toHaveText(/Could not connect to the server/);
+      await expect(page.locator("#register-btn")).toBeEnabled();
+      await expect(page.locator("#register-btn")).toHaveText("Create account");
+      await expect(page.locator("#screen-register")).toBeVisible();
+    });
+
+    test.describe("reply that is not JSON", () => {
+      const html = () => ({ status: 502, contentType: "text/html", body: "<html><body>Bad gateway</body></html>" });
+      test.use({ apiOverrides: { "/api/login/": html, "/api/register/": html } });
+
+      test("AUTH-13 Sign in or register when the server sends an incorrect reply", async ({ app, page }) => {
+        await openSignIn(page);
+        await page.locator("#login-email").fill(EMAIL);
+        await page.locator("#login-password").fill("correct-horse");
+        await page.locator("#login-btn").click();
+        await expect(page.locator("#login-error")).toHaveText(/incorrect reply \(HTTP 502\)/);
+        await expect(page.locator("#login-btn")).toBeEnabled();
+        await expect(page.locator("#login-btn")).toHaveText("Sign in");
+
+        await page.locator("#go-register").click();
+        await fillRegister(page);
+        await page.locator("#register-btn").click();
+        await expect(page.locator("#register-error")).toHaveText(/incorrect reply \(HTTP 502\)/);
+        await expect(page.locator("#register-btn")).toBeEnabled();
+        await expect(page.locator("#register-btn")).toHaveText("Create account");
+      });
+    });
+  });
 });
