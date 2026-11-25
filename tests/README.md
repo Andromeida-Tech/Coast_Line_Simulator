@@ -25,11 +25,23 @@ Writing tests: import `{ test, expect }` from `tests/fixtures/app.js` and use th
 fixture (`open`, `openDashboard`, `seaPoint`, `clickSea`, `openPanel`, `messages`,
 `unmockedCalls`). A test fails if the page logs a console error.
 
-Done. The first slow-motion run failed once, then passed when I ran it again, and the normal run also passes. That first failure was probably the agent running its own tests at the same moment. If you see it again, tell me and I'll look into it.
+## Test cases
+
+All test cases are listed in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**: every test ID, what it checks, and how the tests are distributed across the areas of the app. Start there to see what is covered.
+
+Each Playwright test is named after its row in the sheet, for example `test("AUTH-02 Sign in with a wrong password", ...)`, so `npx playwright test -g "AUTH-02"` runs exactly that case.
+
+To add a test case:
+
+1. Add a row to the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412) with the next free ID for its area (for example `SIM-13`), a title, the steps and the expected result.
+2. Add the test to the spec file for that area (see the prefix table in the [developer guide](../docs/developer-guide.md#tests)). Name it `"<ID> <title>"`, the same as the sheet.
+3. Import `{ test, expect }` from `tests/fixtures/app.js` and use the `app` fixture (see "Writing tests" above). Mock any new backend reply with `apiOverrides`.
+4. Run it on all devices: `npx playwright test -g "<ID>"`. Then run `npm test`.
+5. Update the row's status in the sheet.
 
 ## Ways to slow down and follow a test run
 
-### 1. Slow motion (new, like you asked)
+### 1. Slow motion
 ```bash
 SLOWMO=500 npx playwright test --project=desktop --headed --workers=1
 ```

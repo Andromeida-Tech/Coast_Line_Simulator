@@ -196,7 +196,7 @@ Device projects (`playwright.config.js`):
 
 Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
 
-Every test name starts with an ID from the QA sheet:
+All test cases, their IDs and their distribution by area are listed in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**. Every test name starts with its ID from the sheet:
 
 | Prefix | Spec | Area |
 |---|---|---|
@@ -213,7 +213,7 @@ Every test name starts with an ID from the QA sheet:
 | `UI-xx` | `ui.spec.js` | look and feel: themes, sideways scroll, screenshot baselines |
 | `MOB-xx` | `mobile.spec.js` | phones and tablets |
 
-`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for the `app` fixture, slow-motion and debug runs, and reports.
+`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for how to add a test case, the `app` fixture, slow-motion and debug runs, and reports.
 
 ### Documentation screenshots
 
