@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://coastlinesimulator.vercel.app/"><b>Open the live planner</b></a> ·
   <a href="docs/user-guide.md">User guide</a> ·
   <a href="docs/developer-guide.md">Developer guide</a> ·
   <a href="#quick-start">Quick start</a>
@@ -94,7 +95,7 @@ The **Mission summary** compares the four patterns for the same zone. It shows t
 - **Readings:** seabed depth, altitude, swath width, ping step and footprint, track length, time and swept area.
 - **Views:** a cross-track side view, a profile along the route, a coast profile and a 3D view of the seabed.
 - **Recent data:** the grids that you uploaded in the last 7 days, with their echosounder and vehicle settings.
-- **Phone and tablet layout:** a bottom sheet and a crosshair to put points accurately.
+- **Phone and tablet layout:** for phones, for touch tablets held upright, and for phones held sideways. It has a bottom sheet and a crosshair to put points accurately.
 - **Light and dark themes.**
 
 ## How the planner works
@@ -123,13 +124,13 @@ flowchart TD
 
 ## Quick start
 
-The hosted planner is at [TODO: hosted URL]. You must have an account to use it.
+The live planner is at <https://coastlinesimulator.vercel.app/>. You must have an account to use it. To make an account, see [Accounts](docs/user-guide.md#accounts).
 
-1. Open the planner URL in a desktop browser.
+1. Open <https://coastlinesimulator.vercel.app/> in a desktop browser.
 2. Enter your **Email** and **Password**, then select **Sign in**.
 3. On the **Survey data** tab, select the **Maharashtra coast** sample region card.
 4. Select the **Next: Echosounder** arrow button.
-5. Select the **Cerulean Surveyor 240-16** card.
+5. Make sure that the **Cerulean Surveyor 240-16** card is selected. It is the default.
 6. Select **Open dashboard**.
 7. In **Survey controls**, set **Depth** and **Speed** for the vehicle.
 8. Under **Map click**, select **Zone**.
@@ -162,6 +163,8 @@ The planner is in active development. The current version plans and simulates su
 - The sonar model is geometric. It does not use frequency, absorption, seabed type or noise.
 - The planner does not model currents, waves, tides or vehicle dynamics.
 - The planner does not export the route or the survey zone, and does not save them between sessions.
+- The sign-in is kept for one browser tab only. A new tab needs a new sign-in.
+- There is no password reset and no function to send a new verification email.
 
 For the full list, see [Limitations](docs/user-guide.md#limitations) in the user guide.
 
@@ -176,7 +179,7 @@ python3 -m http.server 8000      # then open http://localhost:8000/
 Sign-in uses the production backend, so a local copy needs network access.
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 See the [developer guide](docs/developer-guide.md) for the architecture and deployment.
 

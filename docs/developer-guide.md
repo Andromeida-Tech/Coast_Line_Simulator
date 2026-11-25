@@ -5,7 +5,7 @@ This guide is for developers and QA engineers who maintain the Coastline Survey 
 **Contents:** [Architecture](#architecture) · [Project structure](#project-structure) · [Development](#development) · [Deployment](#deployment)
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 ## Architecture
 
@@ -127,7 +127,8 @@ samples/                    sample GEBCO regions (.nc), manifest.json, thumbnail
 dev/
   tune.js                   surface-transparency tuner (open the site with ?tune)
 docs/
-  images/                   README screenshots and animation
+  images/                   screenshots and the README animation (generated)
+  videos/                   video tutorials, .mp4 + .gif (generated)
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
@@ -151,10 +152,14 @@ Then open <http://localhost:8000/>. Any static server and port work.
 
 Sign-in is required before the planner starts, and there is no offline mode. A local copy uses the same backend as production, because the URL is hard-coded in `js/auth.js` (`API_BASE`) and `js/app.js` (`API_BASE_SURVEYS`). To use another backend, change both constants. [TODO: confirm that the backend's CORS settings allow `http://localhost:<port>` origins.] The backend is hosted on Render and may take some time to answer after a period of inactivity.
 
-### Tests and documentation screenshots
+### Tests, documentation screenshots and video tutorials
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide and the screenshot script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+
+The screenshots in `docs/images/` and the clips in `docs/videos/` are made by scripts on that branch, because the scripts use the test fixtures.
+
+### README animation
 
 The README animation (`docs/images/mbes-survey.gif`) is drawn by `tools/make_readme_anim.py` (Python 3 with Pillow and NumPy):
 
@@ -164,7 +169,7 @@ python3 tools/make_readme_anim.py
 
 ## Deployment
 
-The site is deployed on Vercel as static files from the repository root; there is no build command. [TODO: Vercel project name, production URL, and which branch deploys to production.]
+The site is deployed on Vercel as static files from the repository root; there is no build command. The production site is <https://coastlinesimulator.vercel.app/>. [TODO: Vercel project name, and which branch deploys to production.]
 
 `.vercelignore` decides what is published. Published: `index.html`, `favicon.ico`, `css/`, `js/`, `assets/` and `samples/`. Excluded:
 
