@@ -124,7 +124,7 @@ If a field is empty, the planner shows "Enter your email and password."
 
 If the server refuses the sign-in, the planner shows the message from the server above the form. The server refuses an incorrect email or password. The server also refuses an account with an email that is not verified. [TODO: exact server texts for an incorrect password and for an email that is not verified.]
 
-If the planner cannot connect to the server, the **Sign in** button stays at "Please wait…". See [Troubleshooting](#troubleshooting).
+If the planner cannot connect to the server, it shows "Could not connect to the server. Check your internet connection and try again." See [Troubleshooting](#troubleshooting).
 
 ### Sign out
 
@@ -605,7 +605,8 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 |---|---|---|
 | "Enter your email and password." | A sign-in field is empty. | Enter the email and the password. |
 | The sign-in form shows a message from the server. | The email or the password is not correct, or the email is not verified. | Make sure that the email and the password are correct. Open the verification link in the email. |
-| The **Sign in** or **Create account** button stays at "Please wait…". | The planner cannot connect to the server, or the server sent an incorrect reply. | Make sure that the internet connection operates. Reload the page and try again. [TODO: confirm server start-up delay.] |
+| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in** or **Create account** again. [TODO: confirm server start-up delay.] |
+| "The server sent an incorrect reply (HTTP …). Wait a minute and try again." | The server is not ready, or a server error occurred. | Wait one minute. Then try again. If the error continues, tell the support team. [TODO: support contact.] |
 | "First name, last name, country, email and password are required." | A necessary account field is empty. | Fill in the empty fields. |
 | "Passwords do not match." | **Password** and **Confirm password** are not the same. | Enter the same password in the two fields. |
 | The verification screen shows "Return to sign-in and request a new link." | The verification link is not correct, is expired or was used. | [TODO: procedure to get a new link.] |
