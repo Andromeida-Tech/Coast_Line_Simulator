@@ -1,5 +1,5 @@
 /* README screenshots -> docs/images/NN-name.png
-   Run: npx playwright test --config dev/docs-screenshots.config.js
+   Run: npx playwright test --config tools/docs-screenshots.config.js
    Uses the test fixture (mocked backend, light theme). Not part of `npm test`. */
 import path from "node:path";
 import fs from "node:fs";
@@ -15,7 +15,7 @@ const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "do
 const SAMPLE = "maharashtra";
 
 /* Hide toasts and the caret, wait for paint, then save. */
-/* Screens that the user guide shows as a video instead (dev/docs-videos.*):
+/* Screens that the user guide shows as a video instead (tools/docs-videos.*):
    the flow still runs, so the later shots are right, but no file is saved. */
 const IN_VIDEO = new Set(["02-region-select.png", "05-manual-waypoints.png", "06-survey-zone.png",
   "08-readings.png", "09-mobile.png", "10-create-account.png"]);

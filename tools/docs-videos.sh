@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Video tutorials: record them with Playwright, then convert each recording
 # into docs/videos/<name>.mp4 (H.264). Upload each MP4 to GitHub as an attachment
-# and put its link in docs/user-guide.md (see docs/developer-guide.md).
+# and put its link in docs/user-guide.md (see tools/README.md, "Publishing a clip").
 #
-#   bash dev/docs-videos.sh            record all, then convert
-#   bash dev/docs-videos.sh v3-manual-route v6-phone   only these
-#   NO_RECORD=1 bash dev/docs-videos.sh   convert the last recordings again
+#   bash tools/docs-videos.sh            record all, then convert
+#   bash tools/docs-videos.sh v3-manual-route v6-phone   only these
+#   NO_RECORD=1 bash tools/docs-videos.sh   convert the last recordings again
 #
 # Needs: npx playwright (with its ffmpeg: `npx playwright install ffmpeg`),
 # ffmpeg and python3 on PATH. Each recording is trimmed to the marks the spec
@@ -23,9 +23,9 @@ if [ -z "${NO_RECORD:-}" ]; then
   [ $# -gt 0 ] || rm -rf "$CLIPS"
   if [ $# -gt 0 ]; then
     grep="$(IFS='|'; echo "$*")"
-    npx playwright test --config dev/docs-videos.config.js -g "$grep"
+    npx playwright test --config tools/docs-videos.config.js -g "$grep"
   else
-    npx playwright test --config dev/docs-videos.config.js
+    npx playwright test --config tools/docs-videos.config.js
   fi
   # keep each new recording next to its marks (the next run empties test-results/docs-videos)
   for f in "$CLIPS"/*.json; do

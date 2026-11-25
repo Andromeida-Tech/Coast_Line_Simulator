@@ -1,5 +1,5 @@
-/* Video tutorials -> docs/videos/<name>.mp4 and .gif
-   Run all of it with: bash dev/docs-videos.sh
+/* Video tutorials -> docs/videos/<name>.mp4
+   Run all of it with: bash tools/docs-videos.sh
    (this spec records one .webm per test; the script trims and converts them).
    Uses the test fixture (mocked backend, light theme). Not part of `npm test`.
 

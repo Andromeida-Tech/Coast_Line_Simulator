@@ -1,6 +1,6 @@
-/* Playwright config for the video tutorials (docs/videos/*.mp4 and *.gif).
+/* Playwright config for the video tutorials (docs/videos/*.mp4).
    Not part of `npm test`: run it on purpose with
-     bash dev/docs-videos.sh
+     bash tools/docs-videos.sh
    (runs this spec, then converts the recordings with ffmpeg).
    Same local server as playwright.config.js; backend mocked by tests/fixtures. */
 import { defineConfig } from "@playwright/test";

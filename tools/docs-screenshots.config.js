@@ -1,6 +1,6 @@
 /* Playwright config for the README screenshots (docs/images/*.png).
    Not part of `npm test`: run it on purpose with
-     npx playwright test --config dev/docs-screenshots.config.js
+     npx playwright test --config tools/docs-screenshots.config.js
    Same local server as playwright.config.js; backend mocked by tests/fixtures. */
 import { defineConfig } from "@playwright/test";
 
