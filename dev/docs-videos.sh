@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Video tutorials: record them with Playwright, then convert each recording
-# into docs/videos/<name>.mp4 (H.264) and docs/videos/<name>.gif.
+# into docs/videos/<name>.mp4 (H.264) and a preview picture docs/videos/<name>.jpg
+# (one frame with a play button, made by dev/docs-video-thumb.py).
 #
 #   bash dev/docs-videos.sh            record all, then convert
 #   bash dev/docs-videos.sh v3-manual-route v6-phone   only these
@@ -51,9 +52,9 @@ for name in "${names[@]}"; do
   # test's), end a little after the last mark
   ss="$(python3 -I -c "print(round($start + 0.15, 2))")"
   to="$(python3 -I -c "print(round($end + 0.3, 2))")"
-  if [ "$project" = "phone" ]; then width=300; else width=720; fi
+  if [ "$project" = "phone" ]; then width=390; else width=960; fi
 
-  mp4="$OUT/$name.mp4"; gif="$OUT/$name.gif"
+  mp4="$OUT/$name.mp4"; jpg="$OUT/$name.jpg"
   for crf in 28 31 34; do
     ffmpeg -v error -y -ss "$ss" -to "$to" -i "$video" -an \
       -c:v libx264 -preset slow -crf "$crf" -pix_fmt yuv420p -movflags +faststart \
@@ -61,15 +62,8 @@ for name in "${names[@]}"; do
     [ "$(size "$mp4")" -le $MAX ] && break
   done
 
-  # smallest step down first: fewer colours, then fewer frames per second
-  for try in 10:256 10:128 8:128 8:96 8:64 6:64 5:48; do
-    fps="${try%:*}"; colors="${try#*:}"
-    ffmpeg -v error -y -ss "$ss" -to "$to" -i "$video" \
-      -vf "fps=$fps,scale=$width:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=$colors:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
-      -loop 0 "$gif"
-    [ "$(size "$gif")" -le $MAX ] && break
-  done
+  python3 -I "$ROOT/dev/docs-video-thumb.py" "$mp4" "$jpg" 0.7 "$width" >/dev/null
 
   dur="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$mp4")"
-  printf '%-18s %6.1f s  mp4 %5d KB  gif %5d KB (%s fps, %s colours)\n' "$name" "$dur" $(( $(size "$mp4") / 1024 )) $(( $(size "$gif") / 1024 )) "$fps" "$colors"
+  printf '%-18s %6.1f s  mp4 %5d KB  jpg %4d KB\n' "$name" "$dur" $(( $(size "$mp4") / 1024 )) $(( $(size "$jpg") / 1024 ))
 done

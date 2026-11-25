@@ -15,7 +15,13 @@ const OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "do
 const SAMPLE = "maharashtra";
 
 /* Hide toasts and the caret, wait for paint, then save. */
+/* Screens that the user guide shows as a video instead (dev/docs-videos.*):
+   the flow still runs, so the later shots are right, but no file is saved. */
+const IN_VIDEO = new Set(["02-region-select.png", "05-manual-waypoints.png", "06-survey-zone.png",
+  "08-readings.png", "09-mobile.png", "10-create-account.png"]);
+
 async function shot(page, name) {
+  if (IN_VIDEO.has(name)) return;
   await page.addStyleTag({ content: "#toasts{visibility:hidden !important} *{caret-color:transparent !important}" });
   await page.mouse.move(0, 0).catch(() => {});
   await page.waitForTimeout(600);   // let panel/sheet transitions finish
