@@ -72,6 +72,13 @@
 
   .auth-error { font-size: 13px; }
 
+  /* Forgot / reset password: the 44 px "Forgot password?" link sits close
+     under the password field, and the hint and notes are easy to read */
+  .auth-forgot { margin-top: 2px; }
+  .auth-forgot + .auth-btn { margin-top: 6px; }
+  .auth-hint, .auth-ok, .auth-req { font-size: 13px; }
+  .auth-req { margin-top: 0; }
+
   /* Even 12 px between fields. In styles.css ":first-of-type" also hits the
      Organization label and the labels inside the two-column rows, which left
      those fields with no gap above them. */
