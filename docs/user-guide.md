@@ -6,7 +6,6 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
 
 ## Contents
 
-- [Video tutorials](#video-tutorials)
 - [Before you start](#before-you-start)
   - [Browser and device](#browser-and-device)
   - [What you need](#what-you-need)
@@ -37,19 +36,6 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
 - [Data](#data)
 - [Limitations](#limitations)
 - [Glossary](#glossary)
-
-## Video tutorials
-
-Each video plays in the page on GitHub. Each video has no sound. Some Markdown viewers show only the link. If the video does not play, open the link in a browser.
-
-| Video | Shows | Section |
-|---|---|---|
-| [Create an account](https://github.com/user-attachments/assets/5e136f96-65d6-427b-876e-9cefbce692ea) | The **Create account** form and the **Check your inbox** screen. | [Create an account](#create-an-account) |
-| [Set up a session](https://github.com/user-attachments/assets/7f88c459-d7c8-460a-892b-e6e034f544fd) | Sign-in, the **Maharashtra coast** sample, the echosounder editor and **Open dashboard**. | [Select a region or load GEBCO files](#select-a-region-or-load-gebco-files) |
-| [Plan a manual route](https://github.com/user-attachments/assets/6f30df94-4f69-4882-82c1-e09b4b3d6e0e) | **Route** mode, four waypoints, **Undo** and **Simulate**. | [Plan a route with manual waypoints](#plan-a-route-with-manual-waypoints) |
-| [Plan a survey zone](https://github.com/user-attachments/assets/4938756f-17c8-44ed-bec2-f9d5846e5476) | **Zone** mode, the corners, **Close zone**, **Overlap (%)**, the pattern and **Compare patterns**. | [Plan a survey zone with a lawnmower pattern](#plan-a-survey-zone-with-a-lawnmower-pattern) |
-| [Readings and views](https://github.com/user-attachments/assets/76bd4c2e-8a47-4d17-a0af-767fc7eae5f3) | **Simulate**, the **Readout** panel, **Side views** and the 3D view. | [Read the data panels](#read-the-data-panels) |
-| [Use a phone](https://github.com/user-attachments/assets/bdc2d187-f665-49a2-86b5-b5b8b7108c3c) | The phone tabs, the crosshair, new points and **Simulate**. | [Use the planner on a phone](#use-the-planner-on-a-phone) |
 
 ## Before you start
 
