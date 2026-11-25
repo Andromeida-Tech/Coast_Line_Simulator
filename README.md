@@ -1,80 +1,191 @@
-# MBES Survey Planner
+<p align="center">
+  <img src="assets/brand/andromeida-logo.png" alt="Andromeida" width="360">
+</p>
 
-A local, browser-based dashboard for planning multibeam echosounder (MBES) surveys on GEBCO bathymetry. It is part of our custom GCS work, currently targeting a BlueROV2 carrying a Cerulean Surveyor 240-16 (240 kHz, 16-element receive array).
+<h1 align="center">Coastline Survey Planner</h1>
 
-###
-> Status: working draft. Items in [square brackets] still need to be filled in from the code.
+<p align="center">
+  Plan multibeam sonar surveys of the seabed on a desk, before the vehicle goes in the water.
+</p>
 
-## What it does
+<p align="center">
+  <a href="docs/user-guide.md">User guide</a> ·
+  <a href="docs/developer-guide.md">Developer guide</a> ·
+  <a href="#quick-start">Quick start</a>
+</p>
 
-- Loads the GEBCO bathymetry files for a region you pick.
-- Lets you set the sonar parameters used for planning (see [Sonar parameters](#sonar-parameters)).
-- Lets you plan a survey two ways:
-  - place waypoints by hand, or
-  - draw a survey zone and generate a lawnmower-type pattern inside it.
-- First region of interest: Lakshadweep.
+---
+
+## Overview
+
+The Coastline Survey Planner is a web application for the planning of multibeam echosounder (MBES) surveys. It shows a GEBCO depth grid of the sea as a map. You put a route or a survey zone on the map. The planner then calculates the sonar coverage, the gaps, the time and the distance of the mission.
+
+The default vehicle is a BlueROV2. The default echosounder is the Cerulean Surveyor 240-16 (240 kHz, 16-element receive array). You can add other echosounders with their own parameters.
+
+**The goal:** to make mission planning better, so that researchers and industry operators can find the correct set of parameters for their mission before they go to sea.
+
+## How an MBES survey works
+
+<p align="center">
+  <img src="docs/images/mbes-survey.gif" alt="Animation: an ROV moves along a survey line. Its sonar swath sweeps the seabed and makes a point cloud, coloured from shallow to deep." width="760">
+</p>
+
+1. The vehicle (an ROV) moves along a survey line at a constant depth and speed.
+2. The multibeam echosounder sends a sound pulse (a ping) to the seabed.
+3. The pulse makes a fan below the vehicle. This fan is the **swath**.
+4. The echosounder receives the echo on many beams across the swath. Each beam gives one depth point.
+5. Many pings along the line give many points. Together, these points make a **point cloud** of the seabed.
+6. The survey team makes a depth map (bathymetry) from the point cloud.
+
+The width of the swath changes with the distance from the vehicle to the seabed. In shallow water, the swath is narrow. In deep water, the swath is wide, but the sonar range can be too short. Thus, one fixed line plan does not give full coverage in all areas. The planner shows these effects before the survey.
+
+## Why the planner is necessary
+
+Time at sea, vehicle time and crew time are expensive. A bad plan can cause:
+
+- **Gaps in the data.** Lines that are too far apart leave strips of seabed with no data.
+- **Wasted time.** Lines that are too near each other give too much overlap and a longer mission.
+- **Lost data.** A vehicle that is too high above the seabed gets no echo. A vehicle that is too fast leaves gaps between pings.
+- **Risk to the vehicle.** A route can go into water that is shallower than the vehicle depth.
+
+The planner finds these problems on a desk. You can then change the parameters and examine the result again, before the vehicle goes in the water.
+
+## What the planner helps you decide
+
+You set the parameters on the left. The planner calculates the results on the right, so you can compare plans and select the best one.
+
+| You set | The planner calculates |
+|---|---|
+| Echosounder: swath angle, beam width, max range, ping rate | Swath width and footprint at each point of the route |
+| Vehicle depth and speed | Altitude above the seabed, distance between pings, gaps along the track |
+| Survey zone and pattern (lawnmower, cross-lines, spiral, perimeter) | Survey lines, waypoints and turns |
+| Line heading, line spacing and overlap | Number of lines, zone coverage (%) and track length |
+| Turn rate | Turn time and total mission time |
+
+The **Mission summary** compares the four patterns for the same zone. It shows the time, the number of lines and the coverage for each pattern.
+
+## Who can use the planner
+
+- **Researchers** in marine science, geology and coastal engineering, who must plan a survey with a limited vehicle time.
+- **Survey companies and industry operators**, for a first estimate of the lines, the time and the cost of a job.
+- **ROV pilots and survey teams**, to rehearse a mission and to check the route before a dive.
+- **Students and trainees**, to learn how the vehicle depth, the speed and the overlap change the coverage.
+
+## Where you can use the planner
+
+- Coastal, lagoon and reef surveys. The first region is Lakshadweep (Arabian Sea atolls).
+- Surveys of the continental shelf near a coast, for example the Maharashtra and Gujarat sample regions.
+- Harbour and port approach surveys.
+- Pre-surveys of cable and pipeline routes, with the **Route** mode and the along-route side view.
+- Environmental and habitat mapping, to estimate the area that one dive can cover.
+- Survey design research, for example a comparison of survey patterns for one area.
+
+> **WARNING:** Do not use the planner for navigation or for safety-related depth decisions. GEBCO data is not a nautical chart. Use official charts and local soundings for vehicle operations.
+
+## Main functions
+
+- **Bathymetry:** sample GEBCO_2026 regions (Lakshadweep, Maharashtra coast, Gujarat coast). You can also upload your own grids (NetCDF, Esri ASCII, XYZ or CSV).
+- **Data source layer:** an optional GEBCO TID grid shows which depths are measured and which are predicted.
+- **Echosounder editor:** a preset for the Cerulean Surveyor 240-16, and custom models.
+- **Route planning:** add waypoints on the map in **Route** mode.
+- **Survey zone planning:** draw a zone in **Zone** mode. The planner then makes the survey pattern automatically.
+- **Four survey patterns:** **Lawnmower**, **Lawnmower + cross-lines**, **Spiral inward** and **Perimeter only**.
+- **Simulation:** the vehicle moves along the route at up to 1000 times real time.
+- **Readings:** seabed depth, altitude, swath width, ping step and footprint, track length, time and swept area.
+- **Views:** a cross-track side view, a profile along the route, a coast profile and a 3D view of the seabed.
+- **Recent data:** the grids that you uploaded in the last 7 days, with their echosounder and vehicle settings.
+- **Phone and tablet layout:** a bottom sheet and a crosshair to put points accurately.
+- **Light and dark themes.**
+
+## How the planner works
+
+```mermaid
+flowchart TD
+    A[Sign in] --> B[Setup: Survey data tab]
+    B --> B1[Select a sample region]
+    B --> B2[Upload your grids or<br/>select a recent upload]
+    B1 --> C[Setup: Echosounder tab<br/>select or edit a model]
+    B2 --> C
+    C --> D{Own files that are not saved?}
+    D -- Yes --> D1[Agree to the data terms]
+    D -- No --> E
+    D1 --> E[Open dashboard]
+    E --> F[Set Depth and Speed<br/>in Survey controls]
+    F --> G{Map click mode}
+    G -- Route --> H[Add manual waypoints]
+    G -- Zone --> I[Put zone corners and close the zone<br/>select pattern, heading, spacing, overlap]
+    H --> J[Simulate or Instant]
+    I --> J
+    J --> K[Check readings, Mission summary,<br/>side views and 3D view]
+    K -- Change the plan --> F
+    K -- Change the echosounder --> C
+```
 
 ## Quick start
 
-1. Get the GEBCO files for your region. They are not bundled with this repo. [Download source and GEBCO release/version.]
-2. Open `[index.html]` in a browser. No server or build step is needed. [Confirm.]
-3. Pick the region's GEBCO files in the dashboard.
-4. Set the sonar parameters.
-5. Plan waypoints or draw a survey zone and generate the pattern.
-6. [Export / save the plan. Describe format and where it goes.]
+The hosted planner is at [TODO: hosted URL]. You must have an account to use it.
 
-## Sonar parameters
+1. Open the planner URL in a desktop browser.
+2. Enter your **Email** and **Password**, then select **Sign in**.
+3. On the **Survey data** tab, select the **Maharashtra coast** sample region card.
+4. Select the **Next: Echosounder** arrow button.
+5. Select the **Cerulean Surveyor 240-16** card.
+6. Select **Open dashboard**.
+7. In **Survey controls**, set **Depth** and **Speed** for the vehicle.
+8. Under **Map click**, select **Zone**.
+9. Click four points in the sea, then click the first point again to close the zone.
+10. Read the **Mission summary**. Change **Overlap (%)** or **Survey pattern** and compare the results.
+11. Select **Simulate**.
 
-[List each parameter the dashboard exposes, with units and defaults. Suggested table:]
+For all procedures, with screenshots, see the [user guide](docs/user-guide.md).
 
-| Parameter | Unit | Default | Used for |
-|---|---|---|---|
-| [e.g. swath angle] | [deg] | [ ] | [ ] |
-| [e.g. overlap] | [%] | [ ] | [ ] |
-| [e.g. altitude above seabed] | [m] | [ ] | [ ] |
+## Documentation
 
-## Survey patterns
+| Document | For | Contents |
+|---|---|---|
+| [User guide](docs/user-guide.md) | Survey operators | Procedures with screenshots, sonar parameters, data, limitations, glossary |
+| [Developer guide](docs/developer-guide.md) | Developers and QA | Architecture, project structure, local run, tests, deployment |
+| [Test guide](tests/README.md) | QA | How to run, watch and write the Playwright tests |
+| [Sample regions](samples/README.md) | Developers | How to add or replace a sample GEBCO region |
 
-- **Manual waypoints:** [how to add, move and delete points]
-- **Lawnmower:** [what you set: zone polygon, line spacing or overlap, heading, turn handling]
-- [Other patterns, if any]
+## Project status
 
-## Data
+The planner is in active development. The current version plans and simulates surveys on the sample regions and on your own grids.
 
-- **Bathymetry:** GEBCO grid, [release/year, format]. Please cite as required by GEBCO: [attribution text for the release you use].
-- GEBCO is a global grid at coarse resolution. It is good for planning, not for navigation or for knowing the true depth at a spot. [Add the resolution you use.]
-
-## How it fits with the rest of the system
-
-- **Vehicle and sonar:** BlueROV2 with a Cerulean Surveyor 240-16.
-- **GCS:** the plan is meant to feed our custom GCS. [Describe how waypoints get from the planner to the GCS, for example file import or paste, and the waypoint fields used: lat, lon, depth, speed, hold time.]
-- **Sonar viewer and recorder:** a separate tool, not part of this planner.
+- **Available:** route and zone planning, four survey patterns, simulation, readings, side views and 3D view, phone layout.
+- **Not available yet:** export of the plan to a file or to the ground control station (GCS). [TODO: planned export format and target date.]
+- **Not done yet:** a comparison of a plan with the data from a real survey. [TODO: confirm.]
 
 ## Limitations
 
-- [e.g. GEBCO resolution limits how well it predicts depth along a line.]
-- [e.g. no vehicle dynamics or current model in the line planning.]
-- [e.g. not yet tested on a real survey.]
+- The depth comes from the GEBCO grid. The planner cannot show terrain smaller than one grid cell (approximately 460 m in the samples).
+- The sonar model is geometric. It does not use frequency, absorption, seabed type or noise.
+- The planner does not model currents, waves, tides or vehicle dynamics.
+- The planner does not export the route or the survey zone, and does not save them between sessions.
 
+For the full list, see [Limitations](docs/user-guide.md#limitations) in the user guide.
 
-## Project structure
+## Development
 
-```
-index.html            the app (single page); must stay at the root for Vercel
-favicon.ico           browser tab icon (browsers look for it at the root)
-css/                  styles.css (whole app), mobile-map.css + mobile-sheet.css (phone layout, ≤ 640 px)
-js/                   auth.js (sign-in), app.js (planner), mobile-map.js + mobile-sheet.js (phone layout)
-assets/               files the site loads: brand/ (logo), bg/ (setup background), favicon/, sonar/ (echosounder photo), thumbs/ (tile pictures)
-samples/              sample GEBCO regions + manifest.json + thumbnails, served as static files
-source-assets/        full-size originals of images (kept in git, not published)
-docs/                 design mock-ups and example files (not published)
-dev/                  local testing helpers, e.g. tune.js (open the site with ?tune)
-tools/                offline scripts, e.g. make_waves_bg.py (renders assets/bg)
-.github/workflows/    keep-alive job for the backend
+The site is static HTML, CSS and JavaScript with no build step. To run it locally:
+
+```bash
+python3 -m http.server 8000      # then open http://localhost:8000/
 ```
 
-What is not published to Vercel is listed in `.vercelignore`.
+Sign-in uses the production backend, so a local copy needs network access. End-to-end tests use Playwright with a mocked backend:
+
+```bash
+npm install
+npm test
+```
+
+See the [developer guide](docs/developer-guide.md) for the architecture, the test ID scheme and deployment.
 
 ## License and credits
 
-[License.] Bathymetry: GEBCO. Sonar: Cerulean Sonar Surveyor 240-16.
+[TODO: license.]
+
+- Bathymetry: GEBCO Compilation Group, GEBCO_2026 Grid. [TODO: exact citation and DOI.]
+- Echosounder: Cerulean Sonar Surveyor 240-16.
+- Vehicle: Blue Robotics BlueROV2.
