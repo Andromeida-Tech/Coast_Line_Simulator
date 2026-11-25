@@ -128,7 +128,7 @@ dev/
   tune.js                   surface-transparency tuner (open the site with ?tune)
 docs/
   images/                   screenshots and the README animation (generated)
-  videos/                   video tutorials, .mp4 + .jpg preview (generated)
+  videos/                   video tutorials as .mp4 (generated; shown from GitHub attachments)
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
@@ -157,7 +157,7 @@ Sign-in is required before the planner starts, and there is no offline mode. A l
 > [!IMPORTANT]
 > **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
-The screenshots in `docs/images/` and the clips in `docs/videos/` are made by scripts on that branch, because the scripts use the test fixtures.
+The screenshots in `docs/images/` and the clips in `docs/videos/` are made by scripts on that branch, because the scripts use the test fixtures. The user guide plays the videos from GitHub attachment links; that branch describes how to update them.
 
 ### README animation
 
