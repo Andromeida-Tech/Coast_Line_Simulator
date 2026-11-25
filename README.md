@@ -179,7 +179,7 @@ python3 -m http.server 8000      # then open http://localhost:8000/
 Sign-in uses the production backend, so a local copy needs network access.
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. All test cases, their IDs and their distribution are listed in the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412). See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 See the [developer guide](docs/developer-guide.md) for the architecture and deployment.
 

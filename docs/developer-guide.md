@@ -5,7 +5,7 @@ This guide is for developers and QA engineers who maintain the Coastline Survey 
 **Contents:** [Architecture](#architecture) · [Project structure](#project-structure) · [Development](#development) · [Deployment](#deployment)
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. All test cases, their IDs and their distribution are listed in the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412). See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 ## Architecture
 
@@ -155,7 +155,7 @@ Sign-in is required before the planner starts, and there is no offline mode. A l
 ### Tests, documentation screenshots and video tutorials
 
 > [!IMPORTANT]
-> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
+> **Tests are on a separate branch.** The Playwright end-to-end tests, the test guide, the screenshot script and the video script are on the [`qa-playwright-tests`](https://github.com/yusuf00hasan/Coast_Line_Simulator/tree/qa-playwright-tests) branch. They are not on `main` yet. All test cases, their IDs and their distribution are listed in the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412). See the [developer guide on that branch](https://github.com/yusuf00hasan/Coast_Line_Simulator/blob/qa-playwright-tests/docs/developer-guide.md#development-and-testing).
 
 The screenshots in `docs/images/` and the clips in `docs/videos/` are made by scripts on that branch, because the scripts use the test fixtures. The user guide plays the videos from GitHub attachment links; that branch describes how to update them.
 
