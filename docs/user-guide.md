@@ -73,9 +73,7 @@ Each video is a short animation. Select the animation to open the MP4 file.
 
 ### Create an account
 
-<p align="center"><a href="videos/v1-create-account.mp4"><img src="videos/v1-create-account.gif" alt="Video: the Create account form is filled in and the Check your inbox screen opens" width="640"></a><br><sub>▶ Video: Create an account. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/10-create-account.png" alt="Create account screen with name, organization, country, phone, email and password fields" width="640"></p>
+<p align="center"><a href="videos/v1-create-account.mp4"><img src="videos/v1-create-account.jpg" alt="Video: the Create account form is filled in and the Check your inbox screen opens" width="640"></a><br><sub>▶ Video: Create an account. Select the picture to play the video.</sub></p>
 
 1. Open <https://coastlinesimulator.vercel.app/>.
 2. On the sign-in screen, select **Create one**.
@@ -298,9 +296,7 @@ The planner has no other keyboard shortcuts.
 
 ### Select a region or load GEBCO files
 
-<p align="center"><a href="videos/v2-setup.mp4"><img src="videos/v2-setup.gif" alt="Video: sign-in, the Maharashtra coast sample is selected, the echosounder is edited and the dashboard opens" width="640"></a><br><sub>▶ Video: Set up a session. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/02-region-select.png" alt="Region selection on the Survey data tab" width="640"></p>
+<p align="center"><a href="videos/v2-setup.mp4"><img src="videos/v2-setup.jpg" alt="Video: sign-in, the Maharashtra coast sample is selected, the echosounder is edited and the dashboard opens" width="640"></a><br><sub>▶ Video: Set up a session. Select the picture to play the video.</sub></p>
 
 The **Survey data** tab shows the upload tile (**Upload your grids**), your recent uploads (tag **You**) and the sample regions (label **Sample region**).
 
@@ -399,9 +395,7 @@ To change the region or the echosounder later, select **Setup** in the top bar. 
 
 ### Plan a route with manual waypoints
 
-<p align="center"><a href="videos/v3-manual-route.mp4"><img src="videos/v3-manual-route.gif" alt="Video: Route mode, four waypoints are added, one is removed with Undo and the route is simulated" width="640"></a><br><sub>▶ Video: Plan a manual route. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/05-manual-waypoints.png" alt="Route with manual waypoints" width="640"></p>
+<p align="center"><a href="videos/v3-manual-route.mp4"><img src="videos/v3-manual-route.jpg" alt="Video: Route mode, four waypoints are added, one is removed with Undo and the route is simulated" width="640"></a><br><sub>▶ Video: Plan a manual route. Select the picture to play the video.</sub></p>
 
 1. Open **Survey controls** from the tool rail on the left.
 2. Set **Depth** (vehicle depth below the surface) and **Speed**.
@@ -425,9 +419,7 @@ To pan the map, drag it. To zoom, use the mouse wheel or the **Zoom in** and **Z
 
 ### Plan a survey zone with a lawnmower pattern
 
-<p align="center"><a href="videos/v4-survey-zone.mp4"><img src="videos/v4-survey-zone.gif" alt="Video: Zone mode, corners are placed, the zone is closed, the overlap and the pattern are changed and the patterns are compared" width="640"></a><br><sub>▶ Video: Plan a survey zone. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/06-survey-zone.png" alt="Survey zone with a lawnmower pattern" width="640"></p>
+<p align="center"><a href="videos/v4-survey-zone.mp4"><img src="videos/v4-survey-zone.jpg" alt="Video: Zone mode, corners are placed, the zone is closed, the overlap and the pattern are changed and the patterns are compared" width="640"></a><br><sub>▶ Video: Plan a survey zone. Select the picture to play the video.</sub></p>
 
 1. Under **Map click**, select **Zone**.
 2. Open **Mission planner** from the tool rail.
@@ -525,9 +517,7 @@ You cannot add or change waypoints while the simulation runs. The planner shows 
 
 ### Read the data panels
 
-<p align="center"><a href="videos/v5-readings.mp4"><img src="videos/v5-readings.gif" alt="Video: a simulation runs, and the Readout panel, the Side views and the 3D view are opened" width="640"></a><br><sub>▶ Video: Readings and views. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/08-readings.png" alt="Readings and panels" width="640"></p>
+<p align="center"><a href="videos/v5-readings.mp4"><img src="videos/v5-readings.jpg" alt="Video: a simulation runs, and the Readout panel, the Side views and the 3D view are opened" width="640"></a><br><sub>▶ Video: Readings and views. Select the picture to play the video.</sub></p>
 
 The bar under the map shows these values for the cursor, the vehicle or the selected spot (**Readout at**):
 
@@ -587,9 +577,7 @@ If the upload fails, the planner shows "Survey upload failed:" and the reason. T
 
 ### Use the planner on a phone
 
-<p align="center"><a href="videos/v6-phone.mp4"><img src="videos/v6-phone.gif" alt="Video: the phone tabs are opened, the crosshair is used to add points and the route is simulated" width="260"></a><br><sub>▶ Video: Use a phone. Select the animation to open the MP4.</sub></p>
-
-<p align="center"><img src="images/09-mobile.png" alt="Phone layout" width="260"></p>
+<p align="center"><a href="videos/v6-phone.mp4"><img src="videos/v6-phone.jpg" alt="Video: the phone tabs are opened, the crosshair is used to add points and the route is simulated" width="260"></a><br><sub>▶ Video: Use a phone. Select the picture to play the video.</sub></p>
 
 On a screen 640 px wide or less, the planner uses the phone layout. A tab bar at the bottom has these tabs: **Controls**, **Mission**, **Readout**, **Coast** and **Views**.
 

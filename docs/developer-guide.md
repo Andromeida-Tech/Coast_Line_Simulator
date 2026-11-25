@@ -128,7 +128,7 @@ dev/
   tune.js                   surface-transparency tuner (open the site with ?tune)
 docs/
   images/                   screenshots and the README animation (generated)
-  videos/                   video tutorials, .mp4 + .gif (generated)
+  videos/                   video tutorials, .mp4 + .jpg preview (generated)
   examples/places.json      example custom places file
   mockups/                  design mock-ups
 tools/make_waves_bg.py      offline script that renders assets/bg
