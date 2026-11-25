@@ -51,7 +51,7 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
 ### What you need
 
 - An account. See [Create an account](#create-an-account).
-- An email address that you can open. The planner sends a verification link to it.
+- An email address. At this time, the server does not send a verification email.
 - (Optional) GEBCO grid files for your survey area: an elevation grid and, if necessary, a TID grid. See [Data](#data). Without your own files, you can use the three sample regions.
 - (Optional) A `places.json` file with your own place labels. See [Select a region or load GEBCO files](#select-a-region-or-load-gebco-files).
 
@@ -84,13 +84,15 @@ The planner examines the form before it sends it:
 
 The server examines the email and the password. If the server does not accept them, the planner shows the message from the server above the form, in the format `field: message`. [TODO: exact server password rules and messages, for example the minimum length and the "email already in use" text.]
 
-When the server makes the account, the planner shows the **Check your inbox** screen. Go to [Verify your email address](#verify-your-email-address).
+When the server makes the account, the planner shows **Account created** and the text "Your account is ready. You can sign in now." The planner also puts your email in the **Email** field of the sign-in screen. Select **Go to sign in**.
 
-If email verification is off on the server, the planner shows **Account created** and the text "Your account is ready. You can sign in now." The planner also puts your email in the **Email** field of the sign-in screen. Select **Go to sign in**.
+At this time, email verification is off on the server. If the server team sets it on, the planner shows the **Check your inbox** screen instead. Then go to [Verify your email address](#verify-your-email-address).
 
 To go back to the sign-in screen without an account, select **Back to sign in**.
 
 ### Verify your email address
+
+> **NOTE:** At this time, email verification is off on the server, and this procedure is not necessary. It applies only when the server team sets email verification on.
 
 <p align="center"><img src="images/11-check-inbox.png" alt="Check your inbox screen with the email address and the Go to sign in button" width="640"></p>
 
@@ -107,7 +109,7 @@ In the first tab, the **Check your inbox** screen stays open. To use that tab, s
 
 If the link is not correct or is expired, the planner shows the message from the server. It also shows "Return to sign-in and request a new link." If the planner cannot connect to the server, it shows "Network error. Try again."
 
-The planner has no button to send a new verification link. [TODO: procedure to get a new verification link, the link expiry time, and the result of a second use of the same link.]
+The verification link is valid for 24 hours. The planner has no button to send a new verification link. [TODO: procedure to get a new verification link.]
 
 ### Sign in
 
@@ -164,6 +166,7 @@ Summary of the terms:
 
 - **What we store:** the grid files (elevation and, if supplied, TID) and the survey parameters (echosounder settings, region name and vehicle limits). The server also stores your account email and the time of upload.
 - **Why we store it:** to make the bathymetry data quality better, to validate the coverage model and to develop the planning tools. The data can be used in aggregate for research and product improvement.
+- **How long it is stored:** the server keeps the uploaded grids and settings with no time limit. The **You** cards show only the uploads of the last 7 days.
 - **Where it is stored:** in object storage, through an encrypted connection, linked to your account. The data is not published, sold or shared, except with the infrastructure providers of the service.
 - **Your choices:** you can ask for a copy of your data, or for its deletion. [TODO: contact address for data requests.] You must accept the terms to open the dashboard.
 
@@ -565,9 +568,9 @@ The planner saves these items on the server when you open the dashboard with you
 - The vehicle **Depth** and **Speed**.
 - The region name.
 
-The planner does not save sample regions. The saved grids show as **You** cards on the **Survey data** tab for 7 days.
+The planner does not save sample regions. The saved grids show as **You** cards on the **Survey data** tab for 7 days. The server keeps the grids after that time.
 
-If the upload fails, the planner shows "Survey upload failed:" and the reason. The planner tries the upload again the next time that you open the dashboard.
+The server keeps only grid files of 40 MB or less. If the upload fails, the planner shows "Survey upload failed:" and the reason. The planner tries the upload again the next time that you open the dashboard.
 
 > **CAUTION:** Write down the zone corners or the waypoint positions if you must keep the plan. The planner does not save the route or the zone. A new region, **Clear**, or a page reload removes them.
 
@@ -614,6 +617,7 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 | The sign-in screen shows in a new tab. | The session is kept for one tab only. | Sign in again in the new tab. |
 | "You need to accept the data-usage terms to open the dashboard. If the dialog did not appear, check your connection and try again." | You cancelled the terms dialog, or the planner cannot connect to the server. | Select **Open dashboard** again and accept the terms. Make sure that the internet connection operates. |
 | "Could not record your acceptance. Check your connection and try again." | The server did not record the acceptance. | Make sure that the internet connection operates. Select **Agree & open dashboard** again. |
+| "Survey upload failed: File too large: the limit is 40 MB …" | The grid file is larger than 40 MB. The server keeps only files of 40 MB or less. | No action is necessary to use the planner: the dashboard uses the grid. To keep a copy on the server, download a smaller area from GEBCO. |
 | "Survey upload failed: …" | The upload of a grid did not complete. | Open the dashboard again from **Setup**. The planner tries the upload again. |
 | "Add an elevation grid first — click the + tile to choose your files, or pick one of the sample regions." | No elevation grid is selected. | Select a sample region, a recent upload or your elevation file. |
 | "You picked 2 elevation grids at once (…). … Nothing was changed." | Two files of the same type are in one selection. | Select one elevation grid and, if necessary, its TID grid. |

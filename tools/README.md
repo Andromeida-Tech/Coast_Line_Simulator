@@ -133,6 +133,6 @@ Output: `assets/bg/waves-light.webp` and `assets/bg/waves-dark.webp`, 2400 × 13
 
 `css/styles.css` uses them on `#auth-overlay` and `#setup`: `background: var(--bg) url("../assets/bg/waves-light.webp") center bottom / cover no-repeat`, with `waves-dark.webp` for `:root[data-theme="dark"]` and for `prefers-color-scheme: dark` when the theme is not forced to light. The browser loads only the image for the active theme.
 
-Each theme's `bg` in the script's `THEMES` table must equal `--bg` in `css/styles.css` for that theme, so the image edges blend into the page. Check this before re-rendering: the light theme matches (`#f7f8fa`), but the dark entry in the script is `#030914` while the dark `--bg` (and the committed `waves-dark.webp`) is `#1c1e21`.
+Each theme's `bg` in the script's `THEMES` table must equal `--bg` in `css/styles.css` for that theme (light `#f7f8fa`, dark `#1c1e21`), so the image edges blend into the page. If you change `--bg`, change `bg` in the script too and re-render.
 
 Requirements: `python3`, Pillow (with WebP support) and NumPy.

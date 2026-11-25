@@ -15,7 +15,7 @@ W, H, SS = 2400, 1350, 2
 
 THEMES = {
     # bg must equal --bg in styles.css, so the image edges are invisible
-    "dark":  dict(bg="#030914", line=(0.72, 0.82, 1.00), base=0.13, top=0.95, near_dark=0.72),
+    "dark":  dict(bg="#1c1e21", line=(0.72, 0.82, 1.00), base=0.13, top=0.95, near_dark=0.72),
     "light": dict(bg="#f7f8fa", line=(0.02, 0.06, 0.30), base=0.22, top=1.00, near_dark=1.00, fog=0.005),
 }
 

@@ -1,19 +1,56 @@
 # Developer guide
 
-The Coastline Survey Planner is a single-page web app for planning multibeam sonar (MBES) surveys on GEBCO bathymetry: it reads a bathymetry grid, draws it as a map, and lets the user plan routes and survey zones, simulate the sonar swath and read depths. **Stack:** static HTML, CSS and vanilla JavaScript, with no framework and no build step; a separate REST backend on Render handles accounts and stored uploads; the site is hosted as static files on Vercel. This guide is for developers and QA engineers. For operator procedures, see the [user guide](user-guide.md).
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6?logo=css&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-vanilla-F7DF1E?logo=javascript&logoColor=black)
+![Build](https://img.shields.io/badge/build-none-lightgrey)
+![Django](https://img.shields.io/badge/Django-5-092E20?logo=django&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white)
+![Playwright](https://img.shields.io/badge/Playwright-1.64.1-2EAD33?logo=playwright&logoColor=white)
+![Vercel](https://img.shields.io/badge/frontend-Vercel-000000?logo=vercel&logoColor=white)
+![Render](https://img.shields.io/badge/backend-Render-46E3B7?logo=render&logoColor=black)
+
+The Coastline Survey Planner is a single-page web app for planning multibeam sonar (MBES) surveys on GEBCO bathymetry: it reads a bathymetry grid, draws it as a map, and lets the user plan routes and survey zones, simulate the sonar swath and read depths. A separate REST backend on Render handles accounts and stored uploads; the site is hosted as static files on Vercel. This guide is for frontend developers and QA engineers. For the backend, see the [backend guide](backend-guide.md). For operator procedures, see the [user guide](user-guide.md).
+
+> [!NOTE]
+> **No build step.** The frontend is plain HTML, CSS and JavaScript: no framework, no bundler, no npm dependencies. The files in the repository are exactly the files the browser loads. `package.json` exists only for the test tooling.
 
 ## Contents
 
-1. [Quick orientation](#quick-orientation)
-2. [Codebase map](#codebase-map)
-3. [How the app starts](#how-the-app-starts)
-4. [Styling and theming](#styling-and-theming)
-5. [Common changes](#common-changes)
-6. [Backend API](#backend-api)
-7. [Run locally](#run-locally)
-8. [Tests](#tests)
-9. [Documentation media](#documentation-media)
-10. [Deployment](#deployment)
+1. [Tech stack](#tech-stack)
+2. [Quick orientation](#quick-orientation)
+3. [Codebase map](#codebase-map)
+4. [How the app starts](#how-the-app-starts)
+5. [Styling and theming](#styling-and-theming)
+6. [Common changes](#common-changes)
+7. [Backend API](#backend-api)
+8. [Run locally](#run-locally)
+9. [Tests](#tests): [add a new test case](#add-a-new-test-case), [add a new test area](#add-a-new-test-area), [when the backend API changes](#when-the-backend-api-changes)
+10. [Documentation media](#documentation-media)
+11. [Deployment](#deployment): [redeploying the frontend](#redeploying-the-frontend-checklist), [backend uptime](#backend-uptime)
+
+## Tech stack
+
+| Area | Technology | Notes |
+|---|---|---|
+| **Frontend** | HTML5, CSS3, vanilla JavaScript | No framework, no bundler, no build. One page (`index.html`), 11 stylesheets, 8 scripts. |
+| | HTML 2D canvas | Map, coverage, route, Side views, Coast profile and 3D view are drawn on `<canvas>` elements. |
+| | Google Fonts: Geist, Geist Mono | One `<link>` in `index.html`. |
+| | [h5wasm](https://github.com/usnistgov/h5wasm) 0.8.4 from jsDelivr | Reads NetCDF-4 (HDF5) grids. Loaded on demand, only when such a file is opened (`h5open()` in `js/app.js`). Classic NetCDF and text grids are parsed by the app's own code. |
+| | Browser storage | `localStorage` (theme) and `sessionStorage` (refresh token, echosounder models). See [Browser storage](#application-logic). |
+| **Backend** | Python 3.11.9, Django 5, Django REST Framework | Separate repository: [Coast_Line_Simulator_backend](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). See the [backend guide](backend-guide.md). |
+| | SimpleJWT | Access token 30 min, refresh token 7 days, rotated and blacklisted after rotation. |
+| | django-cors-headers | Allowed origins come from the `CORS_ALLOWED_ORIGINS` environment variable. |
+| | boto3 | Neon object storage (S3-compatible, `us-east-2`; endpoint from `S3_ENDPOINT_URL`). The backend creates presigned URLs; the browser uploads and downloads grids directly. |
+| | PostgreSQL on Neon, via psycopg | Pooled Neon host, `sslmode=require`. Without `DB_NAME` the backend falls back to SQLite for local work. |
+| | gunicorn, whitenoise | WSGI server and static files of the Django admin. |
+| | Email over SMTP (SendGrid) | Django's SMTP backend, for verification emails. Verification is switched by `EMAIL_VERIFICATION_ENABLED`, which is **off in production**: registration answers `verified: true`, the frontend shows "Account created", and no email is sent. |
+| **Testing** | Playwright (`@playwright/test` 1.64.1) | End-to-end tests in the installed Google Chrome, 7 device projects, mocked backend. See [Tests](#tests). |
+| | Django test runner | Backend tests (`accounts/tests.py`, `surveys/tests.py`). See [Testing in the backend guide](backend-guide.md#testing). |
+| **Hosting and operations** | Vercel | Frontend, static files: <https://coastlinesimulator.vercel.app/> |
+| | Render | Backend: <https://coast-line-simulator-backend.onrender.com> |
+| | UptimeRobot (free plan) | Keeps the Render backend awake. See [Backend uptime](#backend-uptime). |
+| | GitHub | Code. Frontend: [Coast_Line_Simulator](https://github.com/yusuf00hasan/Coast_Line_Simulator). Backend: [Coast_Line_Simulator_backend](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). |
 
 ## Quick orientation
 
@@ -34,8 +71,9 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 | Change the built-in place names on the map | `PLACES_BUILTIN` in `js/app.js` (about line 2207). |
 | Change what is uploaded with a user grid | The `#btn-open` click handler (about line 2875) and `mbesUploadSession()` / `uploadOne()` in `js/app.js`. |
 | Change how transparent the tiles and cards are | `--tile-pct`, `--tile-backdrop`, `--card-pct`, `--card-backdrop` in `css/styles.css`; try values live with `?tune` ([dev/tune.js](#developer-tools)). |
+| Add a test case | The QA test sheet and `tests/e2e/`. See [Add a new test case](#add-a-new-test-case). |
 | Change what Vercel publishes | `.vercelignore`. See [Deployment](#deployment). |
-| Change the backend keep-alive | `.github/workflows/keep_alive.yml`. See [Backend keep-alive](#backend-keep-alive). |
+| Change how the backend is kept awake | UptimeRobot (outside this repository). See [Backend uptime](#backend-uptime). |
 
 ## Codebase map
 
@@ -45,26 +83,15 @@ The **Published** column shows whether Vercel serves the file to the browser (de
 
 | File | What it does | Why the app needs it | Published |
 |---|---|---|---|
-| `index.html` | The only page. Holds all markup: the sign-in overlay, the dashboard, the setup screen and the dialogs (see the table below). Loads the fonts, the 11 stylesheets and the 8 scripts in a fixed order, and applies the saved theme before the first paint. | Without it there is no app. It must stay at the repository root for Vercel. | yes |
+| `index.html` | The only page. Holds all markup: the sign-in overlay, the dashboard, the setup screen and the dialogs. Loads the fonts, the 11 stylesheets and the 8 scripts in a fixed order, and applies the saved theme before the first paint. | Without it there is no app. It must stay at the repository root for Vercel. | yes |
 | `favicon.ico` | 32 × 32 browser tab icon. The 64 px and Apple touch icons are in `assets/favicon/`. | Browsers request it from the root. | yes |
-
-Main parts of `index.html`, top to bottom:
-
-| Lines (approx.) | Element | Contents |
-|---|---|---|
-| 1–34 | `<head>` | Favicons, Google Fonts (Geist, Geist Mono), stylesheets, inline theme script (`localStorage` key `mbesTheme`). |
-| 40–112 | `#auth-overlay` | `#screen-login`, `#screen-register`, `#screen-verify` ("Check your inbox"). Shown and hidden by `auth.js`. |
-| 117–496 | `#app-root` | Hidden until the user is signed in. |
-| 119–138 | `#topbar` | Logo, region name (`#tb-region`), user email, theme switch (`#theme-btn`), `#btn-setup`, `#logout-btn`. |
-| 140–361 | `#map-wrap` | Three stacked canvases (`#cv-base` map, `#cv-cov` coverage, `#cv-ui` route and cursor), `#ms-summary` (mission summary card), `#leftdock` (`#toolrail` and the panels `#panel` Survey controls, `#mission` Mission planner, `#readout`, `#coastcard`), `#right` (`#layers` toolbar, `#sv-panel` Side views), `#v3d` (3D view), simulation progress (`#sim-edge`, `#sim-chip`), `#legend-dock`, `#drawer` (region data tables), `#loading` spinner. |
-| 363–481 | `#setup` | Setup screen: tabs **Survey data** (`data-tab="data"`: sample, upload and recent-data tiles) and **Echosounder** (`data-tab="sonar"`: model cards and the `#sonar-editor`), and the footer (region name `#in-region`, places options, `#btn-open` Open dashboard). |
-| 483–495 | `#stats` | Stats bar under the map. |
-| 499–551 | `#terms-modal` | Data-usage terms dialog, shown before the first upload. |
-| 554–563 | scripts | The 8 scripts, then the `?tune` loader for `dev/tune.js`. |
 
 ### Styling
 
-Stylesheets load in this order (later files override earlier ones):
+Stylesheets load in this order (later files override earlier ones). The desktop layout is `css/styles.css` alone (plus `waypoints.css`); every `mobile-*.css` rule sits inside a phone-layout or touch media query, or needs a class that a mobile script sets. See [Styling and theming](#styling-and-theming).
+
+<details>
+<summary><b>Stylesheet load order</b> (11 files)</summary>
 
 | # | File | What it styles | Applies to | Published |
 |---|---|---|---|---|
@@ -80,16 +107,19 @@ Stylesheets load in this order (later files override earlier ones):
 | 10 | `css/mobile-keyboard.css` | Keeps fields visible above the on-screen keyboard. | Touch, while the keyboard is up (`html.mkb-on`) | yes |
 | 11 | `css/mobile-land.css` | Phone held sideways: the floating side panel. Loaded last so it overrides 3, 2 and 9. | `html.mland-on` | yes |
 
-The desktop layout is `css/styles.css` alone (plus `waypoints.css`); every `mobile-*.css` rule sits inside a phone-layout or touch media query, or needs a class that a mobile script sets. See [Styling and theming](#styling-and-theming).
+</details>
 
 ### Application logic
 
-Scripts load in this order at the end of `index.html`:
+Scripts load in this order at the end of `index.html`. `js/auth.js` must load first.
+
+<details>
+<summary><b>Script load order</b> (8 files)</summary>
 
 | # | File | What it does | Why the app needs it | Published |
 |---|---|---|---|---|
 | 1 | `js/auth.js` | Sign-in, registration and email-verification screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
-| 2 | `js/app.js` | The planner (see the section table below). Starts on `mbes:auth:ready`. | All map, planning, simulation, setup and upload logic. | yes |
+| 2 | `js/app.js` | The planner. Starts on `mbes:auth:ready`. | All map, planning, simulation, setup and upload logic. | yes |
 | 3 | `js/mobile-map.js` | Phone layout part 1: compact top bar with a ⋯ menu, stats strip, folded Layers menu, Legend chip. Moves existing elements and puts them back when the layout changes. | Phone layout. | yes |
 | 4 | `js/mobile-sheet.js` | Phone layout part 2: bottom tab bar (Controls, Mission, Readout, Coast, Views) and a bottom sheet with peek / half / full heights; a side panel for phones held sideways (`html.mland-on`). Exposes `window.mbesSheet`. | Phone layout. | yes |
 | 5 | `js/mobile-touch.js` | Crosshair placement mode for touch screens ("Add point here"). Pinch-zoom and two-finger pan are in `app.js`. Exposes `window.mbesCrosshair`. | Exact point placement on touch screens. | yes |
@@ -97,41 +127,9 @@ Scripts load in this order at the end of `index.html`:
 | 7 | `js/steppers.js` | − / + buttons on number fields on touch screens and in the phone layout. Nothing is added with a mouse on the desktop layout. Exposes `window.mbesSteppers`. | Number entry on touch screens. | yes |
 | 8 | `js/mobile-keyboard.js` | Keeps the on-screen keyboard from breaking the layout (uses `visualViewport`, sets `html.mkb-on` and `--kb-h`). Exposes `window.mbesKb`. | Phones and touch tablets. | yes |
 
+</details>
+
 The mobile scripts talk to `app.js` through the DOM and through hooks that `app.js` puts on `window` (`mbesRelayout`, `mbesRefreshPanels`, `mbesRenderTools`, `mbesSetMode`, `mbesTapAt`, `mbesProbe`, `mbesReadAt`, `mbesView`). Three of them repeat the same phone-layout media query as `PHONE_MQ` (`mobile-map.js`, `mobile-sheet.js`, `mobile-touch.js`).
-
-#### Sections of `js/app.js`
-
-`app.js` (about 4100 lines) has one large function `_run()`, started from the `mbes:auth:ready` listener, and a few blocks after it. Line numbers are approximate; search for the function names.
-
-| Lines | Section | Main names |
-|---|---|---|
-| 1–58 | Boot wrapper | `initApp`, the `mbes:auth:ready` listener, `_run()`; a start-up error is shown in `#setup-err`. |
-| 60–105 | Constants and state | Echosounder values in use (`CROSS_DEG`, `ALONG_DEG`, `NUM_BEAMS`, `MAX_RANGE`, `V_SOUND`, `PING_MAX`, `VEH_MAX_DEPTH`); map constants and colours (`SCALE`, `MAX_ZOOM`, `BREAKS`, `BAND_LABELS`, `SEA`, `LAND`, `PAL_SRC`, `SRC` (GEBCO TID codes), `CL_LEVELS`, `COL_BELOW`, `COL_RANGE`, `PLASMA`); global state (`grid`, `view`, `waypoints`, `route`…). |
-| 107–250 | Helpers, geometry, view | Formatters (`fmtDist`, `fmtArea`, `fmtTime`), `initGeo`, `mp` / `unmp` (map projection), `fitView`, `clampView`, `elevAt`, `nearestCoast`, `sonar()` (swath at a depth). |
-| 252–584 | Map rendering | `buildBase`, `computeHeat`, `buildRoute`, `drawBase`, `drawCov`, `drawUi`, `requestDraw`, `setSizes`; repaint after a lost canvas context (from line 532). |
-| 585–706 | Side views and Coast profile | `drawCross`, `drawProfile`, `drawCoast`. |
-| 707–865 | 3D view | `open3d`, `draw3d`, two-finger rotate (`pinch3`). |
-| 866–971 | Readout and panels | `updateReadCard`, `readoutAt`, `updateCbar`, `updateRouteStats`, `updateWpList`, `refreshPanels`. |
-| 972–1450 | Map modes and Mission planner | `mode`, `setMode`, help lines (`VIEW_MSG`, `WP_MSG`, `ZONE_MSG`, `_TOUCH` variants), `PAT` (pattern names), zone geometry (`polyArea`, `hull`, `clipHalf`), patterns (`lineSet`, `spiralRings`, `bestHeading`), obstacles inside the zone (`msObstacles`, `MS_CLEAR`), `GridRouter`, `msPath`, `msMetrics`, `missionRegen`, `renderMission`. |
-| 1451–1542 | Simulation | `stopSim`, progress bar and chip (`simProgStart`…), `startSim`, `instant`. |
-| 1543–1668 | Pointer and touch input | Drag, pinch-zoom, two-finger pan, `tapAt`, `viewAt`, `profPick`. |
-| 1669–1776 | Legend, region tables, layers, repaint | `buildLegend`, `buildTables`, `setLayer`, `setHeat`, `onParams`, `onTheme` (repaints when `data-theme` changes). |
-| 1777–1894 | NetCDF readers | `ncParse` (classic NetCDF), `h5open` (NetCDF-4 through `h5wasm`, loaded on demand), `sniff`, `toGrid`, grid fingerprint (`sameGrid`). |
-| 1895–2109 | Text grid readers | `TEXT_MAX_MB` (40), `parseXYZ`, `parseAsc`, `sniffText`, `readGridFile`. |
-| 2110–2206 | Contours and statistics | `contourLevel`, `computeStats`. |
-| 2207–2272 | Places, region load, echosounder apply | `PLACES_BUILTIN`, `normPlace`, `applyPlaces`, `loadRegion`, `applySonar`. |
-| 2273–2442 | Setup: adding files | `addFiles` (pairing rules for elevation and TID), `showFiles`, `clearOwnFiles`. |
-| 2443–2623 | Setup: sample regions | `initSamples` (reads `samples/manifest.json`), `loadSample`, `flagIfMissing`. |
-| 2624–2966 | Setup: recent data, Open dashboard | `RECENT_THUMB`, recent-set cache (`RECENT_CACHE_SETS`, `RECENT_CACHE_BYTES`), `initRecent`, `loadRecent`, `restoreSessionSettings`, the `#btn-open` handler (consent, `loadRegion`, upload). |
-| 2967–3232 | Tool rail and movable panels | `MAX_OPEN_TOOLS`, `renderTools`, `openTool`, `placeLegend`, `place3d`, `makeMovable`. |
-| 3233–3263 | Setup chrome and tabs | `syncSetupChrome`, `setSetupTab`. |
-| 3264–3622 | Echosounder models and editor | `SONAR_PRESETS`, session copy in `sessionStorage` (`mbesSonarModels`), `SONAR_LIM` and `sonarClamp`, `buildSonarCards`, `openSonarEditor`, the limit hints under each field (from line 3555). |
-| 3623–3687 | Hooks for the mobile scripts | `window.mbesRelayout`, `mbesView`, …; end of `_run()`. |
-| 3692–3772 | Backend base URL, notifications | `API_BASE_SURVEYS`, `_pill` (upload status), `mbesNotify` (toasts at the top centre). |
-| 3773–3872 | Consent | `_fetchMe`, `mbesEnsureConsent`, `_showTermsModal`. |
-| 3873–3985 | Upload | `mbesIsSampleSession`, `uploadOne`, `mbesUploadSession`, `loadSurveyList` (not called). |
-| 3986–4021 | Theme toggle | `#theme-btn`, stores the choice in `localStorage` (`mbesTheme`). |
-| 4022–end | ⓘ info popovers | One shared popover for every `<button class="info">`. |
 
 Browser storage used by the app:
 
@@ -162,7 +160,7 @@ Files the site loads. All of `assets/` is published.
 | Path | What it is | Used by | Published |
 |---|---|---|---|
 | `samples/manifest.json` | The sample regions shown on the setup screen. `regions[]` entries: `id`, `name`, `subtitle`, `bounds` (display only), `elev` (file name, required), `tid` (file name or `null`), `size` (display only), `thumb` (image file name). | `initSamples()` in `app.js`. | yes |
-| `samples/gebco_2026_*.nc` | GEBCO 2026 elevation grids and `_tid_` grids for Lakshadweep, Maharashtra coast and Gujarat coast. Fetched as static files; never uploaded (`mbesIsSampleSession()`). | `loadSample()` in `app.js`. | yes |
+| `samples/gebco_2026_*.nc` | GEBCO 2026 elevation grids and `_tid_` grids for Lakshadweep, Maharashtra coast and Gujarat coast (about 12 MB together). Fetched as static files; never uploaded (`mbesIsSampleSession()`). | `loadSample()` in `app.js`. | yes |
 | `samples/thumb_*.jpg` | Tile pictures of the three regions. | `thumb` in the manifest. | yes |
 | `docs/examples/places.json` | Example custom places file: `places[]` of `{ name, lat, lon, type, rank }`, `type` one of city, port, town, field, island; `rank` 1 (major) to 3 (minor). | Users pick it on the setup screen; `normPlace()` / `applyPlaces()` in `app.js`. | no |
 
@@ -174,7 +172,9 @@ User grids are never stored in the repository: they are read in the browser (`.n
 |---|---|---|
 | `.vercelignore` | Lists what Vercel must not publish. See [Deployment](#deployment). | no |
 | `.gitignore` | Ignores `_preview*.html`, `.DS_Store`, `node_modules/`, `playwright-report/`, `test-results/`. | no |
-| `.github/workflows/keep_alive.yml` | Pings the backend every 10 minutes so the Render service stays awake. See [Backend keep-alive](#backend-keep-alive). | no |
+| `.github/workflows/keep_alive.yml` | An old GitHub Actions keep-alive job. **Not in use:** UptimeRobot keeps the backend awake. See [Backend uptime](#backend-uptime). | no |
+
+There is no `vercel.json`: Vercel uses its defaults for static files.
 
 ### Test suite
 
@@ -206,7 +206,8 @@ None of these files is published.
 |---|---|
 | `README.md` | Project overview, quick start, documentation index. |
 | `docs/user-guide.md` | Operator procedures. |
-| `docs/developer-guide.md` | This guide. |
+| `docs/developer-guide.md` | This guide (frontend). |
+| `docs/backend-guide.md` | Backend guide: API, data model, settings, deployment on Render. |
 | `docs/images/` | Screenshots for the user guide and the README animation `mbes-survey.gif` (generated, see [tools/README.md](../tools/README.md)). |
 | `docs/videos/` | Source copies of the video tutorials (`.mp4`). The user guide plays them from GitHub attachments. |
 | `docs/mockups/` | Design mock-ups (`image.png`, `image copy*.png`). Not referenced by any page. |
@@ -216,7 +217,7 @@ None of these files is published.
 
 ## How the app starts
 
-1. **Page load.** The inline script in `<head>` reads `localStorage.mbesTheme` and sets `<html data-theme="light|dark">` before the first paint (default `light`).
+1. **Page load.** The inline script at the end of `<head>` (after the stylesheet links) reads `localStorage.mbesTheme` and sets `<html data-theme="light|dark">` before the first paint (default `light`).
 2. **`auth.js` boots** on `DOMContentLoaded` (`_boot()`): it hides `#app-root`, then:
    - if the URL has `?token=` (link from the verification email), it calls `GET /api/verify-email/` and signs the user in;
    - otherwise, if `sessionStorage.mbes_rt` holds a refresh token, it calls `POST /api/token/refresh/` and `GET /api/me/` (email for the top bar);
@@ -225,6 +226,9 @@ None of these files is published.
 4. **`app.js` starts.** Its listener calls `_run()`, which wires the dashboard, loads the sample manifest and the user's recent data, and builds the echosounder cards. The **setup screen** (`#setup`) is shown.
 5. **Open dashboard.** On `#btn-open`, `app.js` asks for consent if user grids will be uploaded (`mbesEnsureConsent()`), applies the echosounder values (`applySonar()`), reads the grids (`loadRegion()`), hides `#setup` and draws the **dashboard**. User grids are then uploaded in the background (`mbesUploadSession()`).
 6. **Mobile scripts** run at load time, independently of sign-in: each one watches its media query and switches its part of the phone layout on or off.
+
+> [!IMPORTANT]
+> Keep the inline theme script inside `<head>`. It runs before the body is drawn, so the page appears in the saved theme at once. Moved to the end of `<body>` or into `app.js`, it would run after the first paint and dark-theme users would see a flash of the light theme.
 
 ### Component diagram
 
@@ -246,7 +250,7 @@ flowchart LR
   FONTS["Google Fonts<br/>Geist, Geist Mono"]
   API["Backend API (Render)<br/>coast-line-simulator-backend.onrender.com"]
   S3["Object storage<br/>presigned URLs"]
-  GHA["GitHub Actions<br/>keep_alive.yml"]
+  UR["UptimeRobot<br/>(free plan)"]
 
   HTML --> AUTH & APP & MOB
   FONTS -.-> HTML
@@ -259,7 +263,7 @@ flowchart LR
   API -->|presigned upload / download URLs| APP
   APP -->|PUT user grids / GET recent sets| S3
   MOB <-->|DOM, window.mbes* hooks| APP
-  GHA -->|GET /api/health/ every 10 min| API
+  UR -->|keeps the backend awake| API
 ```
 
 ## Styling and theming
@@ -268,7 +272,10 @@ All colours, radii, shadows and fonts are CSS custom properties defined in `css/
 
 ### Theme variables
 
-Defined in `:root` (light) at the top of `css/styles.css`, and again for dark:
+Defined in `:root` (light) at the top of `css/styles.css`, and again for dark.
+
+<details>
+<summary><b>Theme variable reference</b> (light and dark values)</summary>
 
 | Variable | Colours | Light | Dark |
 |---|---|---|---|
@@ -289,6 +296,8 @@ Defined in `:root` (light) at the top of `css/styles.css`, and again for dark:
 | `--r-sm`, `--r`, `--r-lg` | Corner radii (6, 8, 12 px) | | |
 | `--font`, `--mono` | Text and number fonts | `'Geist'…`, `'Geist Mono'…` | (same) |
 
+</details>
+
 The bathymetry colours (`SEA`, `LAND`, `PAL_SRC`, `PLASMA` …) are not CSS variables: they are in `js/app.js` and encode depth, not branding.
 
 ### Light and dark theme
@@ -301,7 +310,7 @@ The bathymetry colours (`SEA`, `LAND`, `PAL_SRC`, `PLASMA` …) are not CSS vari
 
 ### Breakpoints and the phone layout
 
-The **phone layout** (bottom sheet, compact top bar) is on when this media query matches. It is written out in each `mobile-*.css` file and as `PHONE_MQ` in `mobile-map.js`, `mobile-sheet.js` and `mobile-touch.js`; change all of them together:
+The **phone layout** (bottom sheet, compact top bar) is on when this media query matches. It is written out in each `mobile-*.css` file and as `PHONE_MQ` in `mobile-map.js`, `mobile-sheet.js` and `mobile-touch.js`:
 
 ```css
 (max-width: 640px),
@@ -309,6 +318,9 @@ The **phone layout** (bottom sheet, compact top bar) is on when this media query
 (pointer: coarse) and (orientation: landscape) and (max-height: 500px),
 (max-width: 950px) and (orientation: landscape) and (max-height: 500px)
 ```
+
+> [!WARNING]
+> The phone-layout query is copied, not shared. If you change it, change every `mobile-*.css` file and the three `PHONE_MQ` constants together, or the CSS and the scripts will disagree about which layout is on.
 
 | Screen | Layout | Files that apply |
 |---|---|---|
@@ -338,9 +350,12 @@ The sign-in screens (`#auth-overlay`) and the setup screen (`#setup`) show a sti
    :root[data-theme="dark"] #setup { background-image: url("../assets/bg/waves-dark.webp"); }
    ```
    plus the same dark rule inside `@media (prefers-color-scheme: dark)`.
-2. **To use your own image:** put a light and a dark version in `assets/bg/` (WebP or JPEG, about 2400 × 1350, under ~200 KB) and change the three `url(...)` values. The image is anchored at the bottom (`center bottom / cover`), and the page colour `--bg` fills any space above it, so the top edge of the image must be exactly `--bg` (light `#f7f8fa`, dark `#1c1e21`), or you must change `--bg` to match.
-3. **To re-render the wave pictures:** `python3 tools/make_waves_bg.py` (both themes) or `python3 tools/make_waves_bg.py light|dark` (one theme). It needs NumPy and Pillow and writes `assets/bg/waves-<theme>.webp` (2400 × 1350, WebP quality 80). Colours and camera are in `THEMES` and the constants at the top of the script; the `bg` of each theme must equal `--bg`. **Known mismatch:** the script's dark `bg` is `#030914`, but `--bg` (dark) and the edge of the committed dark image are `#1c1e21`. Set `THEMES["dark"]["bg"]` to the CSS `--bg` before you re-render the dark image, or the image edge will show. See [tools/README.md](../tools/README.md#setup-background).
+2. **To use your own image:** put a light and a dark version in `assets/bg/` (WebP or JPEG, about 2400 × 1350, under ~200 KB) and change the three `url(...)` values. The image is anchored at the bottom (`center bottom / cover`), and the page colour `--bg` fills any space above it.
+3. **To re-render the wave pictures:** `python3 tools/make_waves_bg.py` (both themes) or `python3 tools/make_waves_bg.py light|dark` (one theme). It needs NumPy and Pillow and writes `assets/bg/waves-<theme>.webp` (2400 × 1350, WebP quality 80). Colours and camera are in `THEMES` and the constants at the top of the script. See [tools/README.md](../tools/README.md#setup-background).
 4. **To remove the picture:** delete the `url(...)` parts; the screens then show plain `--bg`.
+
+> [!IMPORTANT]
+> **`--bg` must match the background image.** The top edge of each image must be exactly the `--bg` colour of its theme (light `#f7f8fa`, dark `#1c1e21`), and the `bg` of each theme in `THEMES` in `tools/make_waves_bg.py` must equal `--bg`. Otherwise a visible line appears where the image ends on tall screens. If you change one, change the other.
 
 The file sizes in the CSS comment above the rule (~65 KB light, ~105 KB dark) are out of date; the files are now about 193 KB and 118 KB.
 
@@ -382,8 +397,12 @@ Follow [samples/README.md](../samples/README.md): put the GEBCO `.nc` files in `
 
 1. Change `API_BASE` in `js/auth.js` (line 16).
 2. Change `API_BASE_SURVEYS` in `js/app.js` (about line 3704).
-3. Change the URL in `.github/workflows/keep_alive.yml`.
-4. Make sure the new backend allows the site's origin (CORS).
+3. Change `API_BASE` in `tests/fixtures/api-mock.js`, or the tests stop mocking the backend.
+4. Change the monitored URL in UptimeRobot.
+5. Make sure the new backend allows the site's origin (CORS): add it to the backend's `CORS_ALLOWED_ORIGINS`.
+
+> [!IMPORTANT]
+> **Both `API_BASE` constants must change together.** `js/auth.js` signs the user in and `js/app.js` sends the survey calls. If only one changes, sign-in works against one backend while uploads and recent data go to the other.
 
 ### Add a new place list
 
@@ -404,6 +423,8 @@ Base URL, hard-coded in two places: `API_BASE` in `js/auth.js` and `API_BASE_SUR
 https://coast-line-simulator-backend.onrender.com
 ```
 
+The table lists the endpoints the frontend calls. For the full API, the data model and the server settings, see the [API reference in the backend guide](backend-guide.md#api-reference).
+
 | Method and path | Called from | Purpose |
 |---|---|---|
 | `POST /api/register/` | `auth.js` | Create an account; the backend emails a verification link. |
@@ -418,9 +439,11 @@ https://coast-line-simulator-backend.onrender.com
 | `POST /api/surveys/` | `app.js` | Register one file; returns `{ survey_id, upload_url }`. |
 | `POST /api/surveys/<id>/confirm/` | `app.js` | Confirm an upload. |
 
-`app.js` also defines `loadSurveyList()` for `GET /api/surveys/list/`, but nothing calls it at present. `GET /api/health/` is used only by the keep-alive workflow.
+`app.js` also defines `loadSurveyList()` for `GET /api/surveys/list/`, but nothing calls it at present. `GET /api/health/` (public, answers `{"status":"ok"}`) is not called by the app. [TODO: confirm which URL UptimeRobot checks.]
 
-When the user opens the dashboard with their own grids, `mbesUploadSession()` uploads each grid (elevation, then TID) without blocking the dashboard: `POST /api/surveys/` with the file name, size and session metadata (region name, echosounder parameters, vehicle depth and speed, time zone, user agent), then a `PUT` of the file directly to the presigned `upload_url` (object storage; the code comments name it "Neon S3"), then `POST .../confirm/`. Recent sets are downloaded in the same way, straight from presigned URLs. Sample regions are never uploaded.
+When the user opens the dashboard with their own grids, `mbesUploadSession()` uploads each grid (elevation, then TID) without blocking the dashboard: `POST /api/surveys/` with the file name, size and session metadata (region name, echosounder parameters, vehicle depth and speed, time zone, user agent), then a `PUT` of the file directly to the presigned `upload_url` (S3-compatible object storage, named "Neon S3" in the code comments and the backend settings), then `POST .../confirm/`. Recent sets are downloaded in the same way, straight from presigned URLs. Sample regions are never uploaded.
+
+The backend refuses grid files larger than 40 MB (`MAX_UPLOAD_MB`), on register and again on confirm with the real stored size (`413`). The upload then fails with "Survey upload failed: File too large …" in the status pill; the dashboard still works with the grid. See [Size limits in the backend guide](backend-guide.md#size-limits).
 
 The planner has no plan export: waypoints and zones exist only in the open page. [TODO: describe how a plan reaches the GCS, if a mechanism exists outside this repo.]
 
@@ -432,9 +455,14 @@ The site needs an HTTP server (it fetches `samples/manifest.json` and the sample
 python3 -m http.server 8000
 ```
 
-Then open <http://localhost:8000/>. Any static server and port work; the test suite uses port 4173. Add `?tune` to the URL to load [dev/tune.js](#developer-tools).
+Then open <http://localhost:8000/>. Any static server works; the test suite uses port 4173. Add `?tune` to the URL to load [dev/tune.js](#developer-tools).
 
-Sign-in is required before the planner starts, and there is no offline mode. A local copy uses the same backend as production, because the URL is hard-coded in `js/auth.js` (`API_BASE`) and `js/app.js` (`API_BASE_SURVEYS`). To use another backend, see [Change the backend URL](#change-the-backend-url). [TODO: confirm that the backend's CORS settings allow `http://localhost:<port>` origins.] The backend is hosted on Render and may take some time to answer after a period of inactivity.
+Sign-in is required before the planner starts, and there is no offline mode. A local copy uses the same backend as production, because the URL is hard-coded in `js/auth.js` (`API_BASE`) and `js/app.js` (`API_BASE_SURVEYS`). To use another backend, see [Change the backend URL](#change-the-backend-url).
+
+> [!TIP]
+> Open the site as `http://localhost:8000`, not `http://127.0.0.1:8000`. The production backend allows only the origins listed in its `CORS_ALLOWED_ORIGINS` (an exact list, no wildcards). On 2026-11-25 it allowed `http://localhost:8000` and `http://localhost:3000`, but not `127.0.0.1` or other ports. To use another origin (for example port 4173), add it to that value in the Render environment (see [CORS and CSRF](backend-guide.md#cors-and-csrf) in the backend guide).
+
+The backend is hosted on Render and may take some time to answer after a period of inactivity.
 
 ## Tests
 
@@ -453,7 +481,7 @@ npx playwright show-report                    # open the last HTML report
 
 Without Chrome installed, run `npx playwright install chromium` and remove `channel: "chrome"` from `playwright.config.js`.
 
-Device projects (`playwright.config.js`):
+Device projects (`playwright.config.js`). Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
 
 | Project | Viewport | Input |
 |---|---|---|
@@ -464,8 +492,6 @@ Device projects (`playwright.config.js`):
 | `phone-upright` | 390 × 844 | touch |
 | `phone-sideways` | 844 × 390 | touch |
 | `phone-small` | 360 × 740 | touch |
-
-Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
 
 All test cases, their IDs and their distribution by area are listed in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**. Every test name starts with its ID from the sheet:
 
@@ -484,7 +510,123 @@ All test cases, their IDs and their distribution by area are listed in the **[QA
 | `UI-xx` | `ui.spec.js` | look and feel: themes, sideways scroll, screenshot baselines |
 | `MOB-xx` | `mobile.spec.js` | phones and tablets |
 
-`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for how to add a test case, the `app` fixture, slow-motion and debug runs, and reports.
+`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for slow-motion and debug runs, and reports.
+
+### Add a new test case
+
+1. **Add the row to the sheet.** In the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412), add a row with the next free ID of the area (for example `SIM-13` after `SIM-12`), a title, the steps and the expected result. To find the last ID in the code: `grep -ho '"SIM-[0-9]*' tests/e2e/*.js | sort -V | tail -1`.
+
+2. **Pick the spec file** for the prefix from the table above. Name the test `"<ID> <title>"`, exactly as in the sheet, so `-g "<ID>"` finds it.
+
+3. **Write the test.** Import `test` and `expect` from the fixture (not from `@playwright/test`), and the helpers you need. A test in the style of `sim.spec.js`:
+
+   ```js
+   // SIM: the route and its simulation (Simulate / Stop, Finish now, progress, Undo, Clear).
+   import { test, expect } from "../fixtures/app.js";
+   import { view, text, press, makeRoute, openDash } from "../helpers/dash.js";
+
+   test.beforeEach(async ({ app }) => {
+     await openDash(app);            // sample "maharashtra", setup screen -> dashboard
+   });
+
+   test("SIM-13 Undo twice after three waypoints", async ({ app, page }) => {
+     await makeRoute(app, page, [0.3, 0.5, 0.7]);   // Route mode, three clicks on the sea
+     await press(app, page, "btn-undo");            // opens the right card on phones
+     await press(app, page, "btn-undo");
+     await expect.poll(async () => (await view(page)).wps).toBe(1);
+     await expect.poll(() => text(page, "ms-wps-n")).toBe("1");
+     expect(app.unmockedCalls()).toEqual([]);       // no backend call without a mock
+   });
+   ```
+
+   Options are set per file or per `test.describe` block with `test.use({...})`:
+
+   | Option | Default | What it does |
+   |---|---|---|
+   | `theme` | `"light"` | `localStorage.mbesTheme` before the page loads. |
+   | `signedIn` | `true` | Puts a fake refresh token in `sessionStorage`; `false` starts on the sign-in screen. |
+   | `recentSets` | `[]` | Sets returned by `GET /api/surveys/recent/`. Wrap the list with `sets(list)` from `tests/helpers/setup.js`. |
+   | `apiOverrides` | `{}` | `{ "/api/path/": handler }` replaces the mocked reply for that path (a key ending in `*` matches a prefix). |
+   | `allowedConsole` | `[]` | Console or page errors that must not fail the test. |
+
+   The `app` fixture gives you: `app.open()` (setup screen), `app.openDashboard(sample)`, `app.seaPoint(frac)` and `app.clickSea(frac)`, `app.tap(locator)` (click on mouse projects, tap on touch projects), `app.openPanel(id)` (side card or phone sheet), `app.messages()` (toast texts, use with `expect.poll`), `app.unmockedCalls()`, `app.api.calls`, and `app.isTouch`, `app.isPhone`, `app.isLandscape`. Dashboard helpers are in `tests/helpers/dash.js`, sign-in and setup helpers in `tests/helpers/setup.js`.
+
+   To skip a test on some devices, follow `ui.spec.js` and `mobile.spec.js`: `test.skip(info.project.name !== "desktop", "reason")` inside the test (`async ({ app, page }, info) => …`).
+
+> [!WARNING]
+> **Pass at most one entry in an array option.** Playwright reads an array option whose second item is an object as a `[value, options]` fixture tuple. A `RegExp` is an object, so `allowedConsole: [/a/, /b/]` silently becomes "allow `/a/`" with `/b/` taken as fixture options. Combine the patterns into one: `allowedConsole: [/status of [45]\d\d|net::ERR_/]`. For `recentSets`, use `sets(list)`, which wraps the list as `[list, {}]`.
+
+4. **Mock a backend reply or a network failure.**
+   - A different reply: use `apiOverrides` with the `json(status, body)` helper from `tests/helpers/setup.js`. Chrome logs failed requests (4xx, 5xx) as console errors, so allow them:
+
+     ```js
+     import { json } from "../helpers/setup.js";
+
+     test.describe("wrong password", () => {
+       test.use({
+         signedIn: false,
+         allowedConsole: [/status of 4\d\d/],
+         apiOverrides: { "/api/login/": () => json(400, { non_field_errors: ["Invalid credentials"] }) },
+       });
+       test("AUTH-02 Sign in with a wrong password", async ({ app, page }) => { /* … */ });
+     });
+     ```
+   - No answer at all (server down, no network): route the request to `abort()` inside the test, before the page sends it:
+
+     ```js
+     test.use({ allowedConsole: [/status of [45]\d\d|net::ERR_/] });
+
+     test("AUTH-11 Sign in when the server cannot be reached", async ({ app, page }) => {
+       await page.route("**/api/login/", (route) => route.abort("internetdisconnected"));
+       // open the sign-in screen, submit, then expect "Could not connect to the server"
+     });
+     ```
+   - Uploads and downloads of grids go to object storage, not to the API: use `serveS3(page, opts)` from `tests/helpers/setup.js` (see `recent.spec.js`).
+
+5. **Run it**, first on one device, then on all devices, then the whole suite:
+
+   ```bash
+   npx playwright test -g "SIM-13" --project=desktop
+   npx playwright test -g "SIM-13"
+   npm test
+   ```
+
+   Run a touch project too (for example `--project=phone-upright`) while you work: the phone layout moves controls into the bottom sheet.
+
+6. **Debug a failing test.**
+
+   | Want | Command |
+   |---|---|
+   | See the browser | `npx playwright test -g "SIM-13" --project=desktop --headed` |
+   | Watch in slow motion (ms per action) | `SLOWMO=500 npx playwright test -g "SIM-13" --project=desktop --headed --workers=1` |
+   | Step one action at a time | `npx playwright test -g "SIM-13" --project=desktop --debug` |
+   | Time-travel through the steps | `npm run test:ui` |
+   | Trace of a run | `npx playwright test -g "SIM-13" --trace on`, then `npx playwright show-report` and open **Trace** |
+
+   Traces and screenshots of failed tests are kept anyway (`trace: "retain-on-failure"`) in `test-results/`. In headed, debug and UI runs the test name is shown in a strip at the top of the page (`SHOWTEST=1` or `SHOWTEST=0` forces it on or off). More in [tests/README.md](../tests/README.md).
+
+7. **Screenshot baselines.** `UI-04` in `ui.spec.js` compares screens with pictures in `tests/e2e/ui.spec.js-snapshots/` (desktop project only, `<name>-desktop-linux.png`). After an intended visual change, re-record them with `npm run test:update` (or `npx playwright test tests/e2e/ui.spec.js --project=desktop --update-snapshots`), look at the new PNGs, and commit them with the change.
+
+> [!CAUTION]
+> `npm run test:update` re-records **every** baseline and accepts whatever the page shows. Run it only after you have checked that the difference is intended, and review the PNGs in the diff before you commit.
+
+8. **Update the sheet:** set the row's status and, if the steps changed while you wrote the test, its steps and expected result.
+
+### Add a new test area
+
+1. Choose a new prefix (capitals, not in the table above), for example `PLACE-xx`.
+2. Add the area and its first rows to the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412), starting at `-01`.
+3. Create `tests/e2e/<area>.spec.js`. Start it with a one-line comment that names the prefix and the area, as the other specs do, and import from `../fixtures/app.js`. Playwright picks up every `*.spec.js` in `tests/e2e/`; no configuration change is needed.
+4. Add the prefix, the spec file and the area to the prefix table in this section, and to the `tests/e2e/*.spec.js` row of the [test suite](#test-suite) map.
+
+### When the backend API changes
+
+The tests never reach the real backend: `tests/fixtures/api-mock.js` answers every call that `js/auth.js` and `js/app.js` make. Anything else gets a 404 and is recorded, so `app.unmockedCalls()` shows it.
+
+- **New endpoint** used by the frontend: add a `[method, pathRegExp, handler]` entry to `handlers` in `mockApi()` with a realistic reply.
+- **Changed reply** (new field, renamed field, new status code): update the handler, and `USER` if `/api/me/` changed.
+- **New base URL:** change `API_BASE` at the top of `api-mock.js` together with the two constants in the app (see [Change the backend URL](#change-the-backend-url)).
+- Then run `npm test` and check that no test reports unmocked calls.
 
 ## Documentation media
 
@@ -492,7 +634,15 @@ The screenshots in `docs/images/`, the video tutorials in `docs/videos/`, the RE
 
 ## Deployment
 
-The site is deployed on Vercel as static files from the repository root; there is no build command. The production site is <https://coastlinesimulator.vercel.app/>. [TODO: Vercel project name, and which branch deploys to production.]
+Where each part of the system runs, and how it is updated:
+
+| Component | Where | How it deploys | URL |
+|---|---|---|---|
+| Frontend (this repository) | Vercel | Git push to the production branch. Static files from the repository root, no build command, no `vercel.json`; `.vercelignore` decides what is published. | <https://coastlinesimulator.vercel.app/> |
+| Backend API | Render | From the [backend repository](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend); `build.sh` installs, collects static files, migrates and applies the bucket CORS policy on every deploy. See the [backend guide](backend-guide.md#deployment). | <https://coast-line-simulator-backend.onrender.com> |
+| Database | Neon (PostgreSQL) | Managed by Neon; the schema changes with the backend's Django migrations on each backend deploy. | (private) |
+| Object storage for user grids | Neon object storage (S3-compatible, `us-east-2`) | Managed outside both repositories; the backend applies its CORS policy on each deploy (`setup_s3_cors`). | (private, presigned URLs) |
+| Uptime | UptimeRobot (free plan) | Configured in UptimeRobot. See [Backend uptime](#backend-uptime). | |
 
 `.vercelignore` decides what is published. Published: `index.html`, `favicon.ico`, `css/`, `js/`, `assets/` and `samples/`. Excluded:
 
@@ -504,8 +654,26 @@ The site is deployed on Vercel as static files from the repository root; there i
 
 Because `dev/` is excluded, `?tune` has no effect on the deployed site.
 
-### Backend keep-alive
+### Redeploying the frontend: checklist
 
-`.github/workflows/keep_alive.yml` ("Keep Render backend alive") runs on GitHub Actions with the cron `3-59/10 * * * *` (minutes 3, 13, 23, 33, 43 and 53 of every hour, UTC) and can also be started by hand (`workflow_dispatch`). It sends `GET https://coast-line-simulator-backend.onrender.com/api/health/` with a 90-second timeout. The job fails only if no HTTP response arrives at all (status `000`); any HTTP status counts as success. GitHub may run scheduled workflows late, and it disables them in repositories with no activity for 60 days.
+1. **Branch.** Vercel deploys the production branch on every push; other branches get preview deployments. [TODO: confirm the Vercel project name and its production branch (normally `main`).]
+2. **Run the tests** on the branch you merge (`npm test`) before you push to the production branch.
+3. **`.vercelignore`.** Tests, docs, tools, `dev/` and originals must stay out. When you add a top-level file or folder, decide whether the browser needs it; if not, add it to `.vercelignore`.
+4. **`index.html` stays at the repository root**, with `favicon.ico` beside it. There is no build step that could move or rename files: what is in git is what is served, so relative paths (`css/…`, `js/…`, `assets/…`, `samples/…`) must work from the root.
+5. **Caching.** There are no cache-busting query strings on the CSS and JS links in `index.html`. Vercel serves the files with `cache-control: public, max-age=0, must-revalidate` and refreshes its CDN on each deployment, so browsers ask for new files on the next page load. A tab that stays open keeps running the old code until it is reloaded; if a user still sees old behaviour, ask for a hard reload (Ctrl+Shift+R, or Cmd+Shift+R on macOS). If you ever add long-lived caching headers, add a version query to every `<link>` and `<script>` (for example `js/app.js?v=2`) and raise it with each release.
+6. **Backend URL.** `API_BASE` in `js/auth.js` and `API_BASE_SURVEYS` in `js/app.js` must point to the production backend, and to the same one. See [Change the backend URL](#change-the-backend-url).
+7. **CORS.** The backend must allow the Vercel origin in `CORS_ALLOWED_ORIGINS` (exact origins, no wildcards). `https://coastlinesimulator.vercel.app` is allowed; preview deployment domains (`*.vercel.app`) are **not**, so sign-in fails on a preview unless you add its exact URL. A new custom domain must be added there too, and to `FRONTEND_URL` if verification emails should link to it.
+8. **Sample files.** The three regions are about 12 MB together and are downloaded on demand by every user who picks one. Keep new sample grids small (a few MB), and update `samples/manifest.json` with them.
+9. **Check the live site** after the deployment finishes: sign in, open a sample region, place a route and run a simulation, switch the theme, and look at one phone-sized window. Open the browser console and check for errors.
+10. **Roll back** if something is wrong: in the Vercel dashboard, open **Deployments**, pick the last good production deployment and use **Promote to Production** (instant rollback), then fix the problem in git.
 
-The backend itself (code, hosting configuration, object storage) is not in this repository. [TODO: link to the backend repository and its deployment notes.]
+> [!NOTE]
+> **Backend redeploys** (environment variables, migrations, the S3 CORS policy, Render settings) have their own checklist in the [backend guide](backend-guide.md#redeploying-checklist). Two backend settings show up in the frontend: a new `SECRET_KEY` signs every user out, and a higher `TERMS_VERSION` makes every user accept the data-usage terms again. A change to the API contract needs both: deploy the backend first, then the frontend that uses it, and update `tests/fixtures/api-mock.js` ([When the backend API changes](#when-the-backend-api-changes)).
+
+### Backend uptime
+
+The backend runs on Render, which puts an idle service to sleep. An **UptimeRobot** monitor (free plan) calls the backend at a regular interval, so it stays awake and the first sign-in is fast. The monitor is set up in UptimeRobot, not in this repository. [TODO: the monitored URL, the interval and who owns the UptimeRobot account.]
+
+The old GitHub Actions job `.github/workflows/keep_alive.yml` is not in use. [TODO: delete it.]
+
+The backend itself (code, hosting configuration, object storage) is in the [backend repository](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). See the [backend guide](backend-guide.md).
