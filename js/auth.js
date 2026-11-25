@@ -7,6 +7,11 @@
  *   POST   /api/login/                    → 200 { access, refresh }
  *   POST   /api/token/refresh/            → 200 { access, refresh }
  *   POST   /api/logout/    (Bearer)       → 205
+ *   GET    /api/password-reset/           → 200 { email_enabled }
+ *   POST   /api/password-reset/           → 200 { message, email_enabled, [dev_token] } | 400/429 { error }
+ *   POST   /api/password-reset/confirm/   → 200 { message } | 400 { error, code }
+ *          code: invalid_token | mismatch | weak_password
+ *   The reset email links to FRONTEND_URL/?reset=<token>.
  */
 
 (function () {
@@ -81,11 +86,19 @@
     } else {
       overlay.hidden = false;
       appRoot.hidden = true;
-      ["login", "register", "verify"].forEach(function (s) {
+      ["login", "register", "verify", "forgot", "reset"].forEach(function (s) {
         var el = document.getElementById("screen-" + s);
         if (el) el.hidden = (s !== name);
       });
+      if (name === "login") _updateLoginReq();
     }
+  }
+
+  /* Move focus to a screen's title (tabindex="-1") so a screen reader starts
+     there; no keyboard pops up on a phone. */
+  function _focusTitle(id) {
+    var h = document.getElementById(id);
+    if (h) { try { h.focus({ preventScroll: false }); } catch (_) { h.focus(); } }
   }
 
   /* ── Error display ─────────────────────────────────────────── */
@@ -225,6 +238,342 @@
     return true;
   }
 
+  /* ── Forgot / reset password ───────────────────────────────── */
+  var NO_REACH = "Could not reach the server. Check your connection and try again.";
+  var TOO_MANY = "Too many requests. Try again later.";
+  var RESET_DONE = "Your password is changed. Sign in with the new password.";
+  var _resetToken = null;   /* from ?reset=<token>, an approved request or dev_token; memory only */
+  var _resetFromRequest = false;
+  var _devToken = null;
+
+  function _show(ids, on) {
+    ids.forEach(function (id) {
+      var el = typeof id === "string" ? document.getElementById(id) : id;
+      if (el) el.hidden = !on;
+    });
+  }
+  /* the email form on #screen-forgot (the error area is managed on its own) */
+  function _forgotFormParts() {
+    var scr = document.getElementById("screen-forgot");
+    return ["forgot-hint", "forgot-email", "forgot-btn"]
+      .concat([].slice.call(scr.querySelectorAll(".auth-label")));
+  }
+  /* buttons for a request waiting for approval (email off) */
+  var FORGOT_REQ_PARTS = ["forgot-check", "forgot-again", "forgot-cancel-row"];
+  function _resetFormParts() {
+    var scr = document.getElementById("screen-reset");
+    return ["reset-hint", "reset-error", "reset-btn"]
+      .concat([].slice.call(scr.querySelectorAll(".auth-label, .pw-wrap")));
+  }
+  function _hidePasswords(scr) {
+    /* set directly: a click on the eye would also focus (and on a phone
+       open the keyboard for) the field */
+    [].forEach.call(scr.querySelectorAll(".pw-toggle"), function (b) {
+      var input = b.parentNode.querySelector("input");
+      if (input) input.type = "password";
+      b.setAttribute("aria-pressed", "false");
+      b.setAttribute("aria-label", "Show password");
+      b.title = "Show password";
+    });
+  }
+  function _setBtnText(id, text) {
+    var btn = document.getElementById(id);
+    btn.dataset.orig = text;
+    if (!btn.disabled) btn.textContent = text;
+  }
+  function _forgotStatus(text, email) {
+    /* text may hold "{email}", shown in bold */
+    var st = document.getElementById("forgot-status");
+    st.textContent = "";
+    if (!text) return;
+    var parts = text.split("{email}");
+    st.appendChild(document.createTextNode(parts[0]));
+    if (parts.length > 1) {
+      var b = document.createElement("strong");
+      b.textContent = email || "";
+      st.appendChild(b);
+      st.appendChild(document.createTextNode(parts[1]));
+    }
+  }
+
+  /* #screen-forgot back to the plain email form */
+  function _forgotShowForm() {
+    _setError("forgot-error", "");
+    _forgotStatus("");
+    _devToken = null;
+    _show(["forgot-dev", "forgot-off"].concat(FORGOT_REQ_PARTS), false);
+    _show(_forgotFormParts(), true);
+    _setLoading("forgot-btn", false);
+    document.getElementById("forgot-btn").disabled = false;
+    _setBtnText("forgot-btn", "Send reset link");
+    _checkResetEmail();
+  }
+
+  /* ════ Email off: request + administrator approval ════════════
+     When the server cannot send email, "Send" makes a request that an
+     administrator approves. The request is kept in this browser
+     (localStorage "mbes_reset_req" = { email, request_code, sent_at }) and
+     checked with POST /api/password-reset/status/ each time #screen-forgot
+     opens or "Check now" is pressed. Approved → #screen-reset with the token. */
+  var REQ_KEY = "mbes_reset_req";
+  var REQ_MAX_AGE = 7 * 24 * 3600 * 1000;
+  var RESET_OFF = "Password reset by email is turned off on this server. Send a request. An administrator must approve it.";
+  var REQ_SENT = "Request sent. An administrator must approve it. You can close this page. " +
+    "Come back to Forgot password on this browser and device to set a new password.";
+  var REQ_PENDING = "Your request for {email} is waiting for approval.";
+  var REQ_REJECTED = "Your request was not approved. Contact your administrator.";
+  var REQ_EXPIRED = "Your request has expired. Send a new request.";
+  var REQ_APPROVED = "Your request was approved. Set a new password.";
+
+  function _reqLoad() {
+    var r = null;
+    try { r = JSON.parse(localStorage.getItem(REQ_KEY) || "null"); } catch (_) { r = null; }
+    if (!r || !r.request_code) { if (r) _reqClear(); return null; }
+    if (!(Date.now() - Number(r.sent_at) < REQ_MAX_AGE)) { _reqClear(); return null; }
+    return r;
+  }
+  function _reqSave(r) { try { localStorage.setItem(REQ_KEY, JSON.stringify(r)); } catch (_) {} }
+  function _reqClear() { try { localStorage.removeItem(REQ_KEY); } catch (_) {} }
+
+  /* the small note under "Forgot password?" on sign-in */
+  function _updateLoginReq() {
+    var el = document.getElementById("login-req");
+    if (el) el.hidden = !_reqLoad();
+  }
+
+  /* the server says it cannot send email (GET on open, or the POST reply) */
+  function _showResetOff(note, devToken) {
+    var off = document.getElementById("forgot-off");
+    off.textContent = note || RESET_OFF;
+    off.hidden = false;
+    _setBtnText("forgot-btn", "Send request");
+    if (devToken) { _devToken = devToken; _show(["forgot-dev"], true); }
+  }
+
+  /* one state of a saved request on #screen-forgot */
+  function _forgotRequestView(text, email, buttons) {
+    _show(_forgotFormParts().concat(["forgot-off", "forgot-dev"]), false);
+    _show(FORGOT_REQ_PARTS, false);
+    _show(buttons || [], true);
+    _forgotStatus(text, email);
+  }
+
+  function _requestSent(email, data) {
+    _reqSave({ email: email, request_code: data.request_code, sent_at: Date.now() });
+    _forgotRequestView(REQ_SENT, email, ["forgot-check"]);
+    _focusTitle("forgot-title");
+  }
+
+  async function _checkRequest(req) {
+    var checkBtn = document.getElementById("forgot-check");
+    var keepFocus = document.activeElement === checkBtn;
+    _setError("forgot-error", "");
+    _setLoading("forgot-check", true);
+    var res = null, data = null, err = null;
+    try {
+      res = await fetch(API_BASE + "/api/password-reset/status/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_code: req.request_code }),
+      });
+      data = await _json(res);
+      if (!data) err = _badReply(res).error;
+      else if (!res.ok) err = data.error || data.detail || (res.status === 429 ? TOO_MANY : _flattenErrors(data));
+    } catch (_) {
+      err = NO_REACH;
+    } finally {
+      _setLoading("forgot-check", false);
+    }
+    var st = data && data.status;
+    if (!err && st === "approved" && !data.token) err = _badReply(res).error;
+    if (!err && ["pending", "approved", "rejected", "expired", "used"].indexOf(st) < 0) err = _badReply(res).error;
+    if (err) {
+      /* unknown state: keep the request, let the user try again */
+      _forgotRequestView("", req.email, ["forgot-check", "forgot-cancel-row"]);
+      _setError("forgot-error", err);
+      if (!keepFocus) _focusTitle("forgot-title");
+      return;
+    }
+    if (st === "approved") { _openReset(data.token, true); return; }
+    if (st === "pending") {
+      _forgotRequestView(REQ_PENDING, req.email, ["forgot-check", "forgot-cancel-row"]);
+    } else if (st === "rejected") {
+      _reqClear();
+      _forgotRequestView(REQ_REJECTED, req.email, ["forgot-again"]);
+    } else if (st === "expired") {
+      _reqClear();
+      _forgotRequestView(REQ_EXPIRED, req.email, ["forgot-again"]);
+    } else {   /* used */
+      _reqClear();
+      _forgotShowForm();
+    }
+    if (!(keepFocus && !checkBtn.hidden)) _focusTitle("forgot-title");
+  }
+  /* ════ end of email off ═══════════════════════════════════════ */
+
+  /* Ask the server whether it can send reset emails; show the note if not. */
+  async function _checkResetEmail() {
+    try {
+      var res = await fetch(API_BASE + "/api/password-reset/");
+      var data = await _json(res);
+      if (res.ok && data && data.email_enabled === false && !document.getElementById("forgot-btn").hidden) _showResetOff();
+    } catch (_) { /* no reply: the send step reports the problem */ }
+  }
+
+  function _openForgot() {
+    var typed = document.getElementById("login-email").value.trim();
+    if (typed) document.getElementById("forgot-email").value = typed;
+    _setError("login-error", "");
+    var req = _reqLoad();
+    _showScreen("forgot");
+    if (req) {
+      _setError("forgot-error", "");
+      _forgotRequestView("Checking your request…", req.email, []);
+      _focusTitle("forgot-title");
+      _checkRequest(req);
+      return;
+    }
+    _forgotShowForm();
+    _focusTitle("forgot-title");
+  }
+
+  async function _sendResetLink() {
+    var email = document.getElementById("forgot-email").value.trim();
+    _setError("forgot-error", "");
+    _forgotStatus("");
+    _devToken = null;
+    _show(["forgot-dev"], false);
+    if (!email) { _setError("forgot-error", "Enter your email address."); return; }
+
+    _setLoading("forgot-btn", true);
+    var res = null, data = null;
+    try {
+      res = await fetch(API_BASE + "/api/password-reset/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email }),
+      });
+      data = await _json(res);
+    } catch (_) {
+      _setError("forgot-error", NO_REACH);
+      return;
+    } finally {
+      _setLoading("forgot-btn", false);
+    }
+    if (!data) { _setError("forgot-error", _badReply(res).error); return; }
+    if (!res.ok) {
+      _setError("forgot-error", data.error || data.detail || (res.status === 429 ? TOO_MANY : _flattenErrors(data)));
+      return;
+    }
+    if (data.email_enabled === false) {
+      if (data.request_code) _requestSent(email, data);
+      else _showResetOff(data.message, data.dev_token);
+      return;
+    }
+    /* sent (or no such account: the reply is the same, on purpose) */
+    _show(_forgotFormParts().concat(["forgot-off"]), false);
+    _forgotStatus("If an account exists for {email}, we sent a link to reset your password. " +
+      "The link works for 1 hour. Check your spam folder too.", email);
+    _focusTitle("forgot-title");
+  }
+  /* The backend signs out every old session after a reset, so a session
+     kept in this tab is dropped here first. */
+  function _signOutLocal() {
+    if (!_accessToken && !_getRefresh()) return;
+    _accessToken = null;
+    _clearRefresh();
+    if (window.mbesResetSession) window.mbesResetSession();
+    var pill = document.getElementById("user-email");
+    if (pill) pill.textContent = "";
+  }
+
+  function _openReset(token, fromRequest) {
+    _signOutLocal();
+    _resetToken = token;
+    _resetFromRequest = !!fromRequest;
+    document.getElementById("reset-note").textContent = fromRequest ? REQ_APPROVED : "";
+    var scr = document.getElementById("screen-reset");
+    _hidePasswords(scr);
+    document.getElementById("reset-password").value = "";
+    document.getElementById("reset-password2").value = "";
+    _setError("reset-error", "");
+    _setError("reset-expired", "");
+    _setLoading("reset-btn", false);
+    document.getElementById("reset-btn").disabled = false;
+    _show(_resetFormParts(), true);
+    _show(["reset-new-link"], false);
+    _showScreen("reset");
+    _focusTitle("reset-title");
+  }
+
+  function _resetExpired() {
+    _resetToken = null;
+    /* an approved request whose token no longer works is of no more use */
+    if (_resetFromRequest) _reqClear();
+    _resetFromRequest = false;
+    document.getElementById("reset-note").textContent = "";
+    _show(_resetFormParts(), false);
+    _setError("reset-expired", "This reset link is not valid or has expired.");
+    _show(["reset-new-link"], true);
+    _focusTitle("reset-title");
+  }
+
+  async function _confirmReset() {
+    var p1 = document.getElementById("reset-password").value;
+    var p2 = document.getElementById("reset-password2").value;
+    _setError("reset-error", "");
+    if (!p1 || !p2) { _setError("reset-error", "Enter the new password in both fields."); return; }
+    if (p1 !== p2) { _setError("reset-error", "The passwords do not match."); return; }
+    if (!_resetToken) { _resetExpired(); return; }
+
+    _setLoading("reset-btn", true);
+    var res = null, data = null;
+    try {
+      res = await fetch(API_BASE + "/api/password-reset/confirm/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: _resetToken, password: p1, password2: p2 }),
+      });
+      data = await _json(res);
+    } catch (_) {
+      _setError("reset-error", NO_REACH);
+      return;
+    } finally {
+      _setLoading("reset-btn", false);
+    }
+    if (!data) { _setError("reset-error", _badReply(res).error); return; }
+    if (res.ok) {
+      _resetToken = null;
+      if (_resetFromRequest) _reqClear();
+      _resetFromRequest = false;
+      _hidePasswords(document.getElementById("screen-reset"));
+      document.getElementById("reset-password").value = "";
+      document.getElementById("reset-password2").value = "";
+      document.getElementById("login-password").value = "";
+      _setError("login-error", "");
+      document.getElementById("login-note").textContent = RESET_DONE;
+      _showScreen("login");
+      _focusTitle("login-title");
+      return;
+    }
+    if (data.code === "invalid_token") { _resetExpired(); return; }
+    /* mismatch / weak_password / anything else: the server's words */
+    _setError("reset-error", data.error || data.detail || _flattenErrors(data));
+  }
+
+  /* ── Reset link: /?reset=<token> ───────────────────────────── */
+  function _handleResetRedirect() {
+    var params = new URLSearchParams(window.location.search);
+    var token = params.get("reset");
+    if (!token) return false;
+    /* take the token out of the address bar and history at once */
+    params.delete("reset");
+    var q = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (q ? "?" + q : "") + window.location.hash);
+    _openReset(token);
+    return true;
+  }
+
   /* ── Post-login: show app, set user pill ───────────────────── */
   // function _onLoginSuccess(email) {
   //   if (email) {
@@ -359,6 +708,56 @@
       _showScreen("login");
     });
 
+    /* ---- Forgot / reset password ---- */
+    document.getElementById("go-forgot").addEventListener("click", _openForgot);
+    document.getElementById("forgot-btn").addEventListener("click", _sendResetLink);
+    document.getElementById("forgot-back").addEventListener("click", function () {
+      _setError("forgot-error", "");
+      _showScreen("login");
+      _focusTitle("login-title");
+    });
+    document.getElementById("forgot-dev-link").addEventListener("click", function () {
+      if (_devToken) _openReset(_devToken);
+    });
+    /* email off: a request waiting for approval */
+    document.getElementById("forgot-check").addEventListener("click", function () {
+      var req = _reqLoad();
+      if (req) _checkRequest(req); else _forgotShowForm();
+    });
+    document.getElementById("forgot-cancel").addEventListener("click", function () {
+      _reqClear();
+      _forgotShowForm();
+      _focusTitle("forgot-title");
+    });
+    document.getElementById("forgot-again").addEventListener("click", function () {
+      _reqClear();
+      _forgotShowForm();
+      document.getElementById("forgot-email").focus();
+    });
+    document.getElementById("login-req-check").addEventListener("click", _openForgot);
+    document.getElementById("reset-btn").addEventListener("click", _confirmReset);
+    document.getElementById("reset-new-link").addEventListener("click", _openForgot);
+    document.getElementById("reset-back").addEventListener("click", function () {
+      _resetToken = null;
+      _resetFromRequest = false;
+      _showScreen("login");
+      _focusTitle("login-title");
+    });
+    document.getElementById("forgot-email").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") document.getElementById("forgot-btn").click();
+    });
+    ["reset-password", "reset-password2"].forEach(function (id) {
+      document.getElementById(id).addEventListener("keydown", function (e) {
+        if (e.key === "Enter") document.getElementById("reset-btn").click();
+      });
+    });
+    /* the "password is changed" note stays until the user types */
+    ["login-email", "login-password"].forEach(function (id) {
+      document.getElementById(id).addEventListener("input", function () {
+        document.getElementById("login-note").textContent = "";
+      });
+    });
+
     /* ---- Enter key on login fields ---- */
     ["login-email", "login-password"].forEach(function (id) {
       document.getElementById(id).addEventListener("keydown", function (e) {
@@ -380,7 +779,10 @@
 
     _wireEvents();
 
-    /* 1. Handle /index.html?token=... verification redirect */
+    /* 1a. Password reset link: /?reset=<token> */
+    if (_handleResetRedirect()) return;
+
+    /* 1b. Handle /index.html?token=... verification redirect */
     var handled = await _handleVerifyRedirect();
     if (handled) return;
 
@@ -451,7 +853,7 @@
       return;
     }
     /* sending a form or moving between the auth screens hides them again */
-    if (e.target.closest && e.target.closest("#login-btn, #register-btn, #go-login, #go-register, .auth-footer a, .auth-footer button")) hideAll();
+    if (e.target.closest && e.target.closest("#login-btn, #register-btn, #go-login, #go-register, #reset-btn, #reset-back, #forgot-back, .auth-footer a, .auth-footer button")) hideAll();
   });
 })();
 

@@ -499,6 +499,33 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
   font-size: 12px; padding: 0; text-decoration: underline;
   font-family: inherit;
 }
+/* Forgot / reset password. [hidden] must win over display rules such as
+   .auth-footer's flex on phones. */
+#auth-overlay { --auth-ok: #1d7a43; }
+:root[data-theme="dark"] #auth-overlay { --auth-ok: #5cc98a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) #auth-overlay { --auth-ok: #5cc98a; } }
+#auth-overlay [hidden] { display: none !important; }
+.auth-box h1:focus { outline: none; }
+.auth-forgot { display: flex; justify-content: flex-end; margin-top: 6px; }
+.auth-hint {
+  margin: 6px 0 0; font-size: 12px; line-height: 1.45; color: var(--fg2);
+}
+#forgot-hint { margin: 0 0 12px; }
+#forgot-error { margin: 0 0 12px; }
+.auth-note { text-align: left; overflow-wrap: anywhere; }
+.auth-note:empty { display: none; }
+#forgot-off { margin: 0 0 12px; }
+#forgot-status { margin-top: 14px; }
+.auth-ok {
+  background: color-mix(in srgb, var(--auth-ok) 14%, transparent);
+  border: 1px solid var(--auth-ok); border-radius: 6px;
+  color: var(--fg); font-size: 12px; line-height: 1.5; padding: 8px 10px;
+  margin: 0 0 12px;
+}
+.auth-ok:empty { display: none; }
+.auth-req {
+  margin-top: 6px; font-size: 12px; line-height: 1.45; color: var(--fg2); text-align: left;
+}
 
 /* ── Top bar (every screen after sign-in) ───────────────────── */
 #topbar {
