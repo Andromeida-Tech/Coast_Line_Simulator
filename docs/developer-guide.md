@@ -23,7 +23,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 4. [How the app starts](#how-the-app-starts)
 5. [Styling and theming](#styling-and-theming)
 6. [Common changes](#common-changes)
-7. [Backend API](#backend-api): [password reset](#password-reset)
+7. [Backend API](#backend-api): [password reset](#password-reset), [email verification](#email-verification)
 8. [Run locally](#run-locally)
 9. [Tests](#tests): [add a new test case](#add-a-new-test-case), [add a new test area](#add-a-new-test-area), [when the backend API changes](#when-the-backend-api-changes)
 10. [Documentation media](#documentation-media)
@@ -61,7 +61,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 | Change the logo | `assets/brand/andromeida-logo.png`, used by 5 `<img>` tags in `index.html`. See [Change the logo](#change-the-logo). |
 | Change the fonts | The Google Fonts `<link>` in `index.html`, `--font` / `--mono` in `css/styles.css`, and the canvas fonts in `js/app.js`. See [Change the fonts](#change-the-fonts). |
 | Change the phone or tablet layout | `css/mobile-*.css` and `js/mobile-*.js`. See [Breakpoints](#breakpoints-and-the-phone-layout). |
-| Change the sign-in, registration or verification screens | Markup: `#auth-overlay` in `index.html`. Logic and error messages: `js/auth.js`. Phone sizes: `css/mobile-auth.css`. |
+| Change the sign-in, registration or verification screens | Markup: `#auth-overlay` in `index.html` (the verification screen is `#screen-verify`; the new-link button on the sign-in screen is `#login-resend`). Logic and error messages: `js/auth.js`. Phone sizes: `css/mobile-auth.css`. See [Email verification](#email-verification). |
 | Change the Forgot password or Set a new password screens | Markup: `#screen-forgot` and `#screen-reset` (and the `#go-forgot` link and `#login-req` note on `#screen-login`) in `index.html`. Logic and messages: the "Forgot / reset password" part of `js/auth.js` (`REQ_*`, `RESET_*`, `HINT_ON`, `HINT_OFF`, `NO_ACCOUNT`, `TOO_MANY`, `NO_REACH`). Styles: `.auth-forgot`, `.auth-req`, `.auth-note` in `css/styles.css`. See [Password reset](#password-reset). |
 | Change the backend URL | `API_BASE` in `js/auth.js` and `API_BASE_SURVEYS` in `js/app.js`. See [Change the backend URL](#change-the-backend-url). |
 | Add or replace a sample region | `samples/manifest.json` and the `.nc` files beside it. See [samples/README.md](../samples/README.md). |
@@ -119,7 +119,7 @@ Scripts load in this order at the end of `index.html`. `js/auth.js` must load fi
 
 | # | File | What it does | Why the app needs it | Published |
 |---|---|---|---|---|
-| 1 | `js/auth.js` | Sign-in, registration, email-verification, Forgot password (`#screen-forgot`) and Set a new password (`#screen-reset`) screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Handles the reset link (`/?reset=<token>`) and the request-and-approval reset (request saved in `localStorage` `mbes_reset_req`). Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
+| 1 | `js/auth.js` | Sign-in, registration, email-verification, Forgot password (`#screen-forgot`) and Set a new password (`#screen-reset`) screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Handles the verification link (`/?token=<token>`) and asks for a new verification link (`_resendVerification()`), the reset link (`/?reset=<token>`) and the request-and-approval reset (request saved in `localStorage` `mbes_reset_req`). Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
 | 2 | `js/app.js` | The planner. Starts on `mbes:auth:ready`. | All map, planning, simulation, setup and upload logic. | yes |
 | 3 | `js/mobile-map.js` | Phone layout part 1: compact top bar with a ⋯ menu, stats strip, folded Layers menu, Legend chip. Moves existing elements and puts them back when the layout changes. | Phone layout. | yes |
 | 4 | `js/mobile-sheet.js` | Phone layout part 2: bottom tab bar (Controls, Mission, Readout, Coast, Views) and a bottom sheet with peek / half / full heights; a side panel for phones held sideways (`html.mland-on`). Exposes `window.mbesSheet`. | Phone layout. | yes |
@@ -189,7 +189,7 @@ Playwright end-to-end tests. None of these files is published. See [Tests](#test
 | `tests/e2e/*.spec.js` | One spec per area (`AUTH`, `SES`, `SET`, `REC`, `ECHO`, `MAP`, `MODE`, `SIM`, `ZONE`, `READ`, `UI`, `MOB`), plus `password-reset.spec.js` (more `AUTH` cases) and `smoke-setup.spec.js`. |
 | `tests/e2e/ui.spec.js-snapshots/` | Screenshot baselines for `ui.spec.js`. |
 | `tests/fixtures/app.js` | The `app` test fixture. |
-| `tests/fixtures/api-mock.js` | Mocked backend, including default replies for the five password-reset endpoints. |
+| `tests/fixtures/api-mock.js` | Mocked backend, including default replies for the five password-reset endpoints and for `POST /api/resend-verification/`. |
 | `tests/helpers/dash.js`, `tests/helpers/setup.js` | Dashboard helpers; sign-in and setup-screen helpers. |
 | `tests/data/` | Small test grids (`.asc`, `.csv`, `.xyz`), broken files and places files. |
 
@@ -431,9 +431,10 @@ The table lists the endpoints the frontend calls. For the full API, the data mod
 
 | Method and path | Called from | Purpose |
 |---|---|---|
-| `POST /api/register/` | `auth.js` | Create an account; the backend emails a verification link. |
+| `POST /api/register/` | `auth.js` | Create an account; the backend emails a verification link. Verification on: `201 { message, email, email_sent }`; `email_sent: false` means the account exists but the email could not be sent (the planner shows the server's message on `#screen-verify`). Verification off: `201 { …, verified: true }`. |
 | `GET /api/verify-email/?token=` | `auth.js` | Verify the email; returns tokens. |
-| `POST /api/login/` | `auth.js` | Returns `{ access, refresh }`. |
+| `POST /api/resend-verification/` | `auth.js` | `{ email }` → `200 { message, verified }`: a new 24-hour link (the old link stops working), or no new email when a link was sent less than 60 seconds ago or the email is already verified. `400` (empty email, or `code: "verification_off"`, the production answer at present), `404 no_account`, `503 email_failed`, `429` (5 per hour). The planner shows the server's `message` or `error`. |
+| `POST /api/login/` | `auth.js` | Returns `{ access, refresh }`. `403 { error: "Email not verified" }` when verification is on and the email is not verified. |
 | `POST /api/token/refresh/` | `auth.js` | Returns a new access token and a rotated refresh token. |
 | `POST /api/logout/` | `auth.js` | Sign out. |
 | `GET /api/me/` | `auth.js`, `app.js` | Current user and terms versions. |
@@ -467,6 +468,19 @@ Both modes use the same two screens and are chosen by the backend's `EMAIL_VERIF
 - **Approved request, token expired.** The token from an approval lasts 1 hour, the approval 24 hours. If confirm answers `invalid_token` for a token that came from a request, `_resetExpired()` asks the status again: still `approved` gives a fresh token and "The page was open too long. Try again." (`REQ_RETRY`; the form and the typed passwords stay); `rejected`, `expired`, `cancelled` or `used` clear the request and show its message (`REQ_USED` is "This request was already used. Send a new request.") with **Send a new request**; `pending` goes back to `#screen-forgot`.
 - **Tokens stay in memory.** The reset token (`_resetToken`) is never written to storage. Opening `#screen-reset` first drops the tab's own session (`_signOutLocal()`), because the backend blacklists every refresh token after a reset. A successful reset returns to `#screen-login` with "Your password is changed. Sign in with the new password."
 
+### Email verification
+
+Email verification is **off** in production (`EMAIL_VERIFICATION_ENABLED=False`): registration answers `verified: true`, the planner shows "Account created", and `POST /api/resend-verification/` answers `verification_off`. The rest of this section applies when the backend turns verification on. The user-facing steps are in the [user guide](user-guide.md#verify-your-email-address); the backend side is in the [backend guide](backend-guide.md#email-verification).
+
+All of it is in `js/auth.js`. `_resendVerification(email)` calls `POST /api/resend-verification/` and returns `{ ok, text }`: the server's `message`, or the error to show. It shows "Enter your email address." for an empty email without a call, `NO_CONNECTION` ("Could not connect…") when the request fails, `TOO_MANY` for `429`, and otherwise the server's `error`.
+
+| Where | Elements in `index.html` | Behaviour |
+|---|---|---|
+| **Check your inbox** (`#screen-verify`, after registration) | `#verify-resend` (**Send the email again**) | `_verifyMode("again")` shows the button. It resends to the registered email (`_verifyEmail`). If the register reply has `email_sent: false`, `#verify-info` shows the server's message ("Your account is created, but the verification email could not be sent. Select Send the email again.") instead of "We sent a verification link to…". Registration also fills `#login-email`. |
+| Verification failed (`#screen-verify`, after `GET /api/verify-email/` refused the `?token=` link) | `#verify-email` (**Email**, with its label), `#verify-send` (**Send a new link**) | `_verifyMode("send")` shows the field and the button under "❌ <server error>" and "Enter your email and we will send you a new link." Enter in the field also sends. **Go to sign in** (`#go-login-from-verify`) stays. |
+| Both `#screen-verify` modes | `#verify-error` (`role="alert"`), `#verify-status` (`role="status"`) | `_verifyResend()` puts the error in `#verify-error` and the server's message in `#verify-status`. `_verifyMode("")` hides the buttons and clears both. |
+| Sign-in (`#screen-login`) | `#login-resend` with `#login-resend-btn` (**Send a new verification link**) | Shown under `#login-error` only for a `403` whose error contains "not verified". It uses the value of `#login-email`. Success clears the error (which also hides the button) and shows the message in `#login-note`; a failure shows the error and keeps the button. Any other sign-in error, or clearing `#login-error`, hides it. |
+
 ## Run locally
 
 The site needs an HTTP server (it fetches `samples/manifest.json` and the sample grids). From the repository root:
@@ -486,7 +500,12 @@ The backend is hosted on Render and may take some time to answer after a period 
 
 ## Tests
 
-The end-to-end tests use Playwright with the installed Google Chrome (`channel: "chrome"`). They serve the site with `python3 -m http.server 4173` and mock the backend in `tests/fixtures/api-mock.js`, so they make no calls to the real API. A test also fails if the page logs a console error.
+- **Tool:** Playwright, in the installed Google Chrome (`channel: "chrome"`).
+- **Site:** served by `python3 -m http.server 4173`, started by Playwright.
+- **Backend:** mocked in `tests/fixtures/api-mock.js`; no test calls the real API.
+- **Console:** a test fails if the page logs a console error that the test does not allow.
+
+### Run the tests
 
 ```bash
 npm install                                   # once
@@ -500,11 +519,13 @@ npx playwright show-report                    # open the last HTML report
 ```
 
 > [!TIP]
-> For a quick run during normal work, use the desktop project only: `npx playwright test --project=desktop` (add a file or `-g "<ID>"` to narrow it). It is the default for day-to-day checks. Run `npm test` (all device projects) for a full run, for example before a merge or a release, or when you change the phone or touch layout.
+> For a quick run during normal work, use the desktop project only: `npx playwright test --project=desktop` (add a file or `-g "<ID>"` to narrow it). Run `npm test` (all device projects) before a merge or a release, or when you change the phone or touch layout.
 
 Without Chrome installed, run `npx playwright install chromium` and remove `channel: "chrome"` from `playwright.config.js`.
 
-Device projects (`playwright.config.js`). Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
+### Device projects
+
+Defined in `playwright.config.js`. Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
 
 | Project | Viewport | Input |
 |---|---|---|
@@ -516,7 +537,9 @@ Device projects (`playwright.config.js`). Touch projects set `isMobile` and `has
 | `phone-sideways` | 844 × 390 | touch |
 | `phone-small` | 360 × 740 | touch |
 
-All test cases, their IDs and their distribution by area are listed in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**. Every test name starts with its ID from the sheet:
+### Test IDs
+
+All test cases, their IDs and their distribution by area are in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**. Every test name starts with its ID from the sheet.
 
 | Prefix | Spec | Area |
 |---|---|---|
@@ -533,9 +556,72 @@ All test cases, their IDs and their distribution by area are listed in the **[QA
 | `UI-xx` | `ui.spec.js` | look and feel: themes, sideways scroll, screenshot baselines |
 | `MOB-xx` | `mobile.spec.js` | phones and tablets |
 
-Password reset is tested by AUTH-14 to AUTH-33 in `tests/e2e/password-reset.spec.js`: the link and the screen (AUTH-14), email on (AUTH-15), email off with request and approval (AUTH-16, AUTH-22 to AUTH-25: send, approved, rejected or expired, cancel, a failing check or a request older than 7 days), errors such as an empty email, `429` and no network (AUTH-17), the reset link and the address bar (AUTH-18), an expired or used link (AUTH-19), mismatch and weak password (AUTH-20), the phone layout with the keyboard (AUTH-21), and the later additions: an unknown email shows "There is no account with this email." and saves nothing, email on and email off (AUTH-26); **Cancel this request** tells the server, and still works when the server cannot be reached (AUTH-27); a new request right after Cancel (AUTH-28); the email-off hint and button text (AUTH-29); an approved request whose reset token expired while the request is still approved (AUTH-30) or is now expired, rejected, cancelled or used (AUTH-31); the local-test link no longer exists (AUTH-32); the neutral sign-in note "You have a password reset request. Check it" (AUTH-33). `api-mock.js` answers the reset endpoints by default with email **on** (`GET /api/password-reset/` → `{ email_enabled: true }`), a sent link with the message "We sent a link to <email>. The link works for 1 hour." (`400` for an empty email, `404 no_account` for an email that starts with `nobody`, for example `nobody@example.com`), `status` → `pending`, `cancel` → `{ status: "cancelled" }` (`400` without a `request_code`) and a successful confirm; the email-off tests override these with `apiOverrides`. The mock exports `NO_ACCOUNT` (the 404 body) for tests that need it.
+`smoke-setup.spec.js` holds one unnumbered smoke test.
 
-`smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for slow-motion and debug runs, and reports.
+### Sign-in and password reset tests
+
+<details>
+<summary>Password reset: AUTH-14 to AUTH-33 (<code>tests/e2e/password-reset.spec.js</code>)</summary>
+
+| ID | Checks |
+|---|---|
+| AUTH-14 | The **Forgot password?** link and the Reset your password screen |
+| AUTH-15 | Email on: send a reset link |
+| AUTH-16, AUTH-22 to AUTH-25 | Email off: send a request, approved, rejected or expired, cancel, a failing check, a request older than 7 days |
+| AUTH-17 | Errors: empty email, `429`, no network |
+| AUTH-18 | The reset link and the address bar |
+| AUTH-19 | An expired or used link |
+| AUTH-20 | Passwords do not match, weak password |
+| AUTH-21 | Phone layout with the on-screen keyboard (phone only) |
+| AUTH-26 | Unknown email shows "There is no account with this email." and saves nothing (email on and off) |
+| AUTH-27 | **Cancel this request** tells the server, also when the server cannot be reached |
+| AUTH-28 | A new request right after Cancel |
+| AUTH-29 | Email off: hint and button text |
+| AUTH-30 | Approved request: reset token expired, request still approved |
+| AUTH-31 | Approved request: reset token expired, request now expired, rejected, cancelled or used |
+| AUTH-32 | The local-test link no longer exists |
+| AUTH-33 | Neutral sign-in note: "You have a password reset request. Check it" |
+
+</details>
+
+<details>
+<summary>Email verification resend: AUTH-34 to AUTH-43 (<code>tests/e2e/auth.spec.js</code>)</summary>
+
+| ID | Checks |
+|---|---|
+| AUTH-34 | **Send the email again** on Check your inbox |
+| AUTH-35 | The same, when the server cannot send the email |
+| AUTH-36 | A new link from an expired verification link |
+| AUTH-37 | An email with no account |
+| AUTH-38 | Verification turned off |
+| AUTH-39 | Too many requests (`429`) |
+| AUTH-40 | The server cannot be reached |
+| AUTH-41 | **Send a new verification link** from the sign-in error |
+| AUTH-42 | Other sign-in errors show no new-link button |
+| AUTH-43 | Registration when the verification email could not be sent (`email_sent: false`) |
+
+</details>
+
+### Default backend mocks for sign-in
+
+`api-mock.js` gives these answers unless a test overrides them with `apiOverrides`. An email that starts with `nobody` (for example `nobody@example.com`) is treated as "no account". The mock exports `NO_ACCOUNT` (the 404 body) for tests that need it.
+
+| Endpoint | Default answer | Other answers |
+|---|---|---|
+| `GET /api/password-reset/` | `{ email_enabled: true }` (email on) | Email-off tests override it |
+| `POST /api/password-reset/` | `200` "We sent a link to <email>. The link works for 1 hour." | `400` empty email; `404 no_account` for `nobody…` |
+| `POST /api/password-reset/status/` | `{ status: "pending" }` | |
+| `POST /api/password-reset/cancel/` | `{ status: "cancelled" }` | `400` without a `request_code` |
+| `POST /api/password-reset/confirm/` | success | |
+| `POST /api/resend-verification/` | `200` "We sent a new verification link to <email>. The link works for 24 hours.", `verified: false` | `400` empty email; `404 no_account` for `nobody…` |
+
+### Known flaky tests
+
+| Test | Symptom | What to do |
+|---|---|---|
+| `READ-13 Messages (toasts)` (`readings.spec.js`) | Sometimes fails in a full run; passes when it runs alone (5 of 5 runs). It depends on how fast the toasts close. | Run it again alone: `npx playwright test --project=desktop -g "READ-13"`. Look for a fault only if it fails alone too. |
+
+See [tests/README.md](../tests/README.md) for slow-motion and debug runs, and reports.
 
 ### Add a new test case
 
@@ -574,7 +660,20 @@ Password reset is tested by AUTH-14 to AUTH-33 in `tests/e2e/password-reset.spec
    | `apiOverrides` | `{}` | `{ "/api/path/": handler }` replaces the mocked reply for that path (a key ending in `*` matches a prefix). |
    | `allowedConsole` | `[]` | Console or page errors that must not fail the test. |
 
-   The `app` fixture gives you: `app.open()` (setup screen), `app.openDashboard(sample)`, `app.seaPoint(frac)` and `app.clickSea(frac)`, `app.tap(locator)` (click on mouse projects, tap on touch projects), `app.openPanel(id)` (side card or phone sheet), `app.messages()` (toast texts, use with `expect.poll`), `app.unmockedCalls()`, `app.api.calls`, and `app.isTouch`, `app.isPhone`, `app.isLandscape`. Dashboard helpers are in `tests/helpers/dash.js`, sign-in and setup helpers in `tests/helpers/setup.js`.
+   The `app` fixture gives you:
+
+   | Helper | What it does |
+   |---|---|
+   | `app.open()` | Opens the setup screen. |
+   | `app.openDashboard(sample)` | Opens the dashboard with a sample region. |
+   | `app.seaPoint(frac)`, `app.clickSea(frac)` | Finds or clicks a sea point along the map. |
+   | `app.tap(locator)` | Click on mouse projects, tap on touch projects. |
+   | `app.openPanel(id)` | Opens a side card, or the phone sheet tab. |
+   | `app.messages()` | Toast texts so far; use with `expect.poll`. |
+   | `app.unmockedCalls()`, `app.api.calls` | Backend calls without a mock, and all backend calls. |
+   | `app.isTouch`, `app.isPhone`, `app.isLandscape` | The device type of the project. |
+
+   Dashboard helpers are in `tests/helpers/dash.js`, sign-in and setup helpers in `tests/helpers/setup.js`.
 
    To skip a test on some devices, follow `ui.spec.js` and `mobile.spec.js`: `test.skip(info.project.name !== "desktop", "reason")` inside the test (`async ({ app, page }, info) => …`).
 

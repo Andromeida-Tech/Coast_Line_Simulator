@@ -87,11 +87,11 @@ flowchart LR
 | `accounts/models.py` | Custom `User` model (UUID primary key, email login, reset token hash and expiry), `UserManager`, and `PasswordResetRequest` (a reset request waiting for administrator approval). | `AUTH_USER_MODEL = "accounts.User"`. |
 | `accounts/password_reset.py` | Reset-token helpers: `issue_token()` (new random token, stores only its SHA-256 hash, 1-hour expiry), `hash_token()`, `reset_link()` (`FRONTEND_URL/?reset=<token>`), `issued_recently()` (60-second guard for the email link), `clear_token()` (makes the user's current reset token unusable). | Shared by the reset views. See [Password reset](#password-reset). |
 | `accounts/serializers.py` | `RegisterSerializer` (profile fields, password checks), `LoginSerializer` (email + password). | Input validation for register and login. |
-| `accounts/views.py` | `RegisterView`, `VerifyEmailView`, `LoginView`, `LogoutView`, `MeView`, `HealthView`, `AcceptTermsView`, `PasswordResetView`, `PasswordResetStatusView`, `PasswordResetCancelView`, `PasswordResetConfirmView` (and the `_ThrottledJSON` mixin that turns a throttle into `429 {error}`). | The account API. |
+| `accounts/views.py` | `RegisterView`, `VerifyEmailView`, `LoginView`, `LogoutView`, `MeView`, `HealthView`, `AcceptTermsView`, `PasswordResetView`, `PasswordResetStatusView`, `PasswordResetCancelView`, `PasswordResetConfirmView`, `ResendVerificationView` (and the `_ThrottledJSON` mixin that turns a throttle into `429 {error}`). Verification-email helpers: `_issue_verify_token()`, `_send_verification_email()`, `_verify_link_sent_recently()` (60-second guard), with `VERIFY_LIFETIME` (24 hours) and `VERIFY_MIN_INTERVAL` (60 seconds). | The account API. |
 | `accounts/urls.py` | Maps the account views under `/api/`. | Routing. |
 | `accounts/admin.py` | Registers `User` (list columns and search) and `PasswordResetRequest` (read-only, with the **Approve selected requests** and **Reject selected requests** actions) in the Django admin. | Manual user management; approving password resets while email is off. |
 | `accounts/apps.py` | App config. | Django app registration. |
-| `accounts/tests.py` | Tests for register, verification email, terms, filename sanitising, health, password reset (email link and administrator approval). | See [Testing](#testing). |
+| `accounts/tests.py` | Tests for register, verification email, resend of the verification email, terms, filename sanitising, health, password reset (email link and administrator approval). | See [Testing](#testing). |
 | `accounts/migrations/0001_initial.py` | Creates `accounts_user` (email, verified, verify token/expiry, flags). | Database schema. |
 | `accounts/migrations/0002_user_profile_fields.py` | Adds `first_name`, `last_name`, `organization`, `phone`, `country`. | Registration profile. |
 | `accounts/migrations/0003_terms_acceptance.py` | Adds `terms_accepted_at`, `terms_version`. | Data-usage terms. |
@@ -134,9 +134,9 @@ erDiagram
 | `password` | hashed | Django password hash. |
 | `first_name`, `last_name`, `country` | text | Required at registration (the model allows blank; the serializer does not). |
 | `organization`, `phone` | text | Optional. |
-| `verified` | bool, default `False` | Set `True` by `/api/verify-email/`, or at once when verification is disabled. |
-| `verify_token` | text, nullable | `secrets.token_urlsafe(32)`, cleared after verification. |
-| `verify_expires` | datetime, nullable | Registration time + 24 hours. |
+| `verified` | bool, default `False` | Set `True` by `/api/verify-email/`, at once when verification is disabled, or by a password reset from an emailed link (not by an administrator-approved reset). |
+| `verify_token` | text, nullable | `secrets.token_urlsafe(32)`. Replaced by each new link from `/api/resend-verification/`. Cleared after verification, and cleared at registration when the email could not be sent. |
+| `verify_expires` | datetime, nullable | Issue time of the current link (registration or resend) + 24 hours. The 60-second resend guard computes the issue time from it. |
 | `reset_token_hash` | text (64), nullable, indexed | SHA-256 hex digest of the current password-reset token. The raw token is never stored. Cleared after a successful reset. |
 | `reset_expires` | datetime, nullable | Token issue time + 1 hour. Cleared after a successful reset. |
 | `terms_version` | text | Version of the data-usage terms the user last accepted (empty = never). |
@@ -209,12 +209,13 @@ Error shapes vary by view:
 
 - Validation errors from serializers (register, login): `400` with `{ "<field>": ["message", ...] }` or `{ "non_field_errors": ["Invalid credentials"] }`.
 - Errors written in the views: `{ "error": "message" }`, sometimes with extra keys.
-- Throttled password-reset requests: `429 { "error": "Too many requests. Try again later." }` with a `Retry-After` header (seconds).
+- Throttled password-reset and resend-verification requests: `429 { "error": "Too many requests. Try again later." }` with a `Retry-After` header (seconds).
 
 | Method | Path | Auth | Request | Response | Notes | Frontend |
 |---|---|---|---|---|---|---|
-| `POST` | `/api/register/` | public | `email`, `password` (min 8, Django validators), `password2` (optional; must match if sent), `first_name`, `last_name`, `country`, `organization` (optional), `phone` (optional) | `201`. Verification **on**: `{ message, email }`. Verification **off**: `{ message, email, verified: true, dev_token, dev_hint }` | `400` field errors (duplicate email, weak password, mismatch, missing field). Sends the email only when verification is on. | `auth.js` |
+| `POST` | `/api/register/` | public | `email`, `password` (min 8, Django validators), `password2` (optional; must match if sent), `first_name`, `last_name`, `country`, `organization` (optional), `phone` (optional) | `201`. Verification **on**: `{ message: "Registration successful. Check your email to verify.", email, email_sent: true }`; if the email could not be sent: `{ message: "Your account is created, but the verification email could not be sent. Select Send the email again.", email, email_sent: false }`. Verification **off**: `{ message, email, verified: true, dev_token, dev_hint }` | `400` field errors (duplicate email, weak password, mismatch, missing field). Sends the email only when verification is on. A failed `send_mail` keeps the user, logs the error and clears the verification token (so an immediate resend sends a link). | `auth.js` |
 | `GET` | `/api/verify-email/?token=<t>` | public | query `token` | `200 { message, access, refresh }` | `400 {error:"Token missing"}`; `400 {error:"Invalid or expired token"}`. Signs the user in. | `auth.js` |
+| `POST` | `/api/resend-verification/` | public, no authentication classes | `email` | `200 { message: "We sent a new verification link to <email>. The link works for 24 hours.", verified: false }`; within 60 seconds of the last link: `200 { message: "We sent a verification link to <email> less than a minute ago. Check your inbox. The link works for 24 hours.", verified: false }` (no new email); already verified: `200 { message: "This email is already verified. You can sign in.", verified: true }` | `400 {error:"Enter your email address."}`; `400 { error: "Email verification is turned off on this server. You can sign in.", code: "verification_off" }` (the production answer at present); `404 { error: "There is no account with this email.", code: "no_account" }` for an unknown or inactive email; `503 { error: "Could not send the email. Try again later.", code: "email_failed" }` (the error is logged; the earlier link stays valid); `429` (throttle scope `verification_resend`, 5/hour per client; all answers count). A new link gets a new 24-hour token, and the earlier link stops working. | `auth.js` |
 | `POST` | `/api/login/` | public | `email`, `password` | `200 { access, refresh }` | `400 {non_field_errors:["Invalid credentials"]}` (also for inactive users); `403 {error:"Email not verified"}` only when verification is on. | `auth.js` |
 | `POST` | `/api/token/refresh/` | public (refresh token in body) | `refresh` | `200 { access, refresh }` (rotation is on, so a new refresh token is returned) | `401` if the refresh token is invalid, expired or blacklisted. SimpleJWT's `TokenRefreshView`. | `auth.js` |
 | `POST` | `/api/logout/` | JWT | `refresh` | `205 { message: "Logged out" }` | Blacklists the refresh token. `400 {error:"Invalid token"}` on a missing or bad token. | `auth.js` |
@@ -224,7 +225,7 @@ Error shapes vary by view:
 | `POST` | `/api/password-reset/` | public, no authentication classes | `email` | Email **on**: `200 { message: "We sent a link to <email>. The link works for 1 hour.", email_enabled: true }`; within 60 seconds of the last link: `200 { message: "We sent a link to <email> less than a minute ago. Check your inbox. The link works for 1 hour.", email_enabled: true }`. Email **off**: `200 { message, email_enabled: false, request_code }` | `400 {error:"Enter your email address."}`; `404 { error: "There is no account with this email.", code: "no_account" }` for an unknown or inactive email, in both modes (nothing is sent or stored); `429` (throttle scope `password_reset`, 5/hour per client; 404 answers count too). Email on: sends the reset email unless a token was issued in the last 60 seconds (then no new email; the earlier link stays valid). Email off: every request is stored and gets a new `request_code`; the user's earlier `pending` and `approved` requests become `expired`, and a token from an earlier approval is cleared. | `auth.js` |
 | `POST` | `/api/password-reset/status/` | public, no authentication classes | `request_code` | `200 { status }`, where `status` is `pending`, `approved`, `rejected`, `used`, `expired` or `cancelled`. When `approved`: `200 { status: "approved", token }` | Unknown, empty or made-up codes answer `{ status: "pending" }`. Each `approved` answer issues a **new** reset token (1 hour), which replaces the previous one. An approved request of an inactive user answers `expired`. `429` (scope `password_reset_status`, 60/hour per client). | `auth.js` |
 | `POST` | `/api/password-reset/cancel/` | public, no authentication classes | `request_code` | `200 { status: "cancelled" }`, always (also for unknown codes and for requests that are already `rejected`, `used`, `expired` or `cancelled`; those rows do not change) | `400 { error: "request_code required" }` for a missing, empty or non-string code. A `pending` or `approved` request becomes `cancelled` (`decided_at` set); for an `approved` one the user's reset token is cleared too. `429` (shares scope `password_reset_status`, 60/hour per client, with the status endpoint). | `auth.js` |
-| `POST` | `/api/password-reset/confirm/` | public, no authentication classes | `token`, `password`, `password2` | `200 { message: "Your password is changed. Sign in with the new password." }` | `400 { error: "This reset link is not valid or has expired. Ask for a new one.", code: "invalid_token" }` (missing, unknown, expired or used token, or inactive user); `400 { error: "The passwords do not match.", code: "mismatch" }`; `400 { error: "<validator messages joined by spaces>", code: "weak_password" }`. Not throttled. On success: sets the password, clears the token, sets `verified=True`, marks the user's `approved` requests `used`, and blacklists all the user's outstanding refresh tokens. | `auth.js` |
+| `POST` | `/api/password-reset/confirm/` | public, no authentication classes | `token`, `password`, `password2` | `200 { message: "Your password is changed. Sign in with the new password." }` | `400 { error: "This reset link is not valid or has expired. Ask for a new one.", code: "invalid_token" }` (missing, unknown, expired or used token, or inactive user); `400 { error: "The passwords do not match.", code: "mismatch" }`; `400 { error: "<validator messages joined by spaces>", code: "weak_password" }`. Not throttled. On success: sets the password, clears the token, marks the user's `approved` requests `used`, sets `verified=True` only for a token from an emailed link (an administrator-approved reset leaves `verified` unchanged), and blacklists all the user's outstanding refresh tokens. | `auth.js` |
 | `GET` | `/api/health/` | public, no authentication classes | none | `200 { status: "ok" }` | Does not touch the database. | not called by the app; meant for the keep-alive monitor |
 | `POST` | `/api/surveys/` | JWT | `file_name` (required), `file_size` (required, bytes), `description`, `meta` (object) | `200 { survey_id, upload_url }` | `400 {error:"file_name required"}` or `{error:"file_size required (bytes)"}`; `413 { error: "File too large: the limit is 40 MB (this file is n MB).", max_upload_mb }` when `file_size` is over `MAX_UPLOAD_MB`; `403 { error: "Data-usage terms not accepted.", required_terms_version }`; `500 {error:"Storage is not available at the moment. Try again later."}` if signing fails (the row is deleted; the real error is in the server log). `upload_url` is a presigned PUT, valid 1 hour. | `app.js` |
 | `POST` | `/api/surveys/<uuid>/confirm/` | JWT | none | `200 { status: "confirmed", survey_id }` | `404 {error:"Not found"}` (not yours or no such id); `400 {error:"File not found in S3"}` if the object is not in the bucket; `413` (same body as above) if the stored object is larger than `MAX_UPLOAD_MB`: the object and the row are deleted. On success `file_size` is set to the real object size. | `app.js` |
@@ -266,7 +267,18 @@ sequenceDiagram
     A->>A: create user, verify_token (24 h)
     alt EMAIL_VERIFICATION_ENABLED = True
         A->>M: send_mail("Verify your Coastline Survey Planner account")
-        A-->>B: 201 { message, email }
+        alt email sent
+            A-->>B: 201 { message, email, email_sent: true }
+        else send_mail fails
+            A->>A: keep user, clear verify_token, log error
+            A-->>B: 201 { message, email, email_sent: false }
+        end
+        opt Send the email again / Send a new link / Send a new verification link
+            B->>A: POST /api/resend-verification/ { email }
+            A->>A: new verify_token (24 h), unless a link was sent < 60 s ago
+            A->>M: send_mail (same email)
+            A-->>B: 200 { message, verified: false }
+        end
         M-->>B: email with FRONTEND_URL/?token=<token>
         B->>A: GET /api/verify-email/?token=<token>
         A-->>B: 200 { access, refresh }
@@ -277,18 +289,28 @@ sequenceDiagram
     end
 ```
 
-- **Token:** `secrets.token_urlsafe(32)`, stored in `verify_token`; `verify_expires` = registration time + 24 hours. A token is generated even when verification is off.
+- **Token:** `secrets.token_urlsafe(32)`, stored in `verify_token`; `verify_expires` = issue time + 24 hours (`VERIFY_LIFETIME`). A token is generated even when verification is off. Only one token is valid at a time: a new link from the resend endpoint replaces the earlier token, so the earlier link stops working.
 - **Link:** `f"{FRONTEND_URL}/?token={token}"`, which points to the **frontend**, not the API. `js/auth.js` reads `?token=` and calls `GET /api/verify-email/`.
 - **Login block:** when verification is on, an unverified user gets `403 {"error": "Email not verified"}` at login.
 - **Disabling:** set `EMAIL_VERIFICATION_ENABLED=False` (or leave it unset). Users are verified at once, no email is sent, and the response carries `verified: true` (which the frontend handles) and a `dev_token`.
-- There is no "resend verification email" endpoint. An expired verification token can only be fixed by hand (see [Admin and operations](#admin-and-operations)). Password reset has its own endpoints (see [Password reset](#password-reset)).
+- **Resend:** `POST /api/resend-verification/ { email }` (`ResendVerificationView`, public, throttle scope `verification_resend`, 5/hour per client IP) sends a new link to an active, unverified user. The answers, in the order the view checks them:
+  - empty or missing email: `400 { error: "Enter your email address." }`;
+  - verification off: `400 { error: "Email verification is turned off on this server. You can sign in.", code: "verification_off" }`. This is the production answer at present, so users never need the endpoint now;
+  - unknown or inactive email: `404 { error: "There is no account with this email.", code: "no_account" }` (the same body as password reset; it reveals whether an account exists, like the reset endpoint);
+  - already verified: `200 { message: "This email is already verified. You can sign in.", verified: true }`, no email;
+  - a link was issued less than 60 seconds ago (`VERIFY_MIN_INTERVAL`, computed from `verify_expires - VERIFY_LIFETIME`): `200 { message: "We sent a verification link to <email> less than a minute ago. Check your inbox. The link works for 24 hours.", verified: false }`, no new token and no email;
+  - otherwise: a new 24-hour token, one email, and `200 { message: "We sent a new verification link to <email>. The link works for 24 hours.", verified: false }`. The response never contains the token.
+- **Send failures.** Both views catch an exception from `send_mail` and log it with `logger.exception` (logger `accounts.views`; the SMTP detail goes to the log only, never to the response).
+  - In `RegisterView` the user is kept. The token is cleared (no link was delivered, so a resend is not held back by the 60-second guard), and the answer is `201 { message: "Your account is created, but the verification email could not be sent. Select Send the email again.", email, email_sent: false }`. A successful send answers `email_sent: true`.
+  - In `ResendVerificationView` the earlier token and expiry are put back (the old link keeps working and a retry is not held back), and the answer is `503 { error: "Could not send the email. Try again later.", code: "email_failed" }`.
+- **Manual fix.** An administrator can still verify a user by hand (see [Common tasks](#common-tasks)). Password reset has its own endpoints (see [Password reset](#password-reset)).
 
 > [!WARNING]
 > With verification off, `/api/register/` returns the verification token in the response (`dev_token`). That is harmless (the user is already verified), but it means anyone can create an account with any email address. On Render, `EMAIL_VERIFICATION_ENABLED` is `False` at present.
 
 ### Password reset
 
-Added in commit `7bb5f70`; unknown emails, the cancel endpoint and one stored request per answer in `2735682`. Code: `accounts/password_reset.py`, the four `PasswordReset*View` classes in `accounts/views.py`, `PasswordResetRequest` in `accounts/models.py` and its admin in `accounts/admin.py`. The mode follows the same switch as verification, `EMAIL_VERIFICATION_ENABLED`; `GET /api/password-reset/` tells the frontend which mode is on.
+Added in commit `7bb5f70`; unknown emails, the cancel endpoint and one stored request per answer in `2735682`; verified only via an emailed link in `0a7448c`. Code: `accounts/password_reset.py`, the four `PasswordReset*View` classes in `accounts/views.py`, `PasswordResetRequest` in `accounts/models.py` and its admin in `accounts/admin.py`. The mode follows the same switch as verification, `EMAIL_VERIFICATION_ENABLED`; `GET /api/password-reset/` tells the frontend which mode is on.
 
 ```mermaid
 sequenceDiagram
@@ -327,6 +349,7 @@ sequenceDiagram
 **Reset link mode (email on).**
 
 - `POST /api/password-reset/` looks up an active user by email (case-insensitive). For a known user it calls `issue_token()`, emails `FRONTEND_URL/?reset=<token>` and answers `200 { message: "We sent a link to <email>. The link works for 1 hour." }`.
+- Issuing an emailed link marks the user's `approved` `PasswordResetRequest` rows `expired` (the new token replaces the one from the approval). This matters only if email is switched on while an approval is open; confirm uses it to tell the two methods apart.
 - If a still-valid token was issued less than 60 seconds ago (`RESET_MIN_INTERVAL`), no new token or email is made; the answer is `200` with "We sent a link to <email> less than a minute ago. Check your inbox. The link works for 1 hour." The earlier link stays valid. (The frontend shows its own "We sent a link…" text in both cases.)
 - The frontend reads `?reset=`, removes it from the address bar and history, and shows the Set a new password screen.
 
@@ -340,7 +363,7 @@ sequenceDiagram
 - Lifetimes: `pending` for 7 days after `created_at`; `approved` for 24 hours after `decided_at`. After that the status is `expired`. A successful confirm marks the request `used`.
 - Each `approved` status answer issues a new reset token (valid 1 hour) and replaces any earlier token, including an emailed one.
 
-**Unknown emails (owner decision).** For an unknown or inactive email, `POST /api/password-reset/` answers `404 { "error": "There is no account with this email.", "code": "no_account" }` in both modes; nothing is sent or stored. The owner chose this so that users see a typing mistake at once. It reveals whether an account exists for an email (account enumeration). The `password_reset` throttle (5 per hour per client IP, 404 answers included) limits how fast someone can test emails; see [Known issues](#known-issues) for the limits of that throttle.
+**Unknown emails (owner decision).** For an unknown or inactive email, `POST /api/password-reset/` answers `404 { "error": "There is no account with this email.", "code": "no_account" }` in both modes; nothing is sent or stored. The owner chose this so that users see a typing mistake at once. It reveals whether an account exists for an email (account enumeration). The `password_reset` throttle (5 per hour per client IP, 404 answers included) limits how fast someone can test emails.
 
 **Tokens.**
 
@@ -350,17 +373,18 @@ sequenceDiagram
 **Confirm.**
 
 - `POST /api/password-reset/confirm/` checks the token first, then `password == password2`, then the same password rules as registration (at least 8 characters, then Django's `validate_password` with the user, so the similarity check uses the user's fields).
-- On success it sets the password, clears the token, sets `verified=True`, marks the user's `approved` requests `used`, and blacklists every `OutstandingToken` of the user. All refresh tokens stop working, so every session must sign in again. The frontend also drops the session of its own tab when it opens the Set a new password screen.
+- On success, in one transaction, it marks the user's `approved` requests `used`, sets the password and clears the token. If one or more `approved` requests were marked `used`, the token came from an administrator approval and `verified` stays as it was; if none, the token came from an emailed link, which proves the address, so `verified` is set to `True`. Then it blacklists every `OutstandingToken` of the user. All refresh tokens stop working, so every session must sign in again. The frontend also drops the session of its own tab when it opens the Set a new password screen.
 - **Intended behaviour:** access tokens already issued stay valid until they expire (up to 30 minutes, `ACCESS_TOKEN_LIFETIME`). The owner accepts this: other open tabs keep working for at most 30 minutes, then fail to refresh and show the sign-in screen. It is not a bug.
 
-**Throttles.** `ScopedRateThrottle` with the rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `config/settings.py`:
+**Throttles.** `ScopedRateThrottle` with the rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `config/settings.py` (the table also lists the resend-verification scope, which is not part of password reset):
 
 | Scope | Endpoint | Rate | Counted |
 |---|---|---|---|
 | `password_reset` | `POST /api/password-reset/` | `5/hour` | per client IP; `GET` is not counted |
 | `password_reset_status` | `POST /api/password-reset/status/` and `POST /api/password-reset/cancel/` | `60/hour` | per client IP; the two endpoints share one counter |
+| `verification_resend` | `POST /api/resend-verification/` | `5/hour` | per client IP; every answer counts (also `400` and `404`) |
 
-Over the limit, the `_ThrottledJSON` mixin answers `429 { "error": "Too many requests. Try again later." }` with `Retry-After`. `/api/password-reset/confirm/` has no throttle. The 60-second per-user guard (email-link mode only) is separate from the throttle and gives no error. The throttle counters live in Django's default cache (local memory, per process), because `CACHES` is not set.
+Over the limit, the `_ThrottledJSON` mixin answers `429 { "error": "Too many requests. Try again later." }` with `Retry-After`. `/api/password-reset/confirm/` has no throttle. The 60-second per-user guards (reset email link and verification resend) are separate from the throttles and give no error. The throttle counters live in Django's default cache (local memory, per process), because `CACHES` is not set.
 
 ### Data-usage terms
 
@@ -469,7 +493,7 @@ Settings are read from environment variables. Locally they come from `.env` (loa
 
 </details>
 
-Password reset adds no environment variable. Its settings are in code: the throttle rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` (`config/settings.py`), the token lifetime and the 60-second guard in `accounts/password_reset.py` (`RESET_LIFETIME`, `RESET_MIN_INTERVAL`), and the request lifetimes on `PasswordResetRequest` (`PENDING_LIFETIME`, `APPROVED_LIFETIME`).
+Password reset and the verification resend add no environment variable. The resend settings are in code: the `verification_resend` rate (`5/hour`) in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]`, and `VERIFY_LIFETIME` (24 hours) and `VERIFY_MIN_INTERVAL` (60 seconds) in `accounts/views.py`. The password reset settings are in code too: the throttle rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` (`config/settings.py`), the token lifetime and the 60-second guard in `accounts/password_reset.py` (`RESET_LIFETIME`, `RESET_MIN_INTERVAL`), and the request lifetimes on `PasswordResetRequest` (`PENDING_LIFETIME`, `APPROVED_LIFETIME`).
 
 ### CORS and CSRF
 
@@ -550,12 +574,13 @@ Uploads need the data-usage terms first: call `POST /api/accept-terms/` with the
 
 | File | Classes | Covers |
 |---|---|---|
-| `accounts/tests.py` | `RegisterTests` | Successful register saves the profile, then login and `/api/me/`; password mismatch; `password2` optional; weak password; required fields; optional fields; duplicate email; verification email links to `FRONTEND_URL/?token=` and the token verifies (with `override_settings(EMAIL_VERIFICATION_ENABLED=True, ...)`, using Django's `mail.outbox`). |
+| `accounts/tests.py` | `RegisterTests` | Successful register saves the profile, then login and `/api/me/`; password mismatch; `password2` optional; weak password; required fields; optional fields; duplicate email; verification email links to `FRONTEND_URL/?token=`, the answer has `email_sent: true` and the token verifies (with `override_settings(EMAIL_VERIFICATION_ENABLED=True, ...)`, using Django's `mail.outbox`); a failing `send_mail` keeps the user, answers `201` with `email_sent: false`, and a resend right away sends a working link (`test_mail_failure_keeps_user_and_resend_works`). |
 | | `TermsTests` | `/api/me/` before and after acceptance; stale version `409`; accept needs auth; upload blocked until terms accepted; bumping `TERMS_VERSION` blocks uploads again. |
 | | `SafeKeyTests` | `safe_filename()` strips paths and unsafe characters. |
 | | `HealthTests` | `/api/health/` is public; `/api/me/` needs auth. |
-| | `PasswordResetTests` | Reset link mode (`EMAIL_VERIFICATION_ENABLED=True`): unknown and inactive emails get `404 no_account`, no email and no token (`test_unknown_email_404_no_mail`); one email for a known email with the "We sent a link to <email>" message, only the hash stored, link to `FRONTEND_URL/?reset=`; missing email `400`; 60-second guard with the "less than a minute ago" message; `429` after 5 requests (404 answers count); `GET` reports `email_enabled`; confirm changes the password once; invalid and expired token; mismatch; weak password; old refresh tokens refused after a reset. |
-| | `AdminApprovedResetTests` | Request and approval mode: unknown and inactive emails get `404 no_account` and create nothing (`test_unknown_email_404_nothing_created`); a known email files a request with a `request_code` and no email (`test_known_email_files_request`); unknown code is `pending`; pending → approved → confirm → `used`; rejected; pending expires after 7 days (and not before); approved expires after 24 hours; two quick requests: the newest wins and the first becomes `expired` (`test_two_quick_requests_newest_wins`); a new request expires an earlier approved one and its token stops working (`test_new_request_expires_earlier_approved`); cancel of a pending request, idempotent (`test_cancel_pending`); cancel of an approved request makes its token invalid (`test_cancel_approved`); cancel does not change a finished request (`test_cancel_does_not_touch_finished`); cancel of an unknown code answers `cancelled`, a missing code `400` (`test_cancel_unknown_and_missing_code`); cancel shares the status throttle (`test_cancel_shares_status_throttle`); `429` after 5 requests and after 60 status checks; admin approve and reject actions; the admin cannot approve a cancelled request (`test_admin_cannot_approve_cancelled`). |
+| | `PasswordResetTests` | Reset link mode (`EMAIL_VERIFICATION_ENABLED=True`): unknown and inactive emails get `404 no_account`, no email and no token (`test_unknown_email_404_no_mail`); one email for a known email with the "We sent a link to <email>" message, only the hash stored, link to `FRONTEND_URL/?reset=`; missing email `400`; 60-second guard with the "less than a minute ago" message; `429` after 5 requests (404 answers count); `GET` reports `email_enabled`; confirm changes the password once; invalid and expired token; mismatch; weak password; old refresh tokens refused after a reset; a reset from an emailed link sets `verified` (`test_confirm_from_emailed_link_verifies`). |
+| | `AdminApprovedResetTests` | Request and approval mode: unknown and inactive emails get `404 no_account` and create nothing (`test_unknown_email_404_nothing_created`); a known email files a request with a `request_code` and no email (`test_known_email_files_request`); unknown code is `pending`; pending → approved → confirm → `used`; rejected; pending expires after 7 days (and not before); approved expires after 24 hours; two quick requests: the newest wins and the first becomes `expired` (`test_two_quick_requests_newest_wins`); a new request expires an earlier approved one and its token stops working (`test_new_request_expires_earlier_approved`); cancel of a pending request, idempotent (`test_cancel_pending`); cancel of an approved request makes its token invalid (`test_cancel_approved`); cancel does not change a finished request (`test_cancel_does_not_touch_finished`); cancel of an unknown code answers `cancelled`, a missing code `400` (`test_cancel_unknown_and_missing_code`); cancel shares the status throttle (`test_cancel_shares_status_throttle`); `429` after 5 requests and after 60 status checks; admin approve and reject actions; the admin cannot approve a cancelled request (`test_admin_cannot_approve_cancelled`); an approved reset leaves `verified` unchanged (`test_admin_approved_confirm_leaves_verified_unchanged`); an emailed link expires an approved request, and its confirm sets `verified` (`test_emailed_link_expires_approved_request`). |
+| | `ResendVerificationTests` | `POST /api/resend-verification/` with verification on: blank or non-string email `400` (`test_blank_email`); verification off `400 verification_off`, no email (`test_verification_off`); unknown and inactive emails `404 no_account` (`test_unknown_and_inactive`); already verified (`test_already_verified`); within 60 seconds no new email and the token is kept (`test_within_60s_no_new_mail`); a new link replaces the old one, the old link is refused and the new one verifies (`test_new_link_replaces_old`); a send failure answers `503 email_failed` with no SMTP detail, logs the error and keeps the old link (`test_send_failure_503_logged_no_detail`); `429` after 5 requests (`test_throttle_429_after_5`). |
 | `surveys/tests.py` | `RecentSetsTests` | Elevation and TID grouped into one set; sets older than 7 days hidden but kept; unconfirmed, TID-only and other users' sets hidden; legacy rows without `confirmed` shown; download links only for own recent sets (`404` otherwise, bad `group_id`); recent needs login. |
 | | `ConfirmFlagTests` | Upload starts unconfirmed, is not listed, `/confirm/` sets the flag, then it is listed. |
 | | `UploadSizeLimitTests` | Register accepts exactly 40 MB and refuses more (`413`, no row, nothing signed); `file_size` must be a valid number; confirm saves the real object size; confirm deletes an object larger than the limit even when the browser reported a small size. |
@@ -683,7 +708,7 @@ Notes:
 
 ### Common tasks
 
-**Verify a user by hand** (for example, the 24-hour link expired). In the admin, tick **verified** on the user and save. Or in `python manage.py shell`:
+**Verify a user by hand** (for example, the user cannot receive the email). When verification is on, a user with an expired link can get a new one from the planner (`/api/resend-verification/`), so this is seldom needed. In the admin, tick **verified** on the user and save. Or in `python manage.py shell`:
 
 ```python
 from accounts.models import User
@@ -706,20 +731,12 @@ u = User.objects.get(email="user@example.com"); u.set_password("<new password>")
 
 ### Logs
 
-In the Render dashboard, open the service, then **Logs** for runtime output (gunicorn, Python tracebacks) and **Events** for build and deploy logs. When `EMAIL_HOST` is empty, verification emails are written to the logs instead of being sent. The service is on Render's **free plan**, so logs are kept only for the short time that plan allows (see Render's plan limits), and there is no external log store or error tracker. Copy a log you need to keep, for example a traceback, when you see it.
+In the Render dashboard, open the service, then **Logs** for runtime output (gunicorn, Python tracebacks) and **Events** for build and deploy logs. When `EMAIL_HOST` is empty, verification emails are written to the logs instead of being sent. A verification email that could not be sent (at registration or resend) logs "Could not send the verification email to user <id>" with the traceback. The service is on Render's **free plan**, so logs are kept only for the short time that plan allows (see Render's plan limits), and there is no external log store or error tracker. Copy a log you need to keep, for example a traceback, when you see it.
 
 ## Known issues
 
-Things found while writing this guide that are still open.
-
 | Area | Issue |
 |---|---|
-| Settings | `SECRET_KEY` falls back to an insecure placeholder when the env var is missing, and the value must be a long random string in production (it also signs the JWTs). Consider failing at startup when `DEBUG` is off and `SECRET_KEY` is unset. |
-| Accounts | If `send_mail` fails during registration, the request errors after the user was created; the user cannot get a new email (no resend endpoint) and registering again fails with "duplicate email". |
-| Accounts | No resend-verification endpoint. |
-| Password reset | `PasswordResetConfirmView` sets `verified=True` ("the emailed link proves the address"), also after an administrator-approved reset where no email was sent. |
-| Password reset | `/api/password-reset/confirm/` has no throttle. The token is 32 random bytes, so guessing is not practical, but the request, status and cancel endpoints are throttled. |
-| Password reset | The throttles count per client IP, but `NUM_PROXIES` is not set, so DRF uses the whole `X-Forwarded-For` header as the key, and a client can change that header to avoid the limit. The counters are in per-process local memory (no `CACHES`), so each gunicorn worker counts on its own and a restart resets them. |
 | Accounts | `LogoutView` returns `205` with a JSON body; HTTP says a 205 response has no body. Works with `fetch`, but some clients may drop the body. |
 | Admin | `User` admin is a plain `ModelAdmin` (see [Admin and operations](#admin-and-operations)). |
 | Health | `HealthView`'s docstring refers to "the keep-alive workflow" (the old GitHub Actions job); the keep-alive is now UptimeRobot. |
