@@ -608,13 +608,13 @@ The API runs as a **Render web service** at `https://coast-line-simulator-backen
 | Item | Value |
 |---|---|
 | Service type | Web service (Python) |
-| Repository and branch | `yusuf00hasan/Coast_Line_Simulator_backend`, `main` [TODO: confirm in the Render dashboard] |
-| Build command | `./build.sh` [TODO: confirm in the Render dashboard] |
-| Start command | [TODO: confirm in the Render dashboard; expected `gunicorn config.wsgi:application`] |
-| Region | [TODO: Render region. The database and the object storage are in Neon `us-east-2`.] |
+| Repository and branch | `yusuf00hasan/Coast_Line_Simulator_backend`, `main` |
+| Build command | `./build.sh` |
+| Start command | `gunicorn config.wsgi:application` |
+| Region | Ohio (US East). The database and the object storage are in Neon `us-east-2` (also Ohio), so the API and its data are in the same region. |
 | Plan | Free (the service sleeps when idle) |
 | Python | 3.11.9 (`PYTHON_VERSION`) |
-| Health check path | `/api/health/` (also the URL the UptimeRobot monitor calls) [TODO: confirm it is set as Render's health check] |
+| Health check path | `/api/health/` (also the URL the UptimeRobot monitor calls) |
 
 `build.sh` does, in order (stopping at the first error, `set -o errexit`):
 
@@ -706,7 +706,7 @@ u = User.objects.get(email="user@example.com"); u.set_password("<new password>")
 
 ### Logs
 
-In the Render dashboard, open the service, then **Logs** for runtime output (gunicorn, Python tracebacks) and **Events** for build and deploy logs. When `EMAIL_HOST` is empty, verification emails are written to the logs instead of being sent. [TODO: log retention on the free plan, and any external log or error tracking.]
+In the Render dashboard, open the service, then **Logs** for runtime output (gunicorn, Python tracebacks) and **Events** for build and deploy logs. When `EMAIL_HOST` is empty, verification emails are written to the logs instead of being sent. The service is on Render's **free plan**, so logs are kept only for the short time that plan allows (see Render's plan limits), and there is no external log store or error tracker. Copy a log you need to keep, for example a traceback, when you see it.
 
 ## Known issues
 

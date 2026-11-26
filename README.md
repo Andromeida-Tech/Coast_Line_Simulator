@@ -157,8 +157,7 @@ For all procedures, with screenshots, see the [user guide](docs/user-guide.md).
 The planner is in active development. The current version plans and simulates surveys on the sample regions and on your own grids.
 
 - **Available:** route and zone planning, four survey patterns, simulation, readings, side views and 3D view, phone layout.
-- **Not available yet:** export of the plan to a file or to the ground control station (GCS). [TODO: planned export format and target date.]
-- **Not done yet:** a comparison of a plan with the data from a real survey. [TODO: confirm.]
+- **Not available:** export of the plan to a file or to the ground control station (GCS). This is intended at present. The plan stays in the open page.
 
 ## Limitations
 
@@ -188,8 +187,8 @@ See the [developer guide](docs/developer-guide.md) for the architecture and depl
 
 ## License and credits
 
-[TODO: license.]
+This project is licensed under the [MIT License](LICENSE).
 
-- Bathymetry: GEBCO Compilation Group, GEBCO_2026 Grid. [TODO: exact citation and DOI.]
+- Bathymetry: GEBCO Compilation Group, GEBCO_2026 Grid (<https://www.gebco.net>).
 - Echosounder: Cerulean Sonar Surveyor 240-16.
 - Vehicle: Blue Robotics BlueROV2.

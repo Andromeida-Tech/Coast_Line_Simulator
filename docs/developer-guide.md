@@ -158,7 +158,7 @@ Files the site loads. All of `assets/` is published.
 | `assets/favicon/favicon-64.png`, `apple-touch-icon.png` | 64 px icon and iOS home-screen icon. | `<link rel="icon">` and `<link rel="apple-touch-icon">` in `index.html`. |
 | `assets/sonar/240_16_thumb.jpg` | Picture of the Cerulean Surveyor 240-16. | `thumb` of the preset in `SONAR_PRESETS` (`js/app.js`). |
 | `assets/thumbs/recent-data.webp` | Generic picture on every "recent data" tile. | `RECENT_THUMB` in `js/app.js`. |
-| `source-assets/` | Full-size originals: `240_16.jpg`, `ANDROMEIDA logo.png`, `thumbnail_survey.jpeg`. Not loaded by the site. [TODO: confirm that `thumbnail_survey.jpeg` is the original of `assets/thumbs/recent-data.webp`.] | Nothing at run time. **Not published.** |
+| `source-assets/` | Full-size originals: `240_16.jpg`, `ANDROMEIDA logo.png`, `thumbnail_survey.jpeg`. Not loaded by the site. | Nothing at run time. **Not published.** |
 
 ### Data
 
@@ -195,6 +195,7 @@ None of these files is published.
 | Path | What it is |
 |---|---|
 | `README.md` | Project overview, quick start, documentation index. |
+| `LICENSE` | MIT License. |
 | `docs/user-guide.md` | Operator procedures. |
 | `docs/developer-guide.md` | This guide (frontend). |
 | `docs/backend-guide.md` | Backend guide: API, data model, settings, deployment on Render. |
@@ -439,7 +440,7 @@ When the user opens the dashboard with their own grids, `mbesUploadSession()` up
 
 The backend refuses grid files larger than 40 MB (`MAX_UPLOAD_MB`), on register and again on confirm with the real stored size (`413`). The upload then fails with "Survey upload failed: File too large …" in the status pill; the dashboard still works with the grid. See [Size limits in the backend guide](backend-guide.md#size-limits).
 
-The planner has no plan export: waypoints and zones exist only in the open page. [TODO: describe how a plan reaches the GCS, if a mechanism exists outside this repo.]
+The planner has no plan export, by design at present: waypoints and zones exist only in the open page, and nothing sends them to the GCS.
 
 ### Password reset
 
@@ -530,6 +531,6 @@ The backend runs on Render, which puts an idle service to sleep. An **UptimeRobo
 
 `/api/health/` answers `{"status":"ok"}` without touching the database, so it keeps Render awake but not the Neon database. If the backend URL changes, change the monitor too.
 
-The old GitHub Actions job `.github/workflows/keep_alive.yml` is not in use. [TODO: delete it.]
+The old GitHub Actions job `.github/workflows/keep_alive.yml` is not in use.
 
 The backend itself (code, hosting configuration, object storage) is in the [backend repository](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). See the [backend guide](backend-guide.md).
