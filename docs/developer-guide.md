@@ -23,7 +23,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 4. [How the app starts](#how-the-app-starts)
 5. [Styling and theming](#styling-and-theming)
 6. [Common changes](#common-changes)
-7. [Backend API](#backend-api): [password reset](#password-reset)
+7. [Backend API](#backend-api): [password reset](#password-reset), [email verification](#email-verification)
 8. [Run locally](#run-locally)
 9. [Tests](#tests)
 10. [Documentation media](#documentation-media)
@@ -64,7 +64,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 | Change the logo | `assets/brand/andromeida-logo.png`, used by 5 `<img>` tags in `index.html`. See [Change the logo](#change-the-logo). |
 | Change the fonts | The Google Fonts `<link>` in `index.html`, `--font` / `--mono` in `css/styles.css`, and the canvas fonts in `js/app.js`. See [Change the fonts](#change-the-fonts). |
 | Change the phone or tablet layout | `css/mobile-*.css` and `js/mobile-*.js`. See [Breakpoints](#breakpoints-and-the-phone-layout). |
-| Change the sign-in, registration or verification screens | Markup: `#auth-overlay` in `index.html`. Logic and error messages: `js/auth.js`. Phone sizes: `css/mobile-auth.css`. |
+| Change the sign-in, registration or verification screens | Markup: `#auth-overlay` in `index.html` (the verification screen is `#screen-verify`; the new-link button on the sign-in screen is `#login-resend`). Logic and error messages: `js/auth.js`. Phone sizes: `css/mobile-auth.css`. See [Email verification](#email-verification). |
 | Change the Forgot password or Set a new password screens | Markup: `#screen-forgot` and `#screen-reset` (and the `#go-forgot` link and `#login-req` note on `#screen-login`) in `index.html`. Logic and messages: the "Forgot / reset password" part of `js/auth.js` (`REQ_*`, `RESET_*`, `HINT_ON`, `HINT_OFF`, `NO_ACCOUNT`, `TOO_MANY`, `NO_REACH`). Styles: `.auth-forgot`, `.auth-req`, `.auth-note` in `css/styles.css`. See [Password reset](#password-reset). |
 | Change the backend URL | `API_BASE` in `js/auth.js` and `API_BASE_SURVEYS` in `js/app.js`. See [Change the backend URL](#change-the-backend-url). |
 | Add or replace a sample region | `samples/manifest.json` and the `.nc` files beside it. See [samples/README.md](../samples/README.md). |
@@ -122,7 +122,7 @@ Scripts load in this order at the end of `index.html`. `js/auth.js` must load fi
 
 | # | File | What it does | Why the app needs it | Published |
 |---|---|---|---|---|
-| 1 | `js/auth.js` | Sign-in, registration, email-verification, Forgot password (`#screen-forgot`) and Set a new password (`#screen-reset`) screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Handles the reset link (`/?reset=<token>`) and the request-and-approval reset (request saved in `localStorage` `mbes_reset_req`). Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
+| 1 | `js/auth.js` | Sign-in, registration, email-verification, Forgot password (`#screen-forgot`) and Set a new password (`#screen-reset`) screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Handles the verification link (`/?token=<token>`) and asks for a new verification link (`_resendVerification()`), the reset link (`/?reset=<token>`) and the request-and-approval reset (request saved in `localStorage` `mbes_reset_req`). Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
 | 2 | `js/app.js` | The planner. Starts on `mbes:auth:ready`. | All map, planning, simulation, setup and upload logic. | yes |
 | 3 | `js/mobile-map.js` | Phone layout part 1: compact top bar with a ⋯ menu, stats strip, folded Layers menu, Legend chip. Moves existing elements and puts them back when the layout changes. | Phone layout. | yes |
 | 4 | `js/mobile-sheet.js` | Phone layout part 2: bottom tab bar (Controls, Mission, Readout, Coast, Views) and a bottom sheet with peek / half / full heights; a side panel for phones held sideways (`html.mland-on`). Exposes `window.mbesSheet`. | Phone layout. | yes |
@@ -417,9 +417,10 @@ The table lists the endpoints the frontend calls. For the full API, the data mod
 
 | Method and path | Called from | Purpose |
 |---|---|---|
-| `POST /api/register/` | `auth.js` | Create an account; the backend emails a verification link. |
+| `POST /api/register/` | `auth.js` | Create an account; the backend emails a verification link. Verification on: `201 { message, email, email_sent }`; `email_sent: false` means the account exists but the email could not be sent (the planner shows the server's message on `#screen-verify`). Verification off: `201 { …, verified: true }`. |
 | `GET /api/verify-email/?token=` | `auth.js` | Verify the email; returns tokens. |
-| `POST /api/login/` | `auth.js` | Returns `{ access, refresh }`. |
+| `POST /api/resend-verification/` | `auth.js` | `{ email }` → `200 { message, verified }`: a new 24-hour link (the old link stops working), or no new email when a link was sent less than 60 seconds ago or the email is already verified. `400` (empty email, or `code: "verification_off"`, the production answer at present), `404 no_account`, `503 email_failed`, `429` (5 per hour). The planner shows the server's `message` or `error`. |
+| `POST /api/login/` | `auth.js` | Returns `{ access, refresh }`. `403 { error: "Email not verified" }` when verification is on and the email is not verified. |
 | `POST /api/token/refresh/` | `auth.js` | Returns a new access token and a rotated refresh token. |
 | `POST /api/logout/` | `auth.js` | Sign out. |
 | `GET /api/me/` | `auth.js`, `app.js` | Current user and terms versions. |
@@ -452,6 +453,19 @@ Both modes use the same two screens and are chosen by the backend's `EMAIL_VERIF
 - **Cancel this request** (`_cancelRequest()`) calls `POST /api/password-reset/cancel/`, ignores a failed or lost reply, clears `mbes_reset_req` and shows the form again. The user can send a new request at once: the backend has no 60-second rule in this mode, and a new request expires the earlier ones.
 - **Approved request, token expired.** The token from an approval lasts 1 hour, the approval 24 hours. If confirm answers `invalid_token` for a token that came from a request, `_resetExpired()` asks the status again: still `approved` gives a fresh token and "The page was open too long. Try again." (`REQ_RETRY`; the form and the typed passwords stay); `rejected`, `expired`, `cancelled` or `used` clear the request and show its message (`REQ_USED` is "This request was already used. Send a new request.") with **Send a new request**; `pending` goes back to `#screen-forgot`.
 - **Tokens stay in memory.** The reset token (`_resetToken`) is never written to storage. Opening `#screen-reset` first drops the tab's own session (`_signOutLocal()`), because the backend blacklists every refresh token after a reset. A successful reset returns to `#screen-login` with "Your password is changed. Sign in with the new password."
+
+### Email verification
+
+Email verification is **off** in production (`EMAIL_VERIFICATION_ENABLED=False`): registration answers `verified: true`, the planner shows "Account created", and `POST /api/resend-verification/` answers `verification_off`. The rest of this section applies when the backend turns verification on. The user-facing steps are in the [user guide](user-guide.md#verify-your-email-address); the backend side is in the [backend guide](backend-guide.md#email-verification).
+
+All of it is in `js/auth.js`. `_resendVerification(email)` calls `POST /api/resend-verification/` and returns `{ ok, text }`: the server's `message`, or the error to show. It shows "Enter your email address." for an empty email without a call, `NO_CONNECTION` ("Could not connect…") when the request fails, `TOO_MANY` for `429`, and otherwise the server's `error`.
+
+| Where | Elements in `index.html` | Behaviour |
+|---|---|---|
+| **Check your inbox** (`#screen-verify`, after registration) | `#verify-resend` (**Send the email again**) | `_verifyMode("again")` shows the button. It resends to the registered email (`_verifyEmail`). If the register reply has `email_sent: false`, `#verify-info` shows the server's message ("Your account is created, but the verification email could not be sent. Select Send the email again.") instead of "We sent a verification link to…". Registration also fills `#login-email`. |
+| Verification failed (`#screen-verify`, after `GET /api/verify-email/` refused the `?token=` link) | `#verify-email` (**Email**, with its label), `#verify-send` (**Send a new link**) | `_verifyMode("send")` shows the field and the button under "❌ <server error>" and "Enter your email and we will send you a new link." Enter in the field also sends. **Go to sign in** (`#go-login-from-verify`) stays. |
+| Both `#screen-verify` modes | `#verify-error` (`role="alert"`), `#verify-status` (`role="status"`) | `_verifyResend()` puts the error in `#verify-error` and the server's message in `#verify-status`. `_verifyMode("")` hides the buttons and clears both. |
+| Sign-in (`#screen-login`) | `#login-resend` with `#login-resend-btn` (**Send a new verification link**) | Shown under `#login-error` only for a `403` whose error contains "not verified". It uses the value of `#login-email`. Success clears the error (which also hides the button) and shows the message in `#login-note`; a failure shows the error and keeps the button. Any other sign-in error, or clearing `#login-error`, hides it. |
 
 ## Run locally
 

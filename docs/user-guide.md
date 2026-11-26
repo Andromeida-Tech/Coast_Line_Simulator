@@ -12,6 +12,7 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
 - [Accounts](#accounts)
   - [Create an account](#create-an-account)
   - [Verify your email address](#verify-your-email-address)
+    - [Get a new verification link](#get-a-new-verification-link)
   - [Sign in](#sign-in)
   - [Sign out](#sign-out)
   - [Session rules](#session-rules)
@@ -103,6 +104,8 @@ When the server makes the account, the planner shows **Account created** and the
 
 At this time, email verification is off on the server. If the server team sets it on, the planner shows the **Check your inbox** screen instead. Then go to [Verify your email address](#verify-your-email-address).
 
+If the server cannot send the verification email, the server keeps your account. The **Check your inbox** screen then shows "Your account is created, but the verification email could not be sent. Select Send the email again." The planner also puts your email in the **Email** field of the sign-in screen. Select **Send the email again**. See [Get a new verification link](#get-a-new-verification-link). Do not create the account again.
+
 To go back to the sign-in screen without an account, select **Back to sign in**.
 
 ### Verify your email address
@@ -122,9 +125,60 @@ The planner then signs you in automatically in that tab and shows the setup scre
 
 In the first tab, the **Check your inbox** screen stays open. To use that tab, select **Go to sign in** and [sign in](#sign-in).
 
-If the link is not correct or is expired, the planner shows the message from the server. It also shows "Return to sign-in and request a new link." If the planner cannot connect to the server, it shows "Network error. Try again."
+If the link is not correct or is expired, the planner shows the message from the server, for example "Invalid or expired token". It also shows "Enter your email and we will send you a new link." To get a new link, see [Get a new verification link](#get-a-new-verification-link). If the planner cannot connect to the server, it shows "Network error. Try again."
 
-The verification link is valid for 24 hours. The planner has no button to send a new verification link. At this time, email verification is off on the server, so a new link is not necessary.
+The verification link is valid for 24 hours.
+
+#### Get a new verification link
+
+You can get a new verification link from three screens. These procedures apply only when the server team sets email verification on.
+
+**From the Check your inbox screen** (after you create an account):
+
+1. Select **Send the email again**.
+2. Make sure that the screen shows "We sent a new verification link to" and your email address.
+3. Open the new verification email.
+4. Click the link in the email.
+
+**From a verification link that is not correct or is expired:**
+
+1. On the verification screen, enter the email of your account in the **Email** field.
+2. Select **Send a new link**, or push Enter in the **Email** field.
+3. Make sure that the screen shows "We sent a new verification link to" and your email address.
+4. Open the new verification email.
+5. Click the link in the email.
+
+To go to the sign-in screen, select **Go to sign in**.
+
+**From the sign-in screen:**
+
+If your email is not verified, the sign-in screen shows "Email not verified". It also shows the **Send a new verification link** button under the message.
+
+1. Make sure that the **Email** field shows the email of your account.
+2. Select **Send a new verification link**.
+3. Make sure that the planner shows "We sent a new verification link to" and your email address.
+4. Open the new verification email.
+5. Click the link in the email.
+
+While the server sends the email, the button shows "Please wait…".
+
+Rules for a new link:
+
+- A new link is valid for 24 hours.
+- When the server sends a new link, the old link stops working. Use the link in the newest email.
+- The server sends a maximum of one link in 60 seconds. If you ask again in less than 60 seconds, the server does not send a new email. The planner shows "We sent a verification link to … less than a minute ago. Check your inbox. The link works for 24 hours." Use the link in the last email.
+- Your network can ask for a new link a maximum of 5 times in 1 hour. After that, the planner shows "Too many requests. Try again later." Wait 1 hour.
+
+Other messages:
+
+| Message | Meaning |
+|---|---|
+| "Enter your email address." | The **Email** field is empty. |
+| "There is no account with this email." | No account has the email that you entered. |
+| "This email is already verified. You can sign in." | Your email is verified. Sign in. |
+| "Email verification is turned off on this server. You can sign in." | Email verification is off on the server. Sign in. |
+| "Could not send the email. Try again later." | The server cannot send the email at this time. The old link continues to work. |
+| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. |
 
 ### Sign in
 
@@ -752,13 +806,15 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 |---|---|---|
 | "Enter your email and password." | A sign-in field is empty. | Enter the email and the password. |
 | The sign-in form shows a message from the server. | The email or the password is not correct, or the email is not verified. | Make sure that the email and the password are correct. Open the verification link in the email. |
-| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in** or **Create account** again. A monitor keeps the server awake, so a long start-up delay is rare. |
+| "Email not verified" | You did not open the verification link, or the link is expired. | Open the verification link in the email. Or select **Send a new verification link**. See [Get a new verification link](#get-a-new-verification-link). |
+| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in**, **Create account**, **Send the email again**, **Send a new link** or **Send a new verification link** again. A monitor keeps the server awake, so a long start-up delay is rare. |
 | "The server sent an incorrect reply (HTTP …). Wait a minute and try again." | The server is not ready, or a server error occurred. | Wait one minute. Then try again. If the error continues, send an email to yusuf.hasan@andromeida.com. |
 | "First name, last name, country, email and password are required." | A necessary account field is empty. | Fill in the empty fields. |
 | "Passwords do not match." | **Password** and **Confirm password** are not the same. | Enter the same password in the two fields. |
 | "Enter your email address." on the **Reset your password** screen. | The **Email** field is empty. | Enter the email of your account. |
-| "Too many requests. Try again later." | More than 5 reset requests or more than 60 request checks came from your network in 1 hour. Each cancel counts as a check. | Wait 1 hour. Then try again. |
-| "There is no account with this email." | No account has the email that you entered. | Make sure that the email is correct. Then select **Send request** or **Send reset link** again. If you have no account, [create an account](#create-an-account). |
+| "Enter your email address." on the verification screen or the sign-in screen. | The **Email** field is empty. | Enter the email of your account. Then select **Send a new link** or **Send a new verification link** again. |
+| "Too many requests. Try again later." | More than 5 reset requests, more than 60 request checks or more than 5 requests for a new verification link came from your network in 1 hour. Each cancel counts as a check. | Wait 1 hour. Then try again. |
+| "There is no account with this email." | No account has the email that you entered. | Make sure that the email is correct. Then select **Send request**, **Send reset link**, **Send a new link** or **Send a new verification link** again. If you have no account, [create an account](#create-an-account). |
 | "Your request for … is waiting for approval." does not change. | The administrator did not approve the request yet. | Tell the administrator. |
 | "Your request was not approved. Contact your administrator." | The administrator rejected the request. | Speak to the administrator. Then select **Send a new request** if necessary. |
 | "Your request has expired. Send a new request." | The request waited more than 7 days. Or you did not set a new password in 24 hours after the approval. Or a newer request replaced it. | Select **Send a new request**. |
@@ -771,7 +827,12 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 | "The passwords do not match." | **New password** and **Repeat new password** are not the same. | Enter the same password in the two fields. |
 | "This password is too short…", "This password is entirely numeric.", "This password is too common." or "The password is too similar to the …" | The new password does not obey the [password rules](#rules-for-the-new-password). | Enter a different password. |
 | "Could not reach the server. Check your connection and try again." | The planner cannot connect to the server during a password reset. | Make sure that the internet connection operates. Then try again. |
-| The verification screen shows "Return to sign-in and request a new link." | The verification link is not correct, is expired or was used. | At this time, email verification is off. Go to the sign-in screen and sign in. |
+| The verification screen shows "Enter your email and we will send you a new link." | The verification link is not correct, is expired or was used. Or a newer link replaced it. | Enter your email in the **Email** field. Then select **Send a new link**. See [Get a new verification link](#get-a-new-verification-link). |
+| "Your account is created, but the verification email could not be sent. Select Send the email again." | The server made your account, but it could not send the verification email. | Select **Send the email again**. Do not create the account again. |
+| "We sent a verification link to … less than a minute ago. Check your inbox. The link works for 24 hours." | You asked for a new verification link less than 60 seconds after the last link. The server did not send a new email. | Use the link in the last email. Or wait 60 seconds. Then try again. |
+| "This email is already verified. You can sign in." | Your email is verified. | Sign in. |
+| "Email verification is turned off on this server. You can sign in." | Email verification is off on the server. At this time, this is the usual condition. | Sign in. |
+| "Could not send the email. Try again later." | The server cannot send the verification email at this time. | Wait some minutes. Then try again. If the error continues, send an email to yusuf.hasan@andromeida.com. |
 | "Network error. Try again." on the verification screen. | The planner cannot connect to the server. | Make sure that the internet connection operates. Open the link again. |
 | The sign-in screen shows in a new tab. | The session is kept for one tab only. | Sign in again in the new tab. |
 | "You need to accept the data-usage terms to open the dashboard. If the dialog did not appear, check your connection and try again." | You cancelled the terms dialog, or the planner cannot connect to the server. | Select **Open dashboard** again and accept the terms. Make sure that the internet connection operates. |
