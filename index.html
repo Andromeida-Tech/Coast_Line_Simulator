@@ -46,6 +46,7 @@
       <h1 id="login-title" tabindex="-1">Coastline Survey Planner</h1>
       <div id="login-note" class="auth-ok" role="status" aria-live="polite"></div>
       <div id="login-error" class="auth-error" role="alert"></div>
+      <div id="login-resend" class="auth-req auth-resend" hidden><button type="button" class="auth-link" id="login-resend-btn">Send a new verification link</button></div>
       <label class="auth-label" for="login-email">Email</label>
       <input class="auth-input" type="email" id="login-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com">
       <label class="auth-label" for="login-password">Password</label>
@@ -102,12 +103,18 @@
   <div id="screen-verify" class="auth-screen" hidden>
     <div class="auth-box">
       <img class="auth-logo" src="assets/brand/andromeida-logo.png" alt="Andromeida" width="488" height="59">
-      <h1 id="verify-title">✉️ Check your inbox</h1>
+      <h1 id="verify-title" tabindex="-1">✉️ Check your inbox</h1>
       <div class="auth-info" id="verify-info">
         We sent a verification link to<br>
         <strong id="verify-email-display"></strong><br><br>
         Click the link in the email, then sign in here.
       </div>
+      <label class="auth-label" for="verify-email" hidden>Email</label>
+      <input class="auth-input" type="email" id="verify-email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false" placeholder="you@example.com" hidden>
+      <button class="auth-btn" id="verify-send" hidden>Send a new link</button>
+      <button class="auth-btn" id="verify-resend" hidden>Send the email again</button>
+      <div id="verify-error" class="auth-error" role="alert"></div>
+      <div id="verify-status" class="auth-ok auth-note" role="status" aria-live="polite"></div>
       <button class="auth-btn secondary" id="go-login-from-verify">Go to sign in</button>
     </div>
   </div>

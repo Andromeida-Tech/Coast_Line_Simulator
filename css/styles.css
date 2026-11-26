@@ -526,6 +526,12 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .auth-req {
   margin-top: 6px; font-size: 12px; line-height: 1.45; color: var(--fg2); text-align: left;
 }
+/* "Send a new verification link" under the sign-in error; while it is hidden
+   the Email label keeps no gap above it, as without the row */
+.auth-resend { margin: 6px 0 8px; }
+.auth-box > .auth-error + .auth-resend + .auth-label { margin-top: 0; }
+#verify-error { margin-top: 12px; }
+#verify-status { margin: 14px 0 0; }
 
 /* ── Top bar (every screen after sign-in) ───────────────────── */
 #topbar {
