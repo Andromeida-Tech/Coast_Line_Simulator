@@ -45,7 +45,7 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
 
 ### Browser and device
 
-- Use a current desktop browser, for example Chrome, Edge, Firefox or Safari. [TODO: list of tested browsers and minimum versions.]
+- Use a current desktop browser, for example Chrome, Edge, Firefox or Safari.
 - The planner runs in the browser. You do not install software.
 - The planner draws the map, the side views and the 3D view on 2D canvases. It does not need WebGL.
 - On a wide screen, the planner uses the desktop layout. On a screen 640 px wide or less, the planner uses the [phone layout](#use-the-planner-on-a-phone). Touch tablets in portrait orientation (up to 1100 px wide) and phones in landscape orientation also use the phone layout.
@@ -204,7 +204,7 @@ If no account has the email that you enter, the planner shows "There is no accou
 
    If the planner shows "There is no account with this email.", make sure that the email is correct. Then do step 4 again.
 
-7. Tell the administrator (Yusuf Hasan) that you sent a request. The server does not tell the administrator. [TODO: contact address of the administrator.]
+7. Tell the administrator (Yusuf Hasan, yusuf.hasan@andromeida.com) that you sent a request. The server does not tell the administrator.
 8. Wait for the approval. You can close the page during this time.
 9. Open <https://coastlinesimulator.vercel.app/> again on the same browser.
 10. On the sign-in screen, select **Forgot password?**.
@@ -312,7 +312,7 @@ Summary of the terms:
 - **Why we store it:** to make the bathymetry data quality better, to validate the coverage model and to develop the planning tools. The data can be used in aggregate for research and product improvement.
 - **How long it is stored:** the server keeps the uploaded grids and settings with no time limit. The **You** cards show only the uploads of the last 7 days.
 - **Where it is stored:** in object storage, through an encrypted connection, linked to your account. The data is not published, sold or shared, except with the infrastructure providers of the service.
-- **Your choices:** you can ask for a copy of your data, or for its deletion. [TODO: contact address for data requests.] You must accept the terms to open the dashboard.
+- **Your choices:** you can ask for a copy of your data, or for its deletion. Send the request to yusuf.hasan@andromeida.com. You must accept the terms to open the dashboard.
 
 The bottom of the dialog shows the terms version, for example **Terms version 1.0**.
 
@@ -415,8 +415,8 @@ You can move the **Mission summary** card and the 3D view. Drag them by the titl
 | Change the zone shape | Drag a corner in **Zone** mode. | Drag a corner in **Zone** mode. |
 | Examine a point on the route | Click or drag on the **Along route** profile in **Side views**. | Tap or drag on the profile. |
 | Turn the 3D view | Drag the 3D view. | Drag the 3D view. |
-| Zoom the 3D view | Turn the mouse wheel on the 3D view. | [TODO: confirm pinch zoom in the 3D view.] |
-| Reset the 3D view | Double-click the 3D view. | [TODO: confirm double-tap reset.] |
+| Zoom the 3D view | Turn the mouse wheel on the 3D view. | Pinch the 3D view with two fingers. |
+| Reset the 3D view | Double-click the 3D view. | Double-tap the 3D view. |
 | Send the sign-in or the account form | Push Enter in a field. | – |
 | Close **Region data & notes** | Push Escape, select **Close**, or click outside the dialog. | Tap **Close** or tap outside the dialog. |
 | Close the echosounder editor | Push Escape, or select **Done** or **×**. | Tap **Done** or **×**. |
@@ -703,7 +703,7 @@ To change the theme, select the theme switch (**Dark mode**) in the top bar. The
 
 ### Save or export the plan
 
-The planner does not export the route, the waypoints or the survey zone to a file. [TODO: export format and transfer to the GCS (for example a waypoint file with lat, lon, depth, speed). The current code has no export function.]
+The planner does not export the route, the waypoints or the survey zone to a file or to the GCS. This is intended at present.
 
 The planner saves these items on the server when you open the dashboard with your own new files:
 
@@ -753,7 +753,7 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 | "Enter your email and password." | A sign-in field is empty. | Enter the email and the password. |
 | The sign-in form shows a message from the server. | The email or the password is not correct, or the email is not verified. | Make sure that the email and the password are correct. Open the verification link in the email. |
 | "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in** or **Create account** again. A monitor keeps the server awake, so a long start-up delay is rare. |
-| "The server sent an incorrect reply (HTTP …). Wait a minute and try again." | The server is not ready, or a server error occurred. | Wait one minute. Then try again. If the error continues, tell the support team. [TODO: support contact.] |
+| "The server sent an incorrect reply (HTTP …). Wait a minute and try again." | The server is not ready, or a server error occurred. | Wait one minute. Then try again. If the error continues, send an email to yusuf.hasan@andromeida.com. |
 | "First name, last name, country, email and password are required." | A necessary account field is empty. | Fill in the empty fields. |
 | "Passwords do not match." | **Password** and **Confirm password** are not the same. | Enter the same password in the two fields. |
 | "Enter your email address." on the **Reset your password** screen. | The **Email** field is empty. | Enter the email of your account. |
@@ -804,7 +804,7 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 | "The waypoints are all on the same spot. Add one further away." | The route has no length. | Add a waypoint at a different position. |
 | **Measured vs predicted** is not available. | No TID grid is loaded. | Load the TID grid with the elevation grid. |
 | The map is empty after a page reload. | A reload removes the loaded region and the plan. | Select the region again on the **Survey data** tab. |
-| "Application startup failed: …" | An error stopped the planner. | Reload the page. If the error stays, tell the support team. [TODO: support contact.] |
+| "Application startup failed: …" | An error stopped the planner. | Reload the page. If the error stays, send an email to yusuf.hasan@andromeida.com. |
 
 ## Sonar parameters
 
@@ -871,7 +871,7 @@ The maximum grid size is 40 million cells (approximately 4000 × 4000). Elevatio
 - Mixed: digitised chart contours, multiple sources (TID 42, 44).
 - Predicted: satellite gravity, interpolation, other pre-made grids (TID 40, 41, 43).
 
-**Attribution:** use the GEBCO citation for the release. For GEBCO_2026: [TODO: exact GEBCO_2026 citation text and DOI from gebco.net, for example "GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi:...)"].
+**Attribution:** use the GEBCO citation for the release. Get the citation text from <https://www.gebco.net>.
 
 > **WARNING:** Do not use GEBCO data or this planner for navigation or for safety-related decisions. GEBCO states that the grid is not for navigation. Depths under approximately 20 m are often satellite estimates and can be incorrect. For dives, anchoring and vehicle operations, use official nautical charts and local soundings.
 
@@ -889,7 +889,6 @@ The maximum grid size is 40 million cells (approximately 4000 × 4000). Elevatio
 - The planner needs a connection to the server for sign-in, for the data terms and for recent uploads.
 - The sign-in is kept for one browser tab only.
 - At this time, a password reset needs the approval of an administrator. You must set the new password on the browser that sent the request.
-- [TODO: Confirm if the planner has been tested on a real survey.]
 
 ## Glossary
 
