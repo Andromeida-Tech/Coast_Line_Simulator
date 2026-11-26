@@ -87,6 +87,7 @@
   #auth-overlay .auth-box > .auth-row .auth-label { margin-top: 0; }
   #auth-overlay .auth-box > .auth-error:not(.visible) + .auth-label,
   #auth-overlay .auth-box > .auth-error:not(.visible) + .auth-row { margin-top: 0; }
+  #auth-overlay .auth-box > .auth-error:not(.visible) + .auth-resend[hidden] + .auth-label { margin-top: 0; }
 }
 
 /* ── 2. Phone layout: fit the width, compact header ─────────── */

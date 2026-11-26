@@ -211,7 +211,9 @@ test.describe("sign-in screen", () => {
       const info = page.locator("#screen-verify .auth-info");
       await expect(page.locator("#screen-verify")).toBeVisible();
       await expect(info).toContainText("Invalid or expired token");
-      await expect(info).toContainText("request a new link");
+      await expect(info).toContainText("send you a new link");
+      await expect(page.locator("#verify-email")).toBeVisible();
+      await expect(page.locator("#verify-send")).toHaveText("Send a new link");
       await expect(page.locator("#app-root")).toBeHidden();
       expect(new URL(page.url()).search).toBe("");
       await page.locator("#go-login-from-verify").click();
@@ -273,6 +275,195 @@ test.describe("sign-in screen", () => {
         await expect(page.locator("#register-btn")).toBeEnabled();
         await expect(page.locator("#register-btn")).toHaveText("Create account");
       });
+    });
+  });
+});
+
+/* Resend the verification email (POST /api/resend-verification/): from
+   "Check your inbox" after register, from a failed verification link, and
+   from the sign-in error for an unverified email. */
+test.describe("new verification link", () => {
+  /* one pattern: Playwright reads a longer array here as [value, options] */
+  test.use({ signedIn: false, allowedConsole: [/status of [45]\d\d|net::ERR_/] });
+
+  const RESEND = "**/api/resend-verification/";
+  const resendCalls = (app) => app.api.calls.filter((c) => c.method === "POST" && c.path === "/api/resend-verification/");
+
+  async function registerNew(page, email = "new@example.com") {
+    await openSignIn(page);
+    await page.locator("#go-register").click();
+    await fillRegister(page, { email });
+    await page.locator("#register-btn").click();
+    await expect(page.locator("#screen-verify")).toBeVisible();
+  }
+
+  async function openFailedLink(page) {
+    await page.route("**/api/verify-email/*", (route) => route.fulfill({
+      status: 400, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+      body: JSON.stringify({ error: "Invalid or expired token" }),
+    }));
+    await page.goto("/?token=expired-token");
+    await expect(page.locator("#screen-verify")).toBeVisible();
+    await expect(page.locator("#verify-info")).toContainText("Invalid or expired token");
+    await expect(page.locator("#verify-send")).toBeVisible();
+  }
+
+  test("AUTH-34 Send the verification email again from Check your inbox", async ({ app, page }) => {
+    await registerNew(page);
+    const btn = page.locator("#verify-resend");
+    await expect(btn).toBeVisible();
+    await expect(btn).toHaveText("Send the email again");
+    await expect(page.locator("#verify-email")).toBeHidden();
+    await expect(page.locator("#verify-send")).toBeHidden();
+
+    /* hold the reply to see the button disabled while the request runs */
+    let release;
+    const held = new Promise((r) => { release = r; });
+    await page.route(RESEND, async (route) => { await held; await route.fallback(); });
+    const req = page.waitForRequest((r) => r.url().endsWith("/api/resend-verification/") && r.method() === "POST");
+    await btn.click();
+    expect((await req).postDataJSON()).toEqual({ email: "new@example.com" });
+    await expect(btn).toBeDisabled();
+    release();
+
+    await expect(page.locator("#verify-status")).toHaveText(
+      "We sent a new verification link to new@example.com. The link works for 24 hours.");
+    await expect(btn).toBeEnabled();
+    await expect(btn).toHaveText("Send the email again");
+    await expect(page.locator("#verify-error")).toBeHidden();
+    expect(resendCalls(app)).toHaveLength(1);
+    expect(app.unmockedCalls()).toEqual([]);
+  });
+
+  test.describe("email cannot be sent", () => {
+    test.use({ apiOverrides: { "/api/resend-verification/": () => json(503, { error: "Could not send the email. Try again later.", code: "email_failed" }) } });
+    test("AUTH-35 Send the email again when the server cannot send it", async ({ app, page }) => {
+      await registerNew(page);
+      await page.locator("#verify-resend").click();
+      await expect(page.locator("#verify-error")).toBeVisible();
+      await expect(page.locator("#verify-error")).toHaveText("Could not send the email. Try again later.");
+      await expect(page.locator("#verify-status")).toHaveText("");
+      await expect(page.locator("#verify-resend")).toBeEnabled();
+    });
+  });
+
+  test("AUTH-36 Ask for a new link from an expired verification link", async ({ app, page }) => {
+    await openFailedLink(page);
+    await expect(page.locator("#verify-info")).not.toContainText("Return to sign-in");
+    await expect(page.locator("#verify-resend")).toBeHidden();
+    await expect(page.locator("#go-login-from-verify")).toBeVisible();
+
+    /* no email typed: nothing is sent */
+    await page.locator("#verify-send").click();
+    await expect(page.locator("#verify-error")).toHaveText("Enter your email address.");
+    expect(resendCalls(app)).toHaveLength(0);
+
+    await page.locator("#verify-email").fill("late@example.com");
+    const req = page.waitForRequest((r) => r.url().endsWith("/api/resend-verification/") && r.method() === "POST");
+    await page.locator("#verify-send").click();
+    expect((await req).postDataJSON()).toEqual({ email: "late@example.com" });
+    await expect(page.locator("#verify-status")).toHaveText(
+      "We sent a new verification link to late@example.com. The link works for 24 hours.");
+    await expect(page.locator("#verify-error")).toBeHidden();
+    await expect(page.locator("#verify-send")).toBeEnabled();
+
+    await page.locator("#go-login-from-verify").click();
+    await expect(page.locator("#screen-login")).toBeVisible();
+  });
+
+  test("AUTH-37 Ask for a new verification link for an email with no account", async ({ app, page }) => {
+    await openFailedLink(page);
+    await page.locator("#verify-email").fill("nobody@example.com");
+    await page.locator("#verify-send").click();
+    await expect(page.locator("#verify-error")).toHaveText("There is no account with this email.");
+    await expect(page.locator("#verify-status")).toHaveText("");
+  });
+
+  test.describe("verification off", () => {
+    test.use({ apiOverrides: { "/api/resend-verification/": () => json(400, {
+      error: "Email verification is turned off on this server. You can sign in.", code: "verification_off" }) } });
+    test("AUTH-38 Ask for a new verification link when verification is turned off", async ({ app, page }) => {
+      await openFailedLink(page);
+      await page.locator("#verify-email").fill(EMAIL);
+      await page.locator("#verify-send").click();
+      await expect(page.locator("#verify-error")).toHaveText("Email verification is turned off on this server. You can sign in.");
+    });
+  });
+
+  test.describe("too many requests", () => {
+    test.use({ apiOverrides: { "/api/resend-verification/": () => json(429, { detail: "Request was throttled. Expected available in 3599 seconds." }) } });
+    test("AUTH-39 Ask for a new verification link too many times", async ({ app, page }) => {
+      await openFailedLink(page);
+      await page.locator("#verify-email").fill(EMAIL);
+      await page.locator("#verify-send").click();
+      await expect(page.locator("#verify-error")).toHaveText("Too many requests. Try again later.");
+      await expect(page.locator("#verify-send")).toBeEnabled();
+    });
+  });
+
+  test("AUTH-40 Ask for a new verification link when the server cannot be reached", async ({ app, page }) => {
+    await openFailedLink(page);
+    await page.route(RESEND, (route) => route.abort("internetdisconnected"));
+    await page.locator("#verify-email").fill(EMAIL);
+    await page.locator("#verify-send").click();
+    await expect(page.locator("#verify-error")).toHaveText(/Could not connect to the server/);
+    await expect(page.locator("#verify-send")).toBeEnabled();
+    await expect(page.locator("#verify-send")).toHaveText("Send a new link");
+  });
+
+  test.describe("sign-in, email not verified", () => {
+    test.use({ apiOverrides: { "/api/login/": () => json(403, { error: "Email not verified" }) } });
+    test("AUTH-41 Send a new verification link from the sign-in error", async ({ app, page }) => {
+      await openSignIn(page);
+      const link = page.locator("#login-resend-btn");
+      await expect(link).toBeHidden();
+      await page.locator("#login-email").fill("unverified@example.com");
+      await page.locator("#login-password").fill("correct-horse");
+      await page.locator("#login-btn").click();
+
+      await expect(page.locator("#login-error")).toHaveText("Email not verified");
+      await expect(link).toBeVisible();
+      await expect(link).toHaveText("Send a new verification link");
+
+      /* the email typed in the Email field is used */
+      await page.locator("#login-email").fill("other@example.com");
+      const req = page.waitForRequest((r) => r.url().endsWith("/api/resend-verification/") && r.method() === "POST");
+      await link.click();
+      expect((await req).postDataJSON()).toEqual({ email: "other@example.com" });
+      await expect(page.locator("#login-note")).toHaveText(
+        "We sent a new verification link to other@example.com. The link works for 24 hours.");
+      await expect(page.locator("#login-error")).toBeHidden();
+      await expect(link).toBeHidden();
+      await expect(page.locator("#screen-login")).toBeVisible();
+      expect(resendCalls(app)).toHaveLength(1);
+    });
+
+    test("AUTH-42 Sign-in errors other than not verified show no new-link button", async ({ app, page }) => {
+      await page.route("**/api/login/", (route) => route.fulfill({
+        status: 400, contentType: "application/json", headers: { "access-control-allow-origin": "*" },
+        body: JSON.stringify({ non_field_errors: ["Invalid credentials"] }),
+      }));
+      await openSignIn(page);
+      await page.locator("#login-email").fill(EMAIL);
+      await page.locator("#login-password").fill("wrong-password");
+      await page.locator("#login-btn").click();
+      await expect(page.locator("#login-error")).toHaveText("Invalid credentials");
+      await expect(page.locator("#login-resend-btn")).toBeHidden();
+    });
+  });
+
+  test.describe("register, email not sent", () => {
+    const MSG = "Your account is created, but the verification email could not be sent. Select Send the email again.";
+    test.use({ apiOverrides: { "/api/register/": () => json(201, { message: MSG, email: "new@example.com", email_sent: false }) } });
+    test("AUTH-43 Register when the verification email could not be sent", async ({ app, page }) => {
+      await registerNew(page);
+      await expect(page.locator("#verify-title")).toContainText("Check your inbox");
+      await expect(page.locator("#verify-info")).toHaveText(MSG);
+      await expect(page.locator("#verify-info")).not.toContainText("We sent a verification link to");
+      /* Send the email again works from here */
+      await page.locator("#verify-resend").click();
+      await expect(page.locator("#verify-status")).toHaveText(
+        "We sent a new verification link to new@example.com. The link works for 24 hours.");
     });
   });
 });

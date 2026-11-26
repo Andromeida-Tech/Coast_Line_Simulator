@@ -6,7 +6,7 @@
 export const API_BASE = "https://coast-line-simulator-backend.onrender.com";
 export const USER = { id: 1, email: "qa@example.com", terms_accepted: true, required_terms_version: "1.0", accepted_terms_version: "1.0" };
 
-/* POST /api/password-reset/ for an email with no account */
+/* POST /api/password-reset/ and /api/resend-verification/ for an email with no account */
 export const NO_ACCOUNT = { error: "There is no account with this email.", code: "no_account" };
 
 const json = (status, body) => ({ status, contentType: "application/json", body: body === undefined ? "" : JSON.stringify(body) });
@@ -44,6 +44,13 @@ export async function mockApi(page, opts = {}) {
       if (!email) return json(400, { error: "Enter your email address." });
       if (/^nobody/i.test(email)) return json(404, NO_ACCOUNT);
       return json(200, { message: `We sent a link to ${email}. The link works for 1 hour.`, email_enabled: true });
+    }],
+    /* resend the verification email: a new link is sent; "nobody…" has no account (404) */
+    ["POST", /^\/api\/resend-verification\/$/, (req) => {
+      const email = String(safeBody(req).email || "");
+      if (!email) return json(400, { error: "Enter your email address." });
+      if (/^nobody/i.test(email)) return json(404, NO_ACCOUNT);
+      return json(200, { message: `We sent a new verification link to ${email}. The link works for 24 hours.`, verified: false });
     }],
     ["POST", /^\/api\/password-reset\/status\/$/, () => json(200, { status: "pending" })],
     ["POST", /^\/api\/password-reset\/cancel\/$/, (req) => safeBody(req).request_code

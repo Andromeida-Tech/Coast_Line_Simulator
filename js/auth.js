@@ -2,9 +2,11 @@
  * auth.js  —  Authentication layer for MBES Survey Planner
  *
  * API contract (from backend reference):
- *   POST   /api/register/                 → 201 { message, email }
+ *   POST   /api/register/                 → 201 { message, email, [verified], [email_sent] }
  *   GET    /api/verify-email/?token=      → 200 { message, access, refresh }
- *   POST   /api/login/                    → 200 { access, refresh }
+ *   POST   /api/login/                    → 200 { access, refresh } | 403 { error: "Email not verified" }
+ *   POST   /api/resend-verification/      → 200 { message, verified } | 400 { error, [code: "verification_off"] }
+ *                                            | 404 { error, code: "no_account" } | 503 { error, code: "email_failed" } | 429
  *   POST   /api/token/refresh/            → 200 { access, refresh }
  *   POST   /api/logout/    (Bearer)       → 205
  *   GET    /api/password-reset/           → 200 { email_enabled }
@@ -111,6 +113,11 @@
     if (!el) return;
     el.textContent = msg || "";
     el.classList.toggle("visible", !!msg);
+    /* "Send a new verification link" belongs to the sign-in error */
+    if (elId === "login-error" && !msg) {
+      var rs = document.getElementById("login-resend");
+      if (rs) rs.hidden = true;
+    }
   }
 
   function _setLoading(btnId, loading) {
@@ -177,12 +184,12 @@
       body: JSON.stringify({ email: email, password: password }),
     });
     var data = await _json(res);
-    if (!data) return [false, _badReply(res)];
+    if (!data) return [false, _badReply(res), res.status];
     if (res.ok) {
       _accessToken = data.access;
       _saveRefresh(data.refresh);
     }
-    return [res.ok, data];
+    return [res.ok, data, res.status];
   }
 
   async function _logout() {
@@ -208,6 +215,54 @@
     _showScreen("login");
   }
 
+  /* ── Resend the verification email ─────────────────────────── */
+  /* POST /api/resend-verification/ → { ok, text }: text is the server's
+     message (ok) or the error to show. */
+  async function _resendVerification(email) {
+    if (!email) return { ok: false, text: "Enter your email address." };
+    var res, data;
+    try {
+      res = await fetch(API_BASE + "/api/resend-verification/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email }),
+      });
+      data = await _json(res);
+    } catch (_) {
+      return { ok: false, text: NO_CONNECTION };
+    }
+    if (res.status === 429) return { ok: false, text: TOO_MANY };
+    if (!data) return { ok: false, text: _badReply(res).error };
+    if (!res.ok) {
+      return { ok: false, text: data.error || data.detail ||
+        (res.status === 404 ? NO_ACCOUNT : _flattenErrors(data)) };
+    }
+    return { ok: true, text: data.message || ("We sent a new verification link to " + email + ".") };
+  }
+
+  /* #screen-verify parts: "send" = Email field + Send a new link (the link
+     failed), "again" = Send the email again (after register), "" = neither */
+  var _verifyEmail = "";
+  function _verifyMode(mode) {
+    var scr = document.getElementById("screen-verify");
+    _show([scr.querySelector('label[for="verify-email"]'), "verify-email", "verify-send"], mode === "send");
+    _show(["verify-resend"], mode === "again");
+    _setError("verify-error", "");
+    document.getElementById("verify-status").textContent = "";
+  }
+  async function _verifyResend(btnId, email) {
+    _setError("verify-error", "");
+    document.getElementById("verify-status").textContent = "";
+    var btn = document.getElementById(btnId);
+    if (btn.disabled) return;
+    _setLoading(btnId, true);
+    var r;
+    try { r = await _resendVerification(email); }
+    finally { _setLoading(btnId, false); }
+    if (r.ok) document.getElementById("verify-status").textContent = r.text;
+    else _setError("verify-error", r.text);
+  }
+
   /* ── Verification redirect handler ────────────────────────── */
   async function _handleVerifyRedirect() {
     var params = new URLSearchParams(window.location.search);
@@ -215,7 +270,8 @@
     if (!token) return false;
 
     _showScreen("verify");
-    var info = document.querySelector("#screen-verify .auth-info");
+    _verifyMode("");
+    var info = document.getElementById("verify-info");
     if (info) info.textContent = "Verifying your email…";
 
     try {
@@ -231,9 +287,13 @@
         window.history.replaceState({}, "", window.location.pathname);
         setTimeout(function () { _onLoginSuccess(null); }, 800);
       } else {
-        if (info) info.innerHTML =
-          "❌ " + (data.error || data.detail || "Verification failed.") +
-          "<br><br>Return to sign-in and request a new link.";
+        if (info) {
+          info.textContent = "❌ " + (data.error || data.detail || "Verification failed.");
+          info.appendChild(document.createElement("br"));
+          info.appendChild(document.createElement("br"));
+          info.appendChild(document.createTextNode("Enter your email and we will send you a new link."));
+        }
+        _verifyMode("send");
         window.history.replaceState({}, "", window.location.pathname);
       }
     } catch (_) {
@@ -701,6 +761,28 @@
         /* 403 = unverified, 400/401 = bad credentials */
         var msg = data.error || data.detail || _flattenErrors(data);
         _setError("login-error", msg);
+        /* not verified yet: offer a new verification link */
+        if (result[2] === 403 && /not verified/i.test(String(data.error || data.detail || "")))
+          _show(["login-resend"], true);
+      }
+    });
+
+    /* ---- Sign-in: Send a new verification link (email from the Email field) ---- */
+    document.getElementById("login-resend-btn").addEventListener("click", async function () {
+      var btn = this;
+      if (btn.disabled) return;
+      var email = document.getElementById("login-email").value.trim();
+      document.getElementById("login-note").textContent = "";
+      _setLoading("login-resend-btn", true);
+      var r;
+      try { r = await _resendVerification(email); }
+      finally { _setLoading("login-resend-btn", false); }
+      if (r.ok) {
+        _setError("login-error", "");   /* also hides this link */
+        document.getElementById("login-note").textContent = r.text;
+      } else {
+        _setError("login-error", r.text);
+        _show(["login-resend"], true);
       }
     });
 
@@ -741,11 +823,21 @@
           title.textContent = "✅ Account created";
           info.textContent = "Your account is ready. You can sign in now.";
           document.getElementById("login-email").value = email;
+          _verifyMode("");
         } else {
           title.textContent = "✉️ Check your inbox";
-          info.innerHTML = "We sent a verification link to<br><strong></strong><br><br>" +
-            "Click the link in the email, then sign in here.";
-          info.querySelector("strong").textContent = email;
+          if (data.email_sent === false) {
+            /* the account exists but the server could not send the email */
+            info.textContent = data.message ||
+              "Your account is created, but the verification email could not be sent. Select Send the email again.";
+          } else {
+            info.innerHTML = "We sent a verification link to<br><strong></strong><br><br>" +
+              "Click the link in the email, then sign in here.";
+            info.querySelector("strong").textContent = email;
+          }
+          _verifyEmail = email;
+          document.getElementById("login-email").value = email;
+          _verifyMode("again");
         }
         _showScreen("verify");
       } else {
@@ -769,6 +861,15 @@
     });
     document.getElementById("go-login-from-verify").addEventListener("click", function () {
       _showScreen("login");
+    });
+    document.getElementById("verify-resend").addEventListener("click", function () {
+      _verifyResend("verify-resend", _verifyEmail);
+    });
+    document.getElementById("verify-send").addEventListener("click", function () {
+      _verifyResend("verify-send", document.getElementById("verify-email").value.trim());
+    });
+    document.getElementById("verify-email").addEventListener("keydown", function (e) {
+      if (e.key === "Enter") document.getElementById("verify-send").click();
     });
 
     /* ---- Forgot / reset password ---- */
