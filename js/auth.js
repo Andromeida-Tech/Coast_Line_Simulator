@@ -8,7 +8,11 @@
  *   POST   /api/token/refresh/            → 200 { access, refresh }
  *   POST   /api/logout/    (Bearer)       → 205
  *   GET    /api/password-reset/           → 200 { email_enabled }
- *   POST   /api/password-reset/           → 200 { message, email_enabled, [dev_token] } | 400/429 { error }
+ *   POST   /api/password-reset/           → 200 { message, email_enabled, [request_code] (email off) }
+ *                                            | 404 { error, code: "no_account" } | 400/429 { error }
+ *   POST   /api/password-reset/status/    → 200 { status, [token] (approved) }
+ *          status: pending | approved | rejected | expired | used | cancelled
+ *   POST   /api/password-reset/cancel/    → 200 { status: "cancelled" }
  *   POST   /api/password-reset/confirm/   → 200 { message } | 400 { error, code }
  *          code: invalid_token | mismatch | weak_password
  *   The reset email links to FRONTEND_URL/?reset=<token>.
@@ -242,9 +246,11 @@
   var NO_REACH = "Could not reach the server. Check your connection and try again.";
   var TOO_MANY = "Too many requests. Try again later.";
   var RESET_DONE = "Your password is changed. Sign in with the new password.";
-  var _resetToken = null;   /* from ?reset=<token>, an approved request or dev_token; memory only */
+  var NO_ACCOUNT = "There is no account with this email.";
+  var HINT_ON = "Enter the email of your account. We will send you a link to set a new password.";
+  var HINT_OFF = "Enter the email of your account. An administrator must approve the request.";
+  var _resetToken = null;   /* from ?reset=<token> or an approved request; memory only */
   var _resetFromRequest = false;
-  var _devToken = null;
 
   function _show(ids, on) {
     ids.forEach(function (id) {
@@ -300,12 +306,12 @@
   function _forgotShowForm() {
     _setError("forgot-error", "");
     _forgotStatus("");
-    _devToken = null;
-    _show(["forgot-dev", "forgot-off"].concat(FORGOT_REQ_PARTS), false);
+    _show(["forgot-off"].concat(FORGOT_REQ_PARTS), false);
     _show(_forgotFormParts(), true);
     _setLoading("forgot-btn", false);
     document.getElementById("forgot-btn").disabled = false;
     _setBtnText("forgot-btn", "Send reset link");
+    document.getElementById("forgot-hint").textContent = HINT_ON;
     _checkResetEmail();
   }
 
@@ -324,6 +330,10 @@
   var REQ_REJECTED = "Your request was not approved. Contact your administrator.";
   var REQ_EXPIRED = "Your request has expired. Send a new request.";
   var REQ_APPROVED = "Your request was approved. Set a new password.";
+  var REQ_CANCELLED = "This request was cancelled. Send a new request.";
+  var REQ_USED = "This request was already used. Send a new request.";
+  var REQ_RETRY = "The page was open too long. Try again.";
+  var REQ_STATES = ["pending", "approved", "rejected", "expired", "used", "cancelled"];
 
   function _reqLoad() {
     var r = null;
@@ -342,17 +352,17 @@
   }
 
   /* the server says it cannot send email (GET on open, or the POST reply) */
-  function _showResetOff(note, devToken) {
+  function _showResetOff() {
     var off = document.getElementById("forgot-off");
-    off.textContent = note || RESET_OFF;
+    off.textContent = RESET_OFF;
     off.hidden = false;
+    document.getElementById("forgot-hint").textContent = HINT_OFF;
     _setBtnText("forgot-btn", "Send request");
-    if (devToken) { _devToken = devToken; _show(["forgot-dev"], true); }
   }
 
   /* one state of a saved request on #screen-forgot */
   function _forgotRequestView(text, email, buttons) {
-    _show(_forgotFormParts().concat(["forgot-off", "forgot-dev"]), false);
+    _show(_forgotFormParts().concat(["forgot-off"]), false);
     _show(FORGOT_REQ_PARTS, false);
     _show(buttons || [], true);
     _forgotStatus(text, email);
@@ -364,29 +374,40 @@
     _focusTitle("forgot-title");
   }
 
+  /* POST /api/password-reset/status/ → { status, token } or { error } */
+  async function _fetchStatus(code) {
+    var res = null, data = null;
+    try {
+      res = await fetch(API_BASE + "/api/password-reset/status/", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_code: code }),
+      });
+      data = await _json(res);
+    } catch (_) {
+      return { error: NO_REACH };
+    }
+    if (!data) return _badReply(res);
+    if (!res.ok) return { error: data.error || data.detail || (res.status === 429 ? TOO_MANY : _flattenErrors(data)) };
+    var st = data.status;
+    var token = data.token;
+    if (REQ_STATES.indexOf(st) < 0 || (st === "approved" && !token)) return _badReply(res);
+    return { status: st, token: token };
+  }
+
+  /* the message for a request that can no longer be used */
+  function _reqEndText(st) {
+    return { rejected: REQ_REJECTED, expired: REQ_EXPIRED, used: REQ_USED, cancelled: REQ_CANCELLED }[st] || REQ_EXPIRED;
+  }
+
   async function _checkRequest(req) {
     var checkBtn = document.getElementById("forgot-check");
     var keepFocus = document.activeElement === checkBtn;
     _setError("forgot-error", "");
     _setLoading("forgot-check", true);
-    var res = null, data = null, err = null;
-    try {
-      res = await fetch(API_BASE + "/api/password-reset/status/", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_code: req.request_code }),
-      });
-      data = await _json(res);
-      if (!data) err = _badReply(res).error;
-      else if (!res.ok) err = data.error || data.detail || (res.status === 429 ? TOO_MANY : _flattenErrors(data));
-    } catch (_) {
-      err = NO_REACH;
-    } finally {
-      _setLoading("forgot-check", false);
-    }
-    var st = data && data.status;
-    if (!err && st === "approved" && !data.token) err = _badReply(res).error;
-    if (!err && ["pending", "approved", "rejected", "expired", "used"].indexOf(st) < 0) err = _badReply(res).error;
+    var r;
+    try { r = await _fetchStatus(req.request_code); } finally { _setLoading("forgot-check", false); }
+    var st = r.status, err = r.error;
     if (err) {
       /* unknown state: keep the request, let the user try again */
       _forgotRequestView("", req.email, ["forgot-check", "forgot-cancel-row"]);
@@ -394,20 +415,36 @@
       if (!keepFocus) _focusTitle("forgot-title");
       return;
     }
-    if (st === "approved") { _openReset(data.token, true); return; }
+    if (st === "approved") { _openReset(r.token, true); return; }
     if (st === "pending") {
       _forgotRequestView(REQ_PENDING, req.email, ["forgot-check", "forgot-cancel-row"]);
-    } else if (st === "rejected") {
-      _reqClear();
-      _forgotRequestView(REQ_REJECTED, req.email, ["forgot-again"]);
-    } else if (st === "expired") {
-      _reqClear();
-      _forgotRequestView(REQ_EXPIRED, req.email, ["forgot-again"]);
-    } else {   /* used */
+    } else if (st === "used") {
       _reqClear();
       _forgotShowForm();
+    } else {   /* rejected, expired, cancelled */
+      _reqClear();
+      _forgotRequestView(_reqEndText(st), req.email, ["forgot-again"]);
     }
     if (!(keepFocus && !checkBtn.hidden)) _focusTitle("forgot-title");
+  }
+  /* Cancel this request: tell the server (a lost reply does not matter),
+     then forget it here. */
+  async function _cancelRequest() {
+    var req = _reqLoad();
+    if (req) {
+      _setLoading("forgot-check", true);
+      try {
+        await fetch(API_BASE + "/api/password-reset/cancel/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ request_code: req.request_code }),
+        });
+      } catch (_) { /* ignored */ }
+      _setLoading("forgot-check", false);
+    }
+    _reqClear();
+    _forgotShowForm();
+    _focusTitle("forgot-title");
   }
   /* ════ end of email off ═══════════════════════════════════════ */
 
@@ -441,8 +478,6 @@
     var email = document.getElementById("forgot-email").value.trim();
     _setError("forgot-error", "");
     _forgotStatus("");
-    _devToken = null;
-    _show(["forgot-dev"], false);
     if (!email) { _setError("forgot-error", "Enter your email address."); return; }
 
     _setLoading("forgot-btn", true);
@@ -462,17 +497,19 @@
     }
     if (!data) { _setError("forgot-error", _badReply(res).error); return; }
     if (!res.ok) {
-      _setError("forgot-error", data.error || data.detail || (res.status === 429 ? TOO_MANY : _flattenErrors(data)));
+      /* 404 no_account: the form stays, nothing is saved */
+      var noAccount = res.status === 404 && data.code === "no_account";
+      _setError("forgot-error", data.error || data.detail ||
+        (noAccount ? NO_ACCOUNT : res.status === 429 ? TOO_MANY : _flattenErrors(data)));
       return;
     }
     if (data.email_enabled === false) {
       if (data.request_code) _requestSent(email, data);
-      else _showResetOff(data.message, data.dev_token);
+      else { _showResetOff(); _setError("forgot-error", _badReply(res).error); }
       return;
     }
-    /* sent (or no such account: the reply is the same, on purpose) */
     _show(_forgotFormParts().concat(["forgot-off"]), false);
-    _forgotStatus("If an account exists for {email}, we sent a link to reset your password. " +
+    _forgotStatus("We sent a link to {email} to reset your password. " +
       "The link works for 1 hour. Check your spam folder too.", email);
     _focusTitle("forgot-title");
   }
@@ -502,20 +539,46 @@
     document.getElementById("reset-btn").disabled = false;
     _show(_resetFormParts(), true);
     _show(["reset-new-link"], false);
+    document.getElementById("reset-new-link").textContent = "Send a new link";
     _showScreen("reset");
     _focusTitle("reset-title");
   }
 
-  function _resetExpired() {
+  /* the token no longer works: the form goes, a "send again" button shows */
+  function _resetEnd(text, buttonText) {
     _resetToken = null;
-    /* an approved request whose token no longer works is of no more use */
-    if (_resetFromRequest) _reqClear();
     _resetFromRequest = false;
     document.getElementById("reset-note").textContent = "";
     _show(_resetFormParts(), false);
-    _setError("reset-expired", "This reset link is not valid or has expired.");
-    _show(["reset-new-link"], true);
+    _setError("reset-expired", text);
+    var again = document.getElementById("reset-new-link");
+    again.textContent = buttonText;
+    again.hidden = false;
     _focusTitle("reset-title");
+  }
+
+  async function _resetExpired() {
+    if (!_resetFromRequest) {
+      _resetEnd("This reset link is not valid or has expired.", "Send a new link");
+      return;
+    }
+    /* From an approved request: its token lasts 1 hour, the approval 24 hours.
+       Ask again; while still approved the server gives a fresh token. */
+    _resetToken = null;
+    var req = _reqLoad();
+    if (!req) { _resetEnd(REQ_EXPIRED, "Send a new request"); return; }
+    _setLoading("reset-btn", true);
+    var r;
+    try { r = await _fetchStatus(req.request_code); } finally { _setLoading("reset-btn", false); }
+    if (r.error) { _setError("reset-error", r.error); return; }   /* the request is kept; submit asks again */
+    if (r.status === "approved") {
+      _resetToken = r.token;
+      _setError("reset-error", REQ_RETRY);
+      return;
+    }
+    if (r.status === "pending") { _resetFromRequest = false; _openForgot(); return; }
+    _reqClear();
+    _resetEnd(_reqEndText(r.status), "Send a new request");
   }
 
   async function _confirmReset() {
@@ -556,7 +619,7 @@
       _focusTitle("login-title");
       return;
     }
-    if (data.code === "invalid_token") { _resetExpired(); return; }
+    if (data.code === "invalid_token") { await _resetExpired(); return; }
     /* mismatch / weak_password / anything else: the server's words */
     _setError("reset-error", data.error || data.detail || _flattenErrors(data));
   }
@@ -716,19 +779,12 @@
       _showScreen("login");
       _focusTitle("login-title");
     });
-    document.getElementById("forgot-dev-link").addEventListener("click", function () {
-      if (_devToken) _openReset(_devToken);
-    });
     /* email off: a request waiting for approval */
     document.getElementById("forgot-check").addEventListener("click", function () {
       var req = _reqLoad();
       if (req) _checkRequest(req); else _forgotShowForm();
     });
-    document.getElementById("forgot-cancel").addEventListener("click", function () {
-      _reqClear();
-      _forgotShowForm();
-      _focusTitle("forgot-title");
-    });
+    document.getElementById("forgot-cancel").addEventListener("click", _cancelRequest);
     document.getElementById("forgot-again").addEventListener("click", function () {
       _reqClear();
       _forgotShowForm();

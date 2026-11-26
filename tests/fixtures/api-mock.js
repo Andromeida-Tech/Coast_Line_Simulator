@@ -6,6 +6,9 @@
 export const API_BASE = "https://coast-line-simulator-backend.onrender.com";
 export const USER = { id: 1, email: "qa@example.com", terms_accepted: true, required_terms_version: "1.0", accepted_terms_version: "1.0" };
 
+/* POST /api/password-reset/ for an email with no account */
+export const NO_ACCOUNT = { error: "There is no account with this email.", code: "no_account" };
+
 const json = (status, body) => ({ status, contentType: "application/json", body: body === undefined ? "" : JSON.stringify(body) });
 
 /**
@@ -32,12 +35,20 @@ export async function mockApi(page, opts = {}) {
     ["GET", /^\/api\/me\/$/, () => signedIn ? json(200, USER) : json(401, { detail: "Not authenticated" })],
     ["POST", /^\/api\/logout\/$/, () => ({ status: 205, body: "" })],
     ["POST", /^\/api\/accept-terms\/$/, (req) => json(200, { accepted: true, version: safeBody(req).version || "1.0" })],
-    /* password reset: email on by default (override for the email-off case) */
+    /* password reset: email on by default (override for the email-off case).
+       An email starting with "nobody" has no account (404 no_account).
+       status answers pending | approved (+ token) | rejected | expired | used | cancelled. */
     ["GET", /^\/api\/password-reset\/$/, () => json(200, { email_enabled: true })],
-    ["POST", /^\/api\/password-reset\/$/, (req) => safeBody(req).email
-      ? json(200, { message: "If an account exists for this email, we sent a link to reset your password.", email_enabled: true })
-      : json(400, { error: "Enter your email address." })],
+    ["POST", /^\/api\/password-reset\/$/, (req) => {
+      const email = String(safeBody(req).email || "");
+      if (!email) return json(400, { error: "Enter your email address." });
+      if (/^nobody/i.test(email)) return json(404, NO_ACCOUNT);
+      return json(200, { message: `We sent a link to ${email}. The link works for 1 hour.`, email_enabled: true });
+    }],
     ["POST", /^\/api\/password-reset\/status\/$/, () => json(200, { status: "pending" })],
+    ["POST", /^\/api\/password-reset\/cancel\/$/, (req) => safeBody(req).request_code
+      ? json(200, { status: "cancelled" })
+      : json(400, { error: "request_code required" })],
     ["POST", /^\/api\/password-reset\/confirm\/$/, () => json(200, { message: "Your password is changed. Sign in with the new password." })],
     ["GET", /^\/api\/health\/$/, () => json(200, { status: "ok" })],
     ["GET", /^\/api\/surveys\/recent\/$/, () => json(200, { sets: recent })],
