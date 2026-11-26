@@ -16,6 +16,10 @@ The live planner is at <https://coastlinesimulator.vercel.app/>.
   - [Sign out](#sign-out)
   - [Session rules](#session-rules)
   - [Forgotten password](#forgotten-password)
+    - [Reset your password without email (request and approval)](#reset-your-password-without-email-request-and-approval)
+    - [Reset your password with email (reset link)](#reset-your-password-with-email-reset-link)
+    - [Rules for the new password](#rules-for-the-new-password)
+    - [Sessions and limits](#sessions-and-limits)
   - [Data use and terms](#data-use-and-terms)
 - [The screen at a glance](#the-screen-at-a-glance)
   - [The setup screen](#the-setup-screen)
@@ -82,7 +86,18 @@ The planner examines the form before it sends it:
 - If a necessary field is empty, the planner shows "First name, last name, country, email and password are required."
 - If the two passwords are not the same, the planner shows "Passwords do not match."
 
-The server examines the email and the password. If the server does not accept them, the planner shows the message from the server above the form, in the format `field: message`. [TODO: exact server password rules and messages, for example the minimum length and the "email already in use" text.]
+The server examines the email and the password. If the server does not accept them, the planner shows the message from the server above the form, in the format `field: message`.
+
+The password must obey these rules. The server shows the message in the right column if a rule is not obeyed:
+
+| Rule | Message from the server |
+|---|---|
+| Minimum 8 characters. | "This password is too short. It must contain at least 8 characters." |
+| Not only numbers. | "This password is entirely numeric." |
+| Not a common password. | "This password is too common." |
+| Not too similar to your name or email. | "The password is too similar to the …" |
+
+If an account with the same email exists, the server shows "email: user with this email already exists." If the two passwords are different, the planner shows "Passwords do not match."
 
 When the server makes the account, the planner shows **Account created** and the text "Your account is ready. You can sign in now." The planner also puts your email in the **Email** field of the sign-in screen. Select **Go to sign in**.
 
@@ -109,7 +124,7 @@ In the first tab, the **Check your inbox** screen stays open. To use that tab, s
 
 If the link is not correct or is expired, the planner shows the message from the server. It also shows "Return to sign-in and request a new link." If the planner cannot connect to the server, it shows "Network error. Try again."
 
-The verification link is valid for 24 hours. The planner has no button to send a new verification link. [TODO: procedure to get a new verification link.]
+The verification link is valid for 24 hours. The planner has no button to send a new verification link. At this time, email verification is off on the server, so a new link is not necessary.
 
 ### Sign in
 
@@ -124,9 +139,16 @@ The button shows "Please wait…" while the server examines your account. The pl
 
 If a field is empty, the planner shows "Enter your email and password."
 
-If the server refuses the sign-in, the planner shows the message from the server above the form. The server refuses an incorrect email or password. The server also refuses an account with an email that is not verified. [TODO: exact server texts for an incorrect password and for an email that is not verified.]
+If the server refuses the sign-in, the planner shows the message from the server above the form. The server refuses an incorrect email or password. The server also refuses an account with an email that is not verified.
+
+| Problem | Message |
+|---|---|
+| Incorrect email or password | "Invalid credentials" |
+| Email not verified (only when email verification is on) | "Email not verified" |
 
 If the planner cannot connect to the server, it shows "Could not connect to the server. Check your internet connection and try again." See [Troubleshooting](#troubleshooting).
+
+If you forget your password, select **Forgot password?** below the **Password** field. See [Forgotten password](#forgotten-password).
 
 ### Sign out
 
@@ -138,17 +160,139 @@ The planner tells the server to end the session. It then removes the session fro
 
 - The planner keeps the sign-in for one browser tab only. A new tab or a new window shows the sign-in screen.
 - The planner keeps the access token in memory. It keeps a refresh token in the session storage of the tab.
-- When the access token expires, the planner gets a new token from the server automatically. If the server refuses the refresh token, the planner shows the sign-in screen. [TODO: access token and refresh token lifetimes.]
+- When the access token expires, the planner gets a new token from the server automatically. If the server refuses the refresh token, the planner shows the sign-in screen. The access token is valid for 30 minutes. The refresh token is valid for 7 days. Each refresh gives a new refresh token.
 - When you reload the page, the planner uses the refresh token. You stay signed in, and the planner shows the setup screen.
 - A page reload removes the loaded region, the route and the survey zone. Your custom echosounders and your edits to the preset stay until you close the tab.
 - When you close the tab, the session and the custom echosounders are deleted. The next visit shows the sign-in screen.
 - The theme (light or dark) stays in the browser for all tabs and sessions.
+- A password reset request stays in the browser for all tabs, for a maximum of 7 days. See [Forgotten password](#forgotten-password).
 
 > **CAUTION:** Do not close the browser tab during a session if you must keep your echosounder edits. The planner keeps custom echosounders only for the browser tab session.
 
 ### Forgotten password
 
-The planner has no function to reset a password. The sign-in screen has no **Forgot password** link. [TODO: password reset procedure, for example a contact address for the administrator.]
+If you forget your password, you can set a new password. Start on the sign-in screen with **Forgot password?**.
+
+The planner has two procedures. A setting on the server selects the procedure:
+
+- **Without email (request and approval):** You send a request. An administrator approves the request. Then you set a new password on the same browser. See [Reset your password without email](#reset-your-password-without-email-request-and-approval).
+- **With email (reset link):** The server sends a link to your email address. You open the link and set a new password. See [Reset your password with email](#reset-your-password-with-email-reset-link).
+
+At this time, email is off on the server. The live planner uses the procedure without email.
+
+The **Reset your password** screen shows the procedure that is active:
+
+| Procedure | Note on the screen | Hint above the **Email** field | Button |
+|---|---|---|---|
+| Without email | "Password reset by email is turned off on this server. Send a request. An administrator must approve it." | "Enter the email of your account. An administrator must approve the request." | **Send request** |
+| With email | No note. | "Enter the email of your account. We will send you a link to set a new password." | **Send reset link** |
+
+If no account has the email that you enter, the planner shows "There is no account with this email." The planner does not keep a request. Make sure that the email is correct, and then try again.
+
+#### Reset your password without email (request and approval)
+
+> **NOTE:** The planner keeps your request in the browser that sent it. Do all the steps on the same browser and the same device. Do not use a private window.
+
+1. Open <https://coastlinesimulator.vercel.app/>.
+2. On the sign-in screen, select **Forgot password?**.
+3. Make sure that the **Reset your password** screen shows the note "Password reset by email is turned off on this server…".
+4. Enter the email of your account in **Email**. If you typed your email on the sign-in screen, the field contains it.
+5. Select **Send request**, or push Enter in the **Email** field.
+6. Make sure that the planner shows "Request sent. An administrator must approve it."
+
+   The full text is "Request sent. An administrator must approve it. You can close this page. Come back to Forgot password on this browser and device to set a new password."
+
+   If the planner shows "There is no account with this email.", make sure that the email is correct. Then do step 4 again.
+
+7. Tell the administrator (Yusuf Hasan) that you sent a request. The server does not tell the administrator. [TODO: contact address of the administrator.]
+8. Wait for the approval. You can close the page during this time.
+9. Open <https://coastlinesimulator.vercel.app/> again on the same browser.
+10. On the sign-in screen, select **Forgot password?**.
+
+    The sign-in screen also shows "You have a password reset request." You can select **Check it** in this text instead.
+
+11. Wait while the planner shows "Checking your request…".
+12. If the planner shows "Your request for *your email* is waiting for approval.", the administrator did not approve the request yet. Select **Check now** at a later time.
+13. When the administrator approves the request, make sure that the planner shows the **Set a new password** screen. The screen shows "Your request was approved. Set a new password."
+14. Enter the new password in **New password**. The password must obey the [password rules](#rules-for-the-new-password).
+15. Enter the same password in **Repeat new password**.
+16. Select **Change password**, or push Enter in a password field.
+
+    If the planner shows "The page was open too long. Try again.", select **Change password** again. The planner keeps the passwords in the fields.
+
+17. Make sure that the sign-in screen shows "Your password is changed. Sign in with the new password."
+18. [Sign in](#sign-in) with your email and the new password.
+
+**Cancel a request:** On the **Reset your password** screen, select **Cancel this request**. The planner tells the server to cancel the request. The administrator then cannot approve it. The planner also removes the request from the browser. The screen then shows the email form again. You can send a new request immediately.
+
+**Send a new request:** If the request is rejected, expired, cancelled or used, select **Send a new request**. Then do the procedure again from step 4.
+
+**Other tabs, browsers and devices:**
+
+- Another tab of the same browser can find the request.
+- Another browser, another device or a private window cannot find the request. The **Reset your password** screen shows the email form.
+- Each new request replaces your earlier requests. The server makes your earlier requests expire, also an approved request. This applies to a request from the same browser or from a different browser.
+
+**Time limits:**
+
+| Item | Valid for | After this time |
+|---|---|---|
+| A request that waits for approval | 7 days | The planner shows "Your request has expired. Send a new request." |
+| An approved request | 24 hours after the approval | The planner shows "Your request has expired. Send a new request." |
+| The **Set a new password** screen after an approval | 1 hour | **Change password** shows "The page was open too long. Try again." Select **Change password** again. If the approval also expired, the screen shows "Your request has expired. Send a new request." Select **Send a new request**. |
+
+There is no minimum time between two requests.
+
+If the administrator rejects the request, the planner shows "Your request was not approved. Contact your administrator."
+
+#### Reset your password with email (reset link)
+
+> **NOTE:** At this time, email is off on the server, and this procedure is not available. It applies only when the server team sets email on.
+
+1. Open <https://coastlinesimulator.vercel.app/>.
+2. On the sign-in screen, select **Forgot password?**.
+3. Enter the email of your account in **Email**.
+4. Select **Send reset link**, or push Enter in the **Email** field.
+5. Make sure that the planner shows "We sent a link to *your email* to reset your password."
+
+   The full text is "We sent a link to *your email* to reset your password. The link works for 1 hour. Check your spam folder too."
+
+   If the planner shows "There is no account with this email.", make sure that the email is correct. Then do step 3 again.
+
+6. Open the email "Reset your Coastline Survey Planner password". If you cannot find it, examine the spam folder.
+7. Click the link in the email. The link opens the planner with the **Set a new password** screen.
+
+   The link has the format `https://coastlinesimulator.vercel.app/?reset=<token>`. The planner removes the token from the address bar. If you are signed in in that tab, the planner signs you out.
+
+8. Enter the new password in **New password**. The password must obey the [password rules](#rules-for-the-new-password).
+9. Enter the same password in **Repeat new password**.
+10. Select **Change password**, or push Enter in a password field.
+11. Make sure that the sign-in screen shows "Your password is changed. Sign in with the new password."
+12. [Sign in](#sign-in) with your email and the new password.
+
+The link is valid for 1 hour. You can use the link one time only. A new link makes the earlier link not valid.
+
+If you ask for a second link less than 1 minute after the first link, the server does not send a second email. The planner shows the same message. The first link stays valid. Use the link in the first email.
+
+If the link is not valid, is expired or was used, the screen shows "This reset link is not valid or has expired." Select **Send a new link**. The planner opens the **Reset your password** screen. Then do the procedure again from step 3.
+
+#### Rules for the new password
+
+The new password must obey the same rules as the password of a new account. See the rules table in [Create an account](#create-an-account). The **Set a new password** screen shows the hint "At least 8 characters. Not only numbers, not a common password, and not too close to your name or email."
+
+The planner examines the two fields before it sends them:
+
+- If a field is empty, the planner shows "Enter the new password in both fields."
+- If the two passwords are not the same, the planner shows "The passwords do not match."
+
+If the server does not accept the password, the planner shows the message from the server, for example "This password is too common." The message does not start with `field:`.
+
+#### Sessions and limits
+
+- After the reset, the server ends your sessions on all browsers and devices. An open tab can operate for a maximum of 30 minutes. Then it shows the sign-in screen.
+- To go back to the sign-in screen without a change, select **Back to sign in**.
+- If more than 5 requests come from your network in 1 hour, the planner shows "Too many requests. Try again later." The same message shows after more than 60 checks in 1 hour. Each cancel counts as a check. Wait 1 hour, then try again.
+- If the planner cannot connect to the server, it shows "Could not reach the server. Check your connection and try again."
 
 ### Data use and terms
 
@@ -608,11 +752,26 @@ To zoom, use two fingers. On the **Mission** tab, use the **Planner** and **Summ
 |---|---|---|
 | "Enter your email and password." | A sign-in field is empty. | Enter the email and the password. |
 | The sign-in form shows a message from the server. | The email or the password is not correct, or the email is not verified. | Make sure that the email and the password are correct. Open the verification link in the email. |
-| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in** or **Create account** again. [TODO: confirm server start-up delay.] |
+| "Could not connect to the server. Check your internet connection and try again." | The planner cannot connect to the server. The internet connection is off, or the server is not available. | Make sure that the internet connection operates. Then select **Sign in** or **Create account** again. A monitor keeps the server awake, so a long start-up delay is rare. |
 | "The server sent an incorrect reply (HTTP …). Wait a minute and try again." | The server is not ready, or a server error occurred. | Wait one minute. Then try again. If the error continues, tell the support team. [TODO: support contact.] |
 | "First name, last name, country, email and password are required." | A necessary account field is empty. | Fill in the empty fields. |
 | "Passwords do not match." | **Password** and **Confirm password** are not the same. | Enter the same password in the two fields. |
-| The verification screen shows "Return to sign-in and request a new link." | The verification link is not correct, is expired or was used. | [TODO: procedure to get a new link.] |
+| "Enter your email address." on the **Reset your password** screen. | The **Email** field is empty. | Enter the email of your account. |
+| "Too many requests. Try again later." | More than 5 reset requests or more than 60 request checks came from your network in 1 hour. Each cancel counts as a check. | Wait 1 hour. Then try again. |
+| "There is no account with this email." | No account has the email that you entered. | Make sure that the email is correct. Then select **Send request** or **Send reset link** again. If you have no account, [create an account](#create-an-account). |
+| "Your request for … is waiting for approval." does not change. | The administrator did not approve the request yet. | Tell the administrator. |
+| "Your request was not approved. Contact your administrator." | The administrator rejected the request. | Speak to the administrator. Then select **Send a new request** if necessary. |
+| "Your request has expired. Send a new request." | The request waited more than 7 days. Or you did not set a new password in 24 hours after the approval. Or a newer request replaced it. | Select **Send a new request**. |
+| "This request was cancelled. Send a new request." | You cancelled the request on a different tab. | Select **Send a new request**. |
+| "This request was already used. Send a new request." | The password was changed with this request on a different tab. | Sign in with the new password. Or select **Send a new request**. |
+| "The page was open too long. Try again." | After an approval, the **Set a new password** screen was open for more than 1 hour. | Select **Change password** again. |
+| The **Reset your password** screen shows the email form, not your request. | You use a different browser, device or private window. Or the request is older than 7 days. | Use the browser that sent the request. Or send a new request. |
+| "This reset link is not valid or has expired." | The link is older than 1 hour, was used, or a newer link replaced it. | Select **Send a new link**. Then ask for a new link. |
+| "Enter the new password in both fields." | A field on the **Set a new password** screen is empty. | Enter the new password in **New password** and in **Repeat new password**. |
+| "The passwords do not match." | **New password** and **Repeat new password** are not the same. | Enter the same password in the two fields. |
+| "This password is too short…", "This password is entirely numeric.", "This password is too common." or "The password is too similar to the …" | The new password does not obey the [password rules](#rules-for-the-new-password). | Enter a different password. |
+| "Could not reach the server. Check your connection and try again." | The planner cannot connect to the server during a password reset. | Make sure that the internet connection operates. Then try again. |
+| The verification screen shows "Return to sign-in and request a new link." | The verification link is not correct, is expired or was used. | At this time, email verification is off. Go to the sign-in screen and sign in. |
 | "Network error. Try again." on the verification screen. | The planner cannot connect to the server. | Make sure that the internet connection operates. Open the link again. |
 | The sign-in screen shows in a new tab. | The session is kept for one tab only. | Sign in again in the new tab. |
 | "You need to accept the data-usage terms to open the dashboard. If the dialog did not appear, check your connection and try again." | You cancelled the terms dialog, or the planner cannot connect to the server. | Select **Open dashboard** again and accept the terms. Make sure that the internet connection operates. |
@@ -728,13 +887,16 @@ The maximum grid size is 40 million cells (approximately 4000 × 4000). Elevatio
 - You cannot move or delete a single waypoint in the middle of a route.
 - Text grids (`.asc`, `.xyz`, `.csv`) have a limit of 40 MB. Grids have a limit of 40 million cells.
 - The planner needs a connection to the server for sign-in, for the data terms and for recent uploads.
-- The sign-in is kept for one browser tab only. The planner has no password reset function.
+- The sign-in is kept for one browser tab only.
+- At this time, a password reset needs the approval of an administrator. You must set the new password on the browser that sent the request.
 - [TODO: Confirm if the planner has been tested on a real survey.]
 
 ## Glossary
 
 | Term | Definition |
 |---|---|
+| **Access token** | A short code that the planner sends with each request to the server. It is valid for 30 minutes. |
+| **Administrator** | The person who manages the accounts on the server. The administrator approves or rejects password reset requests. |
 | **Altitude** | The distance from the vehicle to the seabed below it. |
 | **Bathymetry** | The measurement of the depth of the seabed. |
 | **Cross-line** | A survey line at 90° to the main lines. It is used to check the data. |
@@ -753,6 +915,8 @@ The maximum grid size is 40 million cells (approximately 4000 × 4000). Elevatio
 | **Ping** | One sound pulse from the sonar and its echo. |
 | **Ping rate** | The number of pings in one second. |
 | **Refresh token** | A code that the planner keeps in the browser tab. It gets a new access token without a new sign-in. |
+| **Request (password reset request)** | A request to set a new password when the server does not send email. An administrator must approve it. |
+| **Reset link** | A link in an email that opens the **Set a new password** screen. It is valid for 1 hour and you can use it one time. |
 | **Route heat** | The colours of the route that show the depth or the altitude at each point. |
 | **Slant range** | The straight distance from the sonar to a point on the seabed. |
 | **Survey zone** | The area that you put on the map for a survey pattern. |

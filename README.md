@@ -85,6 +85,7 @@ The **Mission summary** compares the four patterns for the same zone. It shows t
 
 ## Main functions
 
+- **Accounts:** sign-in with an email and a password. If you forget the password, select **Forgot password?** to send a reset request. An administrator approves it, then you set a new password.
 - **Bathymetry:** sample GEBCO_2026 regions (Lakshadweep, Maharashtra coast, Gujarat coast). You can also upload your own grids (NetCDF, Esri ASCII, XYZ or CSV).
 - **Data source layer:** an optional GEBCO TID grid shows which depths are measured and which are predicted.
 - **Echosounder editor:** a preset for the Cerulean Surveyor 240-16, and custom models.
@@ -145,9 +146,11 @@ For all procedures, with screenshots, see the [user guide](docs/user-guide.md).
 | Document | For | Contents |
 |---|---|---|
 | [User guide](docs/user-guide.md) | Survey operators | Procedures with screenshots, sonar parameters, data, limitations, glossary |
-| [Developer guide](docs/developer-guide.md) | Developers and QA | Architecture, project structure, local run, tests, deployment |
+| [Developer guide](docs/developer-guide.md) | Frontend developers and QA | Tech stack, codebase map, styling, common changes, local run, tests, deployment |
+| [Backend guide](docs/backend-guide.md) | Backend developers | Django API, data model, authentication and password reset, file storage, configuration, deployment on Render |
 | [Test guide](tests/README.md) | QA | How to run, watch and write the Playwright tests |
 | [Sample regions](samples/README.md) | Developers | How to add or replace a sample GEBCO region |
+| [Tools](tools/README.md) | Developers | Scripts for the screenshots, video tutorials, README animation and setup background |
 
 ## Project status
 
@@ -164,7 +167,7 @@ The planner is in active development. The current version plans and simulates su
 - The planner does not model currents, waves, tides or vehicle dynamics.
 - The planner does not export the route or the survey zone, and does not save them between sessions.
 - The sign-in is kept for one browser tab only. A new tab needs a new sign-in.
-- There is no password reset and no function to send a new verification email.
+- At present, a password reset needs the approval of an administrator, because the server does not send email. There is no function to send a new verification email.
 
 For the full list, see [Limitations](docs/user-guide.md#limitations) in the user guide.
 

@@ -5,8 +5,9 @@ and use the installed Google Chrome (`channel: "chrome"`). The backend is mocked
 `tests/fixtures/api-mock.js`; no real network calls are made to it.
 
     npm install                       # once
-    npm test                          # all specs, all projects
-    npx playwright test --project=phone-upright        # one device
+    npx playwright test --project=desktop              # quick run: desktop only (use this while you work)
+    npm test                          # full run: all specs, all 7 device projects (before a merge)
+    npx playwright test --project=phone-upright        # one other device
     npx playwright test tests/e2e/smoke-setup.spec.js  # one file
     npm run test:ui                   # interactive UI mode
     npm run test:update               # re-record screenshot baselines
@@ -29,6 +30,8 @@ fixture (`open`, `openDashboard`, `seaPoint`, `clickSea`, `openPanel`, `messages
 
 All test cases are listed in the **[QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412)**: every test ID, what it checks, and how the tests are distributed across the areas of the app. Start there to see what is covered.
 
+The sign-in, registration and verification tests are in `auth.spec.js` (AUTH-01 to AUTH-13); the password reset tests are in `password-reset.spec.js` (AUTH-14 to AUTH-33). See the [developer guide](../docs/developer-guide.md#tests) for the full prefix table.
+
 Each Playwright test is named after its row in the sheet, for example `test("AUTH-02 Sign in with a wrong password", ...)`, so `npx playwright test -g "AUTH-02"` runs exactly that case.
 
 To add a test case:
@@ -36,7 +39,7 @@ To add a test case:
 1. Add a row to the [QA test sheet](https://docs.google.com/spreadsheets/d/17xnQup7gsOsoluVhMijDmwWVlwVXzf3LLOS9eC-zY18/edit?gid=1495010412#gid=1495010412) with the next free ID for its area (for example `SIM-13`), a title, the steps and the expected result.
 2. Add the test to the spec file for that area (see the prefix table in the [developer guide](../docs/developer-guide.md#tests)). Name it `"<ID> <title>"`, the same as the sheet.
 3. Import `{ test, expect }` from `tests/fixtures/app.js` and use the `app` fixture (see "Writing tests" above). Mock any new backend reply with `apiOverrides`.
-4. Run it on all devices: `npx playwright test -g "<ID>"`. Then run `npm test`.
+4. Run it on desktop while you work: `npx playwright test -g "<ID>" --project=desktop`. Before a merge, run it on all devices (`npx playwright test -g "<ID>"`), then `npm test`.
 5. Update the row's status in the sheet.
 
 ## Ways to slow down and follow a test run
@@ -74,6 +77,4 @@ npx playwright show-report
 ```
 Click a test, then **Trace**. It shows a filmstrip and every step with its screenshot, which you can scroll through slowly.
 
-**My tip:** use **UI mode** (3) to understand what a test does. Use **slow motion** (1) when you just want to watch it run like a video.
-
-The change is in [playwright.config.js](playwright.config.js), lines 19 and 27-29. Agent 1 is still writing the sign-in and setup tests.
+**Which one to use:** use **UI mode** (3) to understand what a test does. Use **slow motion** (1) to watch a run from start to end.

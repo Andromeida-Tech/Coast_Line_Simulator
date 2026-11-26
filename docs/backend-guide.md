@@ -1,6 +1,6 @@
 # Backend developer guide
 
-The backend of the Coastline Survey Planner is a small Django REST API. It handles user accounts (registration, email verification, JWT sign-in, data-usage terms) and keeps a record of the bathymetry grids that users upload. The grid files themselves never pass through the API: the API hands the browser short-lived presigned URLs, and the browser uploads to and downloads from S3-compatible object storage directly. The code is in a separate repository, [Coast_Line_Simulator_backend](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). This guide is for developers who are new to the project. For the frontend, see the [developer guide](developer-guide.md).
+The backend of the Coastline Survey Planner is a small Django REST API. It handles user accounts (registration, email verification, JWT sign-in, password reset, data-usage terms) and keeps a record of the bathymetry grids that users upload. The grid files themselves never pass through the API: the API hands the browser short-lived presigned URLs, and the browser uploads to and downloads from S3-compatible object storage directly. The code is in a separate repository, [Coast_Line_Simulator_backend](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). This guide is for developers who are new to the project. For the frontend, see the [developer guide](developer-guide.md).
 
 ![Python](https://img.shields.io/badge/Python-3-3776AB?logo=python&logoColor=white)
 ![Django](https://img.shields.io/badge/Django-5.2-092E20?logo=django&logoColor=white)
@@ -44,7 +44,7 @@ Versions are the ranges in `requirements.txt`. Packages without a range install 
 | Config loading | python-dotenv | unpinned | Reads `.env` at startup |
 | App server | gunicorn | unpinned | WSGI server on Render |
 | Static files | whitenoise | unpinned | Serves the Django admin's CSS/JS on Render |
-| Email | Django SMTP backend with SendGrid (`smtp.sendgrid.net`, port 587); console backend when `EMAIL_HOST` is empty | n/a | Verification emails. Email verification is **off** in production (`EMAIL_VERIFICATION_ENABLED=False`), so no email is sent at present. Before you switch it on, set a real SendGrid API key in `EMAIL_HOST_PASSWORD` and a real sender in `DEFAULT_FROM_EMAIL`. |
+| Email | Django SMTP backend with SendGrid (`smtp.sendgrid.net`, port 587); console backend when `EMAIL_HOST` is empty | n/a | Verification and password-reset emails. Email verification is **off** in production (`EMAIL_VERIFICATION_ENABLED=False`), so no email is sent at present and password reset uses administrator approval instead. Before you switch it on, set a real SendGrid API key in `EMAIL_HOST_PASSWORD` and a real sender in `DEFAULT_FROM_EMAIL`. |
 | Hosting | Render (web service) | n/a | Runs the API at `https://coast-line-simulator-backend.onrender.com` |
 
 ## How it fits with the frontend
@@ -62,14 +62,14 @@ flowchart LR
     API -- "SQL (TLS)" --> DB
     API -- "presign, head_object,<br/>put_bucket_cors" --> S3
     B -- "PUT file / GET file<br/>with presigned URL" --> S3
-    API -- "verification email" --> M
-    M -. "link to FRONTEND_URL/?token=" .-> B
+    API -- "verification and reset emails" --> M
+    M -. "link to FRONTEND_URL/?token= or /?reset=" .-> B
     U -- "periodic GET" --> API
 ```
 
 - The browser talks to the API with `fetch`, sending `Authorization: Bearer <access>`.
 - File bytes go **straight between the browser and the bucket**. The API only signs URLs and checks that the object exists.
-- UptimeRobot calls the API at a regular interval so the Render free-plan service does not go to sleep. [TODO: confirm the monitored URL; `/api/health/` was built for this.]
+- UptimeRobot calls the API at a regular interval so the Render free-plan service does not go to sleep: it calls <https://coast-line-simulator-backend.onrender.com/api/health/> every 5 minutes (owner: Yusuf Hasan).
 
 ## Codebase map
 
@@ -79,21 +79,25 @@ flowchart LR
 | Path | What it does | Why it is needed |
 |---|---|---|
 | `manage.py` | Django command-line entry point; sets `DJANGO_SETTINGS_MODULE=config.settings`. | Runs `migrate`, `runserver`, `test`, `createsuperuser`, `setup_s3_cors`. |
-| `config/settings.py` | All settings: apps, middleware, database switch (Neon or SQLite), JWT, CORS/CSRF, email, verification toggle, terms version, S3, production security. Reads env vars after `load_dotenv()`. | One place for all configuration. See [Configuration](#configuration). |
+| `config/settings.py` | All settings: apps, middleware, database switch (Neon or SQLite), JWT, throttle rates (`DEFAULT_THROTTLE_RATES`), CORS/CSRF, email, verification toggle, terms version, S3, production security. Reads env vars after `load_dotenv()`. | One place for all configuration. See [Configuration](#configuration). |
 | `config/urls.py` | Root URL map: `admin/`, `api/` (accounts), `api/` (surveys), `api/token/refresh/`. | Routes requests to the apps. |
 | `config/wsgi.py` | WSGI `application` object. | Used by gunicorn on Render. |
 | `config/asgi.py` | ASGI `application` object. | Not used by the current deployment; kept from the Django template. |
 | `config/__init__.py` | Empty package marker. | Makes `config` importable. |
-| `accounts/models.py` | Custom `User` model (UUID primary key, email login) and `UserManager`. | `AUTH_USER_MODEL = "accounts.User"`. |
+| `accounts/models.py` | Custom `User` model (UUID primary key, email login, reset token hash and expiry), `UserManager`, and `PasswordResetRequest` (a reset request waiting for administrator approval). | `AUTH_USER_MODEL = "accounts.User"`. |
+| `accounts/password_reset.py` | Reset-token helpers: `issue_token()` (new random token, stores only its SHA-256 hash, 1-hour expiry), `hash_token()`, `reset_link()` (`FRONTEND_URL/?reset=<token>`), `issued_recently()` (60-second guard for the email link), `clear_token()` (makes the user's current reset token unusable). | Shared by the reset views. See [Password reset](#password-reset). |
 | `accounts/serializers.py` | `RegisterSerializer` (profile fields, password checks), `LoginSerializer` (email + password). | Input validation for register and login. |
-| `accounts/views.py` | `RegisterView`, `VerifyEmailView`, `LoginView`, `LogoutView`, `MeView`, `HealthView`, `AcceptTermsView`. | The account API. |
+| `accounts/views.py` | `RegisterView`, `VerifyEmailView`, `LoginView`, `LogoutView`, `MeView`, `HealthView`, `AcceptTermsView`, `PasswordResetView`, `PasswordResetStatusView`, `PasswordResetCancelView`, `PasswordResetConfirmView` (and the `_ThrottledJSON` mixin that turns a throttle into `429 {error}`). | The account API. |
 | `accounts/urls.py` | Maps the account views under `/api/`. | Routing. |
-| `accounts/admin.py` | Registers `User` in the Django admin (list columns and search). | Manual user management. |
+| `accounts/admin.py` | Registers `User` (list columns and search) and `PasswordResetRequest` (read-only, with the **Approve selected requests** and **Reject selected requests** actions) in the Django admin. | Manual user management; approving password resets while email is off. |
 | `accounts/apps.py` | App config. | Django app registration. |
-| `accounts/tests.py` | Tests for register, verification email, terms, filename sanitising, health. | See [Testing](#testing). |
+| `accounts/tests.py` | Tests for register, verification email, terms, filename sanitising, health, password reset (email link and administrator approval). | See [Testing](#testing). |
 | `accounts/migrations/0001_initial.py` | Creates `accounts_user` (email, verified, verify token/expiry, flags). | Database schema. |
 | `accounts/migrations/0002_user_profile_fields.py` | Adds `first_name`, `last_name`, `organization`, `phone`, `country`. | Registration profile. |
 | `accounts/migrations/0003_terms_acceptance.py` | Adds `terms_accepted_at`, `terms_version`. | Data-usage terms. |
+| `accounts/migrations/0004_password_reset.py` | Adds `reset_token_hash` (indexed) and `reset_expires` to `accounts_user`. | Password reset by email link. |
+| `accounts/migrations/0005_password_reset_request.py` | Creates `accounts_passwordresetrequest`. | Password reset by administrator approval. |
+| `accounts/migrations/0006_password_reset_cancelled.py` | Adds `cancelled` to the `status` choices of `accounts_passwordresetrequest` (`AlterField`; no column change). | Requests the user withdrew with **Cancel this request**. |
 | `surveys/models.py` | `Survey` model: one row per uploaded file. | Tracks uploads and their bucket keys. |
 | `surveys/views.py` | Module-level boto3 client; `PresignedUploadView`, `ConfirmUploadView`, `SurveyListView`, `RecentSetsView`, `SetDownloadView`; `safe_filename()`; the 7-day "recent" logic. | The upload/download API. |
 | `surveys/urls.py` | Maps the survey views under `/api/surveys/`. | Routing. |
@@ -102,7 +106,7 @@ flowchart LR
 | `surveys/tests.py` | Tests for recent sets, 7-day window, download links, confirm flag (S3 mocked). | See [Testing](#testing). |
 | `surveys/migrations/0001_initial.py` | Creates `surveys_survey`. | Database schema. |
 | `surveys/management/commands/setup_s3_cors.py` | `python manage.py setup_s3_cors [--dry-run]`: writes the bucket CORS policy from `CORS_ALLOWED_ORIGINS` + `FRONTEND_URL`. | The browser can only PUT/GET to the bucket if the bucket allows the site's origin. |
-| `schema.sql` | `pg_dump --schema-only` of the Neon database taken 2026-11-17 after `accounts.0003`. | Reference only. Migrations are the source of truth. |
+| `schema.sql` | `pg_dump --schema-only` of the Neon database taken 2026-11-17 after `accounts.0003` (so it does not have the password-reset columns and table). | Reference only. Migrations are the source of truth. |
 | `build.sh` | Render build script: install, `collectstatic`, `migrate`, `setup_s3_cors`. | See [Deployment](#deployment). |
 | `requirements.txt` | Python dependencies. | `pip install -r requirements.txt`. |
 | `.env.example` | Names of the environment variables, with empty values. | Template for a local `.env`. |
@@ -115,6 +119,8 @@ flowchart LR
 ```mermaid
 erDiagram
     accounts_user ||--o{ surveys_survey : "uploads (CASCADE)"
+    accounts_user ||--o{ accounts_passwordresetrequest : "reset requests (CASCADE)"
+    accounts_user |o--o{ accounts_passwordresetrequest : "decided_by (SET_NULL)"
     accounts_user ||--o{ token_blacklist_outstandingtoken : "issued refresh tokens"
     token_blacklist_outstandingtoken ||--o| token_blacklist_blacklistedtoken : "revoked"
 ```
@@ -131,12 +137,32 @@ erDiagram
 | `verified` | bool, default `False` | Set `True` by `/api/verify-email/`, or at once when verification is disabled. |
 | `verify_token` | text, nullable | `secrets.token_urlsafe(32)`, cleared after verification. |
 | `verify_expires` | datetime, nullable | Registration time + 24 hours. |
+| `reset_token_hash` | text (64), nullable, indexed | SHA-256 hex digest of the current password-reset token. The raw token is never stored. Cleared after a successful reset. |
+| `reset_expires` | datetime, nullable | Token issue time + 1 hour. Cleared after a successful reset. |
 | `terms_version` | text | Version of the data-usage terms the user last accepted (empty = never). |
 | `terms_accepted_at` | datetime, nullable | When they accepted. |
 | `is_active`, `is_staff`, `is_superuser` | bool | Standard Django flags. `is_active=False` blocks sign-in. |
 | `last_login`, `created_at` | datetime | `created_at` is set on insert. |
 
 Groups and permissions come from `PermissionsMixin` (`accounts_user_groups`, `accounts_user_user_permissions`). They are not used by the API.
+
+### `accounts_passwordresetrequest` (model `accounts.PasswordResetRequest`)
+
+One row per password-reset request made while email is off (`EMAIL_VERIFICATION_ENABLED=False`). An administrator approves or rejects it in the Django admin. Added by migration `0005_password_reset_request`.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | bigint, primary key | Auto. |
+| `user` | FK to `accounts_user`, `on_delete=CASCADE` | The account whose password is reset. |
+| `code_hash` | text (64), indexed | SHA-256 hex digest of the request code. The raw code (`secrets.token_urlsafe(24)`) is only in the requesting browser (`localStorage` key `mbes_reset_req`). |
+| `status` | text (10), indexed, default `pending` | `pending`, `approved`, `rejected`, `used` (the password was changed), `expired` (too old, or replaced by a newer request) or `cancelled` (the user withdrew it; added by migration `0006_password_reset_cancelled`). |
+| `created_at` | datetime | Set on insert. A `pending` request expires 7 days after this (`PENDING_LIFETIME`). |
+| `decided_at` | datetime, nullable | When an administrator approved or rejected it, or when the user cancelled it. An `approved` request expires 24 hours after this (`APPROVED_LIFETIME`). |
+| `decided_by` | FK to `accounts_user`, nullable, `on_delete=SET_NULL` | The staff user who decided. Empty for a cancelled request. |
+| `requester_ip` | IP address, nullable | First address in `X-Forwarded-For`, or `REMOTE_ADDR`. Shown to the administrator only. |
+| `user_agent` | text (255) | The requesting browser's `User-Agent`, cut to 255 characters. |
+
+Expiry is applied lazily: `check_expiry()` marks a row `expired` when `/api/password-reset/status/` reads it, and the admin list marks old rows `expired` each time it is opened. There is no scheduled job.
 
 ### `surveys_survey` (model `surveys.Survey`)
 
@@ -183,6 +209,7 @@ Error shapes vary by view:
 
 - Validation errors from serializers (register, login): `400` with `{ "<field>": ["message", ...] }` or `{ "non_field_errors": ["Invalid credentials"] }`.
 - Errors written in the views: `{ "error": "message" }`, sometimes with extra keys.
+- Throttled password-reset requests: `429 { "error": "Too many requests. Try again later." }` with a `Retry-After` header (seconds).
 
 | Method | Path | Auth | Request | Response | Notes | Frontend |
 |---|---|---|---|---|---|---|
@@ -193,6 +220,11 @@ Error shapes vary by view:
 | `POST` | `/api/logout/` | JWT | `refresh` | `205 { message: "Logged out" }` | Blacklists the refresh token. `400 {error:"Invalid token"}` on a missing or bad token. | `auth.js` |
 | `GET` | `/api/me/` | JWT | none | `200 { id, email, first_name, last_name, organization, phone, country, verified, terms_version, terms_accepted_at, terms_current, required_terms_version }` | `terms_current` is `terms_version == TERMS_VERSION`. | `auth.js`, `app.js` |
 | `POST` | `/api/accept-terms/` | JWT | `version` (optional; defaults to the current version) | `200 { terms_version, terms_accepted_at, terms_current: true }` | `409 { error: "Stale terms version.", required_terms_version }` if `version` is not the current one. | `app.js` |
+| `GET` | `/api/password-reset/` | public, no authentication classes | none | `200 { email_enabled }` (the value of `EMAIL_VERIFICATION_ENABLED`) | Not throttled. The frontend calls it when the Forgot password screen opens, to choose the label and the note. | `auth.js` |
+| `POST` | `/api/password-reset/` | public, no authentication classes | `email` | Email **on**: `200 { message: "We sent a link to <email>. The link works for 1 hour.", email_enabled: true }`; within 60 seconds of the last link: `200 { message: "We sent a link to <email> less than a minute ago. Check your inbox. The link works for 1 hour.", email_enabled: true }`. Email **off**: `200 { message, email_enabled: false, request_code }` | `400 {error:"Enter your email address."}`; `404 { error: "There is no account with this email.", code: "no_account" }` for an unknown or inactive email, in both modes (nothing is sent or stored); `429` (throttle scope `password_reset`, 5/hour per client; 404 answers count too). Email on: sends the reset email unless a token was issued in the last 60 seconds (then no new email; the earlier link stays valid). Email off: every request is stored and gets a new `request_code`; the user's earlier `pending` and `approved` requests become `expired`, and a token from an earlier approval is cleared. | `auth.js` |
+| `POST` | `/api/password-reset/status/` | public, no authentication classes | `request_code` | `200 { status }`, where `status` is `pending`, `approved`, `rejected`, `used`, `expired` or `cancelled`. When `approved`: `200 { status: "approved", token }` | Unknown, empty or made-up codes answer `{ status: "pending" }`. Each `approved` answer issues a **new** reset token (1 hour), which replaces the previous one. An approved request of an inactive user answers `expired`. `429` (scope `password_reset_status`, 60/hour per client). | `auth.js` |
+| `POST` | `/api/password-reset/cancel/` | public, no authentication classes | `request_code` | `200 { status: "cancelled" }`, always (also for unknown codes and for requests that are already `rejected`, `used`, `expired` or `cancelled`; those rows do not change) | `400 { error: "request_code required" }` for a missing, empty or non-string code. A `pending` or `approved` request becomes `cancelled` (`decided_at` set); for an `approved` one the user's reset token is cleared too. `429` (shares scope `password_reset_status`, 60/hour per client, with the status endpoint). | `auth.js` |
+| `POST` | `/api/password-reset/confirm/` | public, no authentication classes | `token`, `password`, `password2` | `200 { message: "Your password is changed. Sign in with the new password." }` | `400 { error: "This reset link is not valid or has expired. Ask for a new one.", code: "invalid_token" }` (missing, unknown, expired or used token, or inactive user); `400 { error: "The passwords do not match.", code: "mismatch" }`; `400 { error: "<validator messages joined by spaces>", code: "weak_password" }`. Not throttled. On success: sets the password, clears the token, sets `verified=True`, marks the user's `approved` requests `used`, and blacklists all the user's outstanding refresh tokens. | `auth.js` |
 | `GET` | `/api/health/` | public, no authentication classes | none | `200 { status: "ok" }` | Does not touch the database. | not called by the app; meant for the keep-alive monitor |
 | `POST` | `/api/surveys/` | JWT | `file_name` (required), `file_size` (required, bytes), `description`, `meta` (object) | `200 { survey_id, upload_url }` | `400 {error:"file_name required"}` or `{error:"file_size required (bytes)"}`; `413 { error: "File too large: the limit is 40 MB (this file is n MB).", max_upload_mb }` when `file_size` is over `MAX_UPLOAD_MB`; `403 { error: "Data-usage terms not accepted.", required_terms_version }`; `500 {error:"Storage is not available at the moment. Try again later."}` if signing fails (the row is deleted; the real error is in the server log). `upload_url` is a presigned PUT, valid 1 hour. | `app.js` |
 | `POST` | `/api/surveys/<uuid>/confirm/` | JWT | none | `200 { status: "confirmed", survey_id }` | `404 {error:"Not found"}` (not yours or no such id); `400 {error:"File not found in S3"}` if the object is not in the bucket; `413` (same body as above) if the stored object is larger than `MAX_UPLOAD_MB`: the object and the row are deleted. On success `file_size` is set to the real object size. | `app.js` |
@@ -249,10 +281,86 @@ sequenceDiagram
 - **Link:** `f"{FRONTEND_URL}/?token={token}"`, which points to the **frontend**, not the API. `js/auth.js` reads `?token=` and calls `GET /api/verify-email/`.
 - **Login block:** when verification is on, an unverified user gets `403 {"error": "Email not verified"}` at login.
 - **Disabling:** set `EMAIL_VERIFICATION_ENABLED=False` (or leave it unset). Users are verified at once, no email is sent, and the response carries `verified: true` (which the frontend handles) and a `dev_token`.
-- There is no "resend verification email" endpoint and no password-reset endpoint. An expired token can only be fixed by hand (see [Admin and operations](#admin-and-operations)).
+- There is no "resend verification email" endpoint. An expired verification token can only be fixed by hand (see [Admin and operations](#admin-and-operations)). Password reset has its own endpoints (see [Password reset](#password-reset)).
 
 > [!WARNING]
-> With verification off, `/api/register/` returns the verification token in the response (`dev_token`). That is harmless (the user is already verified), but it means anyone can create an account with any email address. [TODO: confirm the value of `EMAIL_VERIFICATION_ENABLED` on Render.]
+> With verification off, `/api/register/` returns the verification token in the response (`dev_token`). That is harmless (the user is already verified), but it means anyone can create an account with any email address. On Render, `EMAIL_VERIFICATION_ENABLED` is `False` at present.
+
+### Password reset
+
+Added in commit `7bb5f70`; unknown emails, the cancel endpoint and one stored request per answer in `2735682`. Code: `accounts/password_reset.py`, the four `PasswordReset*View` classes in `accounts/views.py`, `PasswordResetRequest` in `accounts/models.py` and its admin in `accounts/admin.py`. The mode follows the same switch as verification, `EMAIL_VERIFICATION_ENABLED`; `GET /api/password-reset/` tells the frontend which mode is on.
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (auth.js)
+    participant A as API
+    participant M as SMTP provider
+    participant S as Administrator (Django admin)
+    B->>A: POST /api/password-reset/ { email }
+    opt no active user with this email
+        A-->>B: 404 { error, code: "no_account" }
+    end
+    alt EMAIL_VERIFICATION_ENABLED = True (reset link)
+        A->>A: issue_token(): store SHA-256 hash, expires in 1 h
+        A->>M: send_mail("Reset your Coastline Survey Planner password")
+        A-->>B: 200 { message, email_enabled: true }
+        M-->>B: email with FRONTEND_URL/?reset=<token>
+    else EMAIL_VERIFICATION_ENABLED = False (production: request and approval)
+        A->>A: expire earlier pending/approved requests (clear old token)
+        A->>A: create PasswordResetRequest (pending, code hash)
+        A-->>B: 200 { email_enabled: false, request_code }
+        Note over B: request_code saved in localStorage "mbes_reset_req"
+        opt Cancel this request
+            B->>A: POST /api/password-reset/cancel/ { request_code }
+            A-->>B: 200 { status: "cancelled" }
+        end
+        S->>A: Approve selected requests
+        B->>A: POST /api/password-reset/status/ { request_code }
+        A->>A: issue_token(): store SHA-256 hash, expires in 1 h
+        A-->>B: 200 { status: "approved", token }
+    end
+    B->>A: POST /api/password-reset/confirm/ { token, password, password2 }
+    A->>A: set_password, clear token, blacklist all refresh tokens
+    A-->>B: 200 { message }
+```
+
+**Reset link mode (email on).**
+
+- `POST /api/password-reset/` looks up an active user by email (case-insensitive). For a known user it calls `issue_token()`, emails `FRONTEND_URL/?reset=<token>` and answers `200 { message: "We sent a link to <email>. The link works for 1 hour." }`.
+- If a still-valid token was issued less than 60 seconds ago (`RESET_MIN_INTERVAL`), no new token or email is made; the answer is `200` with "We sent a link to <email> less than a minute ago. Check your inbox. The link works for 1 hour." The earlier link stays valid. (The frontend shows its own "We sent a link…" text in both cases.)
+- The frontend reads `?reset=`, removes it from the address bar and history, and shows the Set a new password screen.
+
+**Request and approval mode (email off, production).**
+
+- `POST /api/password-reset/` for a known user creates a `pending` `PasswordResetRequest` with the hash of a new `request_code` (`secrets.token_urlsafe(24)`), the client IP and the user agent, and returns the code. There is no 60-second rule in this mode: every request is stored and gets a real code. In the same transaction the user's earlier `pending` **and** `approved` requests are marked `expired`; if one of them was approved, the user's stored reset token is cleared (`clear_token()`), so a token taken from the old approval stops working. The newest request always wins.
+- Nothing notifies the administrator. The user must tell the administrator, who approves the request in the admin (see [Approve a password reset request](#approve-a-password-reset-request)).
+- The browser keeps `{ email, request_code, sent_at }` in `localStorage` (`mbes_reset_req`, dropped after 7 days) and calls `POST /api/password-reset/status/` when the Forgot password screen opens or the user presses **Check now**. Only that browser can finish the reset.
+- **Cancel this request** in the frontend calls `POST /api/password-reset/cancel/ { request_code }`, then forgets the request in the browser (also when the call fails). A `pending` or `approved` request becomes `cancelled` (`decided_at` is set); for an `approved` one the user's reset token is cleared. The answer is always `200 { status: "cancelled" }`, also for unknown or finished codes, which do not change. An administrator cannot approve or reject a cancelled request.
+- An unknown code answers `pending` on the status endpoint. Since unknown emails now get `404`, a browser only holds codes of real requests.
+- Lifetimes: `pending` for 7 days after `created_at`; `approved` for 24 hours after `decided_at`. After that the status is `expired`. A successful confirm marks the request `used`.
+- Each `approved` status answer issues a new reset token (valid 1 hour) and replaces any earlier token, including an emailed one.
+
+**Unknown emails (owner decision).** For an unknown or inactive email, `POST /api/password-reset/` answers `404 { "error": "There is no account with this email.", "code": "no_account" }` in both modes; nothing is sent or stored. The owner chose this so that users see a typing mistake at once. It reveals whether an account exists for an email (account enumeration). The `password_reset` throttle (5 per hour per client IP, 404 answers included) limits how fast someone can test emails; see [Known issues](#known-issues) for the limits of that throttle.
+
+**Tokens.**
+
+- Reset tokens are `secrets.token_urlsafe(32)` and request codes `secrets.token_urlsafe(24)`. Only their SHA-256 hex digests are stored (`User.reset_token_hash`, `PasswordResetRequest.code_hash`). The raw values exist only in the email, the API answer and the browser.
+- A reset token is valid 1 hour (`RESET_LIFETIME`) and works once: confirm clears `reset_token_hash` and `reset_expires`. A new token replaces the old one, so only the newest token works.
+
+**Confirm.**
+
+- `POST /api/password-reset/confirm/` checks the token first, then `password == password2`, then the same password rules as registration (at least 8 characters, then Django's `validate_password` with the user, so the similarity check uses the user's fields).
+- On success it sets the password, clears the token, sets `verified=True`, marks the user's `approved` requests `used`, and blacklists every `OutstandingToken` of the user. All refresh tokens stop working, so every session must sign in again. The frontend also drops the session of its own tab when it opens the Set a new password screen.
+- **Intended behaviour:** access tokens already issued stay valid until they expire (up to 30 minutes, `ACCESS_TOKEN_LIFETIME`). The owner accepts this: other open tabs keep working for at most 30 minutes, then fail to refresh and show the sign-in screen. It is not a bug.
+
+**Throttles.** `ScopedRateThrottle` with the rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` in `config/settings.py`:
+
+| Scope | Endpoint | Rate | Counted |
+|---|---|---|---|
+| `password_reset` | `POST /api/password-reset/` | `5/hour` | per client IP; `GET` is not counted |
+| `password_reset_status` | `POST /api/password-reset/status/` and `POST /api/password-reset/cancel/` | `60/hour` | per client IP; the two endpoints share one counter |
+
+Over the limit, the `_ThrottledJSON` mixin answers `429 { "error": "Too many requests. Try again later." }` with `Retry-After`. `/api/password-reset/confirm/` has no throttle. The 60-second per-user guard (email-link mode only) is separate from the throttle and gives no error. The throttle counters live in Django's default cache (local memory, per process), because `CACHES` is not set.
 
 ### Data-usage terms
 
@@ -318,7 +426,9 @@ The limit is checked twice, because a presigned PUT cannot limit the size of wha
 1. **Register** (`POST /api/surveys/`): `file_size` must be a number of bytes. A value over the limit is refused with `413` before any URL is signed.
 2. **Confirm** (`POST /api/surveys/<id>/confirm/`): the backend reads the real size of the stored object (`head_object` → `ContentLength`). If it is over the limit, it deletes the object and the row and answers `413`. Otherwise it saves the real size in `file_size`.
 
-In the frontend, a refused upload shows "Survey upload failed: File too large: the limit is 40 MB …" in the upload status. The dashboard still opens with the grid; only the copy on the server is not kept. NetCDF grids larger than 40 MB can be opened in the planner but are not uploaded. [TODO: the storage provider's maximum object size and storage quota.]
+In the frontend, a refused upload shows "Survey upload failed: File too large: the limit is 40 MB …" in the upload status. The dashboard still opens with the grid; only the copy on the server is not kept. NetCDF grids larger than 40 MB can be opened in the planner but are not uploaded.
+
+The object storage runs on Neon's **free tier**. Its object size and storage quota are those of that plan; see Neon's pricing and limits pages for the current values.
 
 ## Configuration
 
@@ -347,17 +457,19 @@ Settings are read from environment variables. Locally they come from `.env` (loa
 | `S3_ENDPOINT_URL` | yes for uploads | S3-compatible endpoint. | `https://<storage endpoint>` |
 | `S3_REGION` | no | Default `us-east-2` (also when empty). | `us-east-2` |
 | `MAX_UPLOAD_MB` | no | Largest grid file a user may upload, in MB. Default `40` (also when empty). | `40` |
-| `EMAIL_HOST` | when verification is on | SMTP host. Empty = emails are printed to the console. | `smtp.sendgrid.net` |
+| `EMAIL_HOST` | when verification is on | SMTP host (verification and password-reset emails). Empty = emails are printed to the console. | `smtp.sendgrid.net` |
 | `EMAIL_PORT` | no | Default `587`. TLS is always on (`EMAIL_USE_TLS = True`). | `587` |
 | `EMAIL_HOST_USER` | with `EMAIL_HOST` | SMTP user. | `<smtp user>` |
 | `EMAIL_HOST_PASSWORD` | with `EMAIL_HOST` | SMTP password or API key. | `<smtp password>` |
 | `DEFAULT_FROM_EMAIL` | with `EMAIL_HOST` | Sender address. Default `noreply@yourdomain.com`. | `noreply@<your domain>` |
-| `EMAIL_VERIFICATION_ENABLED` | no | `"true"` = send verification emails and block unverified logins. Default `False`. | `True` |
-| `FRONTEND_URL` | yes in production | Base of the verification link; also added to the bucket CORS origins. No trailing slash. Default `http://localhost:3000`. | `https://coastlinesimulator.vercel.app` |
+| `EMAIL_VERIFICATION_ENABLED` | no | `"true"` = send verification emails, block unverified logins, and reset passwords by emailed link. `False` = no emails, and password reset by administrator approval. Default `False`. | `True` |
+| `FRONTEND_URL` | yes in production | Base of the verification link (`/?token=`) and the password-reset link (`/?reset=`); also added to the bucket CORS origins. No trailing slash. Default `http://localhost:3000`. | `https://coastlinesimulator.vercel.app` |
 | `CORS_ALLOWED_ORIGINS` | yes in production | Comma-separated origins for API CORS, CSRF trusted origins and bucket CORS. Default `http://localhost:3000`. | `https://coastlinesimulator.vercel.app,http://localhost:8000` |
 | `TERMS_VERSION` | no | Current data-usage terms version. Default `1.0` (also when empty). | `1.0` |
 
 </details>
+
+Password reset adds no environment variable. Its settings are in code: the throttle rates in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]` (`config/settings.py`), the token lifetime and the 60-second guard in `accounts/password_reset.py` (`RESET_LIFETIME`, `RESET_MIN_INTERVAL`), and the request lifetimes on `PasswordResetRequest` (`PENDING_LIFETIME`, `APPROVED_LIFETIME`).
 
 ### CORS and CSRF
 
@@ -442,6 +554,8 @@ Uploads need the data-usage terms first: call `POST /api/accept-terms/` with the
 | | `TermsTests` | `/api/me/` before and after acceptance; stale version `409`; accept needs auth; upload blocked until terms accepted; bumping `TERMS_VERSION` blocks uploads again. |
 | | `SafeKeyTests` | `safe_filename()` strips paths and unsafe characters. |
 | | `HealthTests` | `/api/health/` is public; `/api/me/` needs auth. |
+| | `PasswordResetTests` | Reset link mode (`EMAIL_VERIFICATION_ENABLED=True`): unknown and inactive emails get `404 no_account`, no email and no token (`test_unknown_email_404_no_mail`); one email for a known email with the "We sent a link to <email>" message, only the hash stored, link to `FRONTEND_URL/?reset=`; missing email `400`; 60-second guard with the "less than a minute ago" message; `429` after 5 requests (404 answers count); `GET` reports `email_enabled`; confirm changes the password once; invalid and expired token; mismatch; weak password; old refresh tokens refused after a reset. |
+| | `AdminApprovedResetTests` | Request and approval mode: unknown and inactive emails get `404 no_account` and create nothing (`test_unknown_email_404_nothing_created`); a known email files a request with a `request_code` and no email (`test_known_email_files_request`); unknown code is `pending`; pending → approved → confirm → `used`; rejected; pending expires after 7 days (and not before); approved expires after 24 hours; two quick requests: the newest wins and the first becomes `expired` (`test_two_quick_requests_newest_wins`); a new request expires an earlier approved one and its token stops working (`test_new_request_expires_earlier_approved`); cancel of a pending request, idempotent (`test_cancel_pending`); cancel of an approved request makes its token invalid (`test_cancel_approved`); cancel does not change a finished request (`test_cancel_does_not_touch_finished`); cancel of an unknown code answers `cancelled`, a missing code `400` (`test_cancel_unknown_and_missing_code`); cancel shares the status throttle (`test_cancel_shares_status_throttle`); `429` after 5 requests and after 60 status checks; admin approve and reject actions; the admin cannot approve a cancelled request (`test_admin_cannot_approve_cancelled`). |
 | `surveys/tests.py` | `RecentSetsTests` | Elevation and TID grouped into one set; sets older than 7 days hidden but kept; unconfirmed, TID-only and other users' sets hidden; legacy rows without `confirmed` shown; download links only for own recent sets (`404` otherwise, bad `group_id`); recent needs login. |
 | | `ConfirmFlagTests` | Upload starts unconfirmed, is not listed, `/confirm/` sets the flag, then it is listed. |
 | | `UploadSizeLimitTests` | Register accepts exactly 40 MB and refuses more (`413`, no row, nothing signed); `file_size` must be a valid number; confirm saves the real object size; confirm deletes an object larger than the limit even when the browser reported a small size. |
@@ -494,13 +608,13 @@ The API runs as a **Render web service** at `https://coast-line-simulator-backen
 | Item | Value |
 |---|---|
 | Service type | Web service (Python) |
-| Repository and branch | `yusuf00hasan/Coast_Line_Simulator_backend`, [TODO: confirm branch; probably `main`] |
+| Repository and branch | `yusuf00hasan/Coast_Line_Simulator_backend`, `main` [TODO: confirm in the Render dashboard] |
 | Build command | `./build.sh` [TODO: confirm in the Render dashboard] |
 | Start command | [TODO: confirm in the Render dashboard; expected `gunicorn config.wsgi:application`] |
 | Region | [TODO: Render region. The database and the object storage are in Neon `us-east-2`.] |
 | Plan | Free (the service sleeps when idle) |
 | Python | 3.11.9 (`PYTHON_VERSION`) |
-| Health check path | [TODO: confirm; `/api/health/` is the intended one] |
+| Health check path | `/api/health/` (also the URL the UptimeRobot monitor calls) [TODO: confirm it is set as Render's health check] |
 
 `build.sh` does, in order (stopping at the first error, `set -o errexit`):
 
@@ -514,14 +628,14 @@ The API runs as a **Render web service** at `https://coast-line-simulator-backen
 
 **Environment variables to set on Render:** everything marked "yes" in [Configuration](#configuration): `SECRET_KEY`, `DEBUG=False`, `ALLOWED_HOSTS`, `DB_*`, `S3_*`, `EMAIL_*` and `DEFAULT_FROM_EMAIL` (if verification is on), `EMAIL_VERIFICATION_ENABLED`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`, and optionally `TERMS_VERSION` and `S3_REGION`.
 
-**Free-plan sleep and UptimeRobot:** Render puts an idle free service to sleep, and the first request after that is slow. An UptimeRobot monitor (free plan) calls the API at a regular interval to keep it awake. `/api/health/` is public and does not touch the database, so it is cheap to call; it does not keep the Neon database awake. The old GitHub Actions job in the frontend repository (`.github/workflows/keep_alive.yml`, which called `/api/health/`) is no longer in use. [TODO: the monitored URL, interval and account owner of the UptimeRobot monitor.]
+**Free-plan sleep and UptimeRobot:** Render puts an idle free service to sleep, and the first request after that is slow. An UptimeRobot monitor (free plan) calls the API at a regular interval to keep it awake. `/api/health/` is public and does not touch the database, so it is cheap to call; it does not keep the Neon database awake. The old GitHub Actions job in the frontend repository (`.github/workflows/keep_alive.yml`, which called `/api/health/`) is no longer in use. The monitor calls <https://coast-line-simulator-backend.onrender.com/api/health/> every 5 minutes (friendly name `coast-line-simulator-backend.onrender.com`, owner Yusuf Hasan).
 
 ### Redeploying: checklist
 
-1. **Migrations.** New model changes need a migration file committed (`python manage.py makemigrations`). `build.sh` runs `migrate`; check the build log for "Applying ..." lines and errors. A migration that drops or renames a column is permanent: take a Neon backup or branch first.
+1. **Migrations.** New model changes need a migration file committed (`python manage.py makemigrations`). `build.sh` runs `migrate`; check the build log for "Applying ..." lines and errors. The password-reset deploy adds `accounts.0004_password_reset` (two nullable columns on `accounts_user`) and `accounts.0005_password_reset_request` (a new table); the cancel feature adds `accounts.0006_password_reset_cancelled` (a new `cancelled` choice on `status`; no column change, and no SQL on PostgreSQL beyond Django's bookkeeping). All three only add, so no backup is needed for them. Deploy the backend with `0006` before (or with) the frontend that calls `/api/password-reset/cancel/`. A migration that drops or renames a column is permanent: take a Neon backup or branch first.
 2. **Environment variables.** Every variable in [Configuration](#configuration) is present on Render, especially `DEBUG=False`, `SECRET_KEY`, `ALLOWED_HOSTS` and the `DB_*` values (pooled host).
 3. **CORS and allowed origins.** `CORS_ALLOWED_ORIGINS` contains `https://coastlinesimulator.vercel.app` exactly (no trailing slash), plus any local origins the team uses. `FRONTEND_URL` is the Vercel URL.
-4. **Email.** If `EMAIL_VERIFICATION_ENABLED=True`, the `EMAIL_*` settings work and `DEFAULT_FROM_EMAIL` is a sender the provider accepts. Register a test account after the deploy and check that the email arrives and its link opens the live site.
+4. **Email.** If `EMAIL_VERIFICATION_ENABLED=True`, the `EMAIL_*` settings work and `DEFAULT_FROM_EMAIL` is a sender the provider accepts. Register a test account after the deploy and check that the email arrives and its link opens the live site. Do the same for a password reset (the link must open `FRONTEND_URL/?reset=`). If it is `False`, password reset needs administrator approval: check that **Password reset requests** shows in the admin.
 5. **Bucket CORS.** Check the build log for `CORS policy applied.` If you see `WARNING: could not apply S3 CORS policy`, browser uploads may fail; run `python manage.py setup_s3_cors` by hand (Render Shell) or set the policy in the storage provider's console.
 6. **JWT secret.** Changing `SECRET_KEY` signs everyone out (all access and refresh tokens become invalid). Do it on purpose only.
 7. **Terms version.** Changing `TERMS_VERSION` makes every user accept the terms again before their next upload. Ship the new terms text in the frontend at the same time.
@@ -539,10 +653,33 @@ The API runs as a **Render web service** at `https://coast-line-simulator-backen
 - Registered models:
   - **User** (`accounts`): columns email, first name, last name, organization, country, verified, terms version, terms accepted at, created at, staff. Search by email, name, organization.
   - **Survey** (`surveys`): columns name, user, file size, created at. Filter by created date, search by name or user email.
+  - **Password reset requests** (`accounts`): columns user email, status, created at, requester IP, decided at, decided by. Filter by status, search by user email. All fields are read-only and there is no **Add** button: requests come only from the Forgot password screen. The list title shows the number of pending requests, and opening the list marks old requests `expired`.
   - Groups (Django default). The SimpleJWT blacklist models are registered by that app.
 
 > [!WARNING]
 > `User` uses a plain `ModelAdmin`, not Django's `UserAdmin`. The admin shows the password hash as a text field and has no "change password" form. Do not create users or set passwords through the admin; a password typed there is stored unhashed and will not work. Use `createsuperuser`, or `set_password()` in `python manage.py shell`.
+
+### Approve a password reset request
+
+While email is off (`EMAIL_VERIFICATION_ENABLED=False`, the production setting), a user who forgot their password sends a request from **Forgot password?** and an administrator approves it. The administrator at present is Yusuf Hasan. The server does not notify anyone, so the user asks the administrator directly.
+
+1. Open `https://coast-line-simulator-backend.onrender.com/admin/` and sign in with a staff account.
+2. Under **Accounts**, open **Password reset requests**. The title shows "Password reset requests (N pending)".
+3. To see only open requests, select **By status → Pending** in the filter on the right.
+4. Find the user's request by **User email** (or use the search box). Check that it is the person who asked you: compare the email, **Created at**, and if needed **Requester ip** and the user agent on the detail page. Approve only a request the user confirmed to you, because the approved browser can set a new password without knowing the old one.
+5. Tick the checkbox of the request.
+6. In the **Action** list, choose **Approve selected requests** and select **Go**.
+7. Check the message "1 request(s) approved." A request that is not `pending` (already approved or rejected, cancelled by the user, or expired) is skipped, and the message says "… skipped (not pending: already decided, cancelled or expired)." A `cancelled` request cannot be approved or rejected; filter **By status → Cancelled** to see them.
+8. Tell the user to open the planner again **on the same browser and device** they used for the request, select **Forgot password?** (or **Check it** on the sign-in screen) and set a new password within 24 hours.
+
+**Reject a request:** do steps 1 to 5, then choose **Reject selected requests** and select **Go**. The user sees "Your request was not approved. Contact your administrator." and can send a new request.
+
+Notes:
+
+- A user who sends a new request makes their older `pending` and `approved` requests `expired` (a token from an older approval stops working too). Approve the newest one.
+- A user who selects **Cancel this request** makes the request `cancelled`. It stays in the list for the record, but no action applies to it.
+- After the approval the request stays `approved` for 24 hours. When the user changes the password it becomes `used`. If they do not, it becomes `expired` and they must send a new request.
+- If the user cannot use the original browser any more, reject or ignore the old request and ask them to send a new request from the browser they will use.
 
 ### Common tasks
 
@@ -553,7 +690,7 @@ from accounts.models import User
 User.objects.filter(email="user@example.com").update(verified=True, verify_token=None, verify_expires=None)
 ```
 
-**Reset a password:**
+**Reset a password by hand** (prefer [Approve a password reset request](#approve-a-password-reset-request); use this only when the user cannot use the planner, and send the new password through a safe channel). This does not sign out the user's other sessions:
 
 ```python
 u = User.objects.get(email="user@example.com"); u.set_password("<new password>"); u.save()
@@ -573,13 +710,16 @@ In the Render dashboard, open the service, then **Logs** for runtime output (gun
 
 ## Known issues
 
-Things found while writing this guide; none of them is fixed here.
+Things found while writing this guide that are still open.
 
 | Area | Issue |
 |---|---|
 | Settings | `SECRET_KEY` falls back to an insecure placeholder when the env var is missing, and the value must be a long random string in production (it also signs the JWTs). Consider failing at startup when `DEBUG` is off and `SECRET_KEY` is unset. |
 | Accounts | If `send_mail` fails during registration, the request errors after the user was created; the user cannot get a new email (no resend endpoint) and registering again fails with "duplicate email". |
-| Accounts | No resend-verification and no password-reset endpoints. |
+| Accounts | No resend-verification endpoint. |
+| Password reset | `PasswordResetConfirmView` sets `verified=True` ("the emailed link proves the address"), also after an administrator-approved reset where no email was sent. |
+| Password reset | `/api/password-reset/confirm/` has no throttle. The token is 32 random bytes, so guessing is not practical, but the request, status and cancel endpoints are throttled. |
+| Password reset | The throttles count per client IP, but `NUM_PROXIES` is not set, so DRF uses the whole `X-Forwarded-For` header as the key, and a client can change that header to avoid the limit. The counters are in per-process local memory (no `CACHES`), so each gunicorn worker counts on its own and a restart resets them. |
 | Accounts | `LogoutView` returns `205` with a JSON body; HTTP says a 205 response has no body. Works with `fetch`, but some clients may drop the body. |
 | Admin | `User` admin is a plain `ModelAdmin` (see [Admin and operations](#admin-and-operations)). |
 | Health | `HealthView`'s docstring refers to "the keep-alive workflow" (the old GitHub Actions job); the keep-alive is now UptimeRobot. |

@@ -23,7 +23,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 4. [How the app starts](#how-the-app-starts)
 5. [Styling and theming](#styling-and-theming)
 6. [Common changes](#common-changes)
-7. [Backend API](#backend-api)
+7. [Backend API](#backend-api): [password reset](#password-reset)
 8. [Run locally](#run-locally)
 9. [Tests](#tests): [add a new test case](#add-a-new-test-case), [add a new test area](#add-a-new-test-area), [when the backend API changes](#when-the-backend-api-changes)
 10. [Documentation media](#documentation-media)
@@ -37,7 +37,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 | | HTML 2D canvas | Map, coverage, route, Side views, Coast profile and 3D view are drawn on `<canvas>` elements. |
 | | Google Fonts: Geist, Geist Mono | One `<link>` in `index.html`. |
 | | [h5wasm](https://github.com/usnistgov/h5wasm) 0.8.4 from jsDelivr | Reads NetCDF-4 (HDF5) grids. Loaded on demand, only when such a file is opened (`h5open()` in `js/app.js`). Classic NetCDF and text grids are parsed by the app's own code. |
-| | Browser storage | `localStorage` (theme) and `sessionStorage` (refresh token, echosounder models). See [Browser storage](#application-logic). |
+| | Browser storage | `localStorage` (theme, a pending password-reset request) and `sessionStorage` (refresh token, echosounder models). See [Browser storage](#application-logic). |
 | **Backend** | Python 3.11.9, Django 5, Django REST Framework | Separate repository: [Coast_Line_Simulator_backend](https://github.com/yusuf00hasan/Coast_Line_Simulator_backend). See the [backend guide](backend-guide.md). |
 | | SimpleJWT | Access token 30 min, refresh token 7 days, rotated and blacklisted after rotation. |
 | | django-cors-headers | Allowed origins come from the `CORS_ALLOWED_ORIGINS` environment variable. |
@@ -62,6 +62,7 @@ The Coastline Survey Planner is a single-page web app for planning multibeam son
 | Change the fonts | The Google Fonts `<link>` in `index.html`, `--font` / `--mono` in `css/styles.css`, and the canvas fonts in `js/app.js`. See [Change the fonts](#change-the-fonts). |
 | Change the phone or tablet layout | `css/mobile-*.css` and `js/mobile-*.js`. See [Breakpoints](#breakpoints-and-the-phone-layout). |
 | Change the sign-in, registration or verification screens | Markup: `#auth-overlay` in `index.html`. Logic and error messages: `js/auth.js`. Phone sizes: `css/mobile-auth.css`. |
+| Change the Forgot password or Set a new password screens | Markup: `#screen-forgot` and `#screen-reset` (and the `#go-forgot` link and `#login-req` note on `#screen-login`) in `index.html`. Logic and messages: the "Forgot / reset password" part of `js/auth.js` (`REQ_*`, `RESET_*`, `HINT_ON`, `HINT_OFF`, `NO_ACCOUNT`, `TOO_MANY`, `NO_REACH`). Styles: `.auth-forgot`, `.auth-req`, `.auth-note` in `css/styles.css`. See [Password reset](#password-reset). |
 | Change the backend URL | `API_BASE` in `js/auth.js` and `API_BASE_SURVEYS` in `js/app.js`. See [Change the backend URL](#change-the-backend-url). |
 | Add or replace a sample region | `samples/manifest.json` and the `.nc` files beside it. See [samples/README.md](../samples/README.md). |
 | Change the echosounder presets or default values | `SONAR_PRESETS`, `SONAR_LIM` and `applySonar()` in `js/app.js`. See [Change the echosounder presets](#change-the-echosounder-presets). |
@@ -118,7 +119,7 @@ Scripts load in this order at the end of `index.html`. `js/auth.js` must load fi
 
 | # | File | What it does | Why the app needs it | Published |
 |---|---|---|---|---|
-| 1 | `js/auth.js` | Sign-in, registration and email-verification screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
+| 1 | `js/auth.js` | Sign-in, registration, email-verification, Forgot password (`#screen-forgot`) and Set a new password (`#screen-reset`) screens. Calls the backend auth endpoints, keeps the access token in memory only and the refresh token in `sessionStorage` (`mbes_rt`), and rotates it on refresh. Exposes `window.apiFetch()` (adds `Authorization: Bearer`, retries once after a refresh on 401). Fires `mbes:auth:ready` after a sign-in or session restore. Handles the reset link (`/?reset=<token>`) and the request-and-approval reset (request saved in `localStorage` `mbes_reset_req`). Also holds the show/hide password buttons. | Every backend call goes through it; the planner does not start without it. Must load first. | yes |
 | 2 | `js/app.js` | The planner. Starts on `mbes:auth:ready`. | All map, planning, simulation, setup and upload logic. | yes |
 | 3 | `js/mobile-map.js` | Phone layout part 1: compact top bar with a ⋯ menu, stats strip, folded Layers menu, Legend chip. Moves existing elements and puts them back when the layout changes. | Phone layout. | yes |
 | 4 | `js/mobile-sheet.js` | Phone layout part 2: bottom tab bar (Controls, Mission, Readout, Coast, Views) and a bottom sheet with peek / half / full heights; a side panel for phones held sideways (`html.mland-on`). Exposes `window.mbesSheet`. | Phone layout. | yes |
@@ -137,6 +138,7 @@ Browser storage used by the app:
 |---|---|---|---|
 | `mbesTheme` | `localStorage` | `app.js`, read by the inline script in `index.html` | `"light"` or `"dark"`. |
 | `mbes_rt` | `sessionStorage` | `auth.js` | Refresh token. |
+| `mbes_reset_req` | `localStorage` | `auth.js` | A password-reset request waiting for administrator approval (email off): JSON `{ email, request_code, sent_at }`. Shared by all tabs of the browser; dropped after 7 days, on cancel, on reject/expiry/use, or after the reset. |
 | `mbesSonarModels` | `sessionStorage` | `app.js` | Custom echosounder models and edits to presets. |
 | `mbesViewsRotateHintOff` | `sessionStorage` | `mobile-views.js` | The "rotate the phone" hint was dismissed. |
 
@@ -184,10 +186,10 @@ Playwright end-to-end tests. None of these files is published. See [Tests](#test
 |---|---|
 | `playwright.config.js` | Device projects, the local server (`python3 -m http.server 4173`), Chrome channel, reporters, `SLOWMO`. |
 | `package.json`, `package-lock.json` | Test tooling only (`@playwright/test`); the app has no npm dependencies. |
-| `tests/e2e/*.spec.js` | One spec per area (`AUTH`, `SES`, `SET`, `REC`, `ECHO`, `MAP`, `MODE`, `SIM`, `ZONE`, `READ`, `UI`, `MOB`), plus `smoke-setup.spec.js`. |
+| `tests/e2e/*.spec.js` | One spec per area (`AUTH`, `SES`, `SET`, `REC`, `ECHO`, `MAP`, `MODE`, `SIM`, `ZONE`, `READ`, `UI`, `MOB`), plus `password-reset.spec.js` (more `AUTH` cases) and `smoke-setup.spec.js`. |
 | `tests/e2e/ui.spec.js-snapshots/` | Screenshot baselines for `ui.spec.js`. |
 | `tests/fixtures/app.js` | The `app` test fixture. |
-| `tests/fixtures/api-mock.js` | Mocked backend. |
+| `tests/fixtures/api-mock.js` | Mocked backend, including default replies for the five password-reset endpoints. |
 | `tests/helpers/dash.js`, `tests/helpers/setup.js` | Dashboard helpers; sign-in and setup-screen helpers. |
 | `tests/data/` | Small test grids (`.asc`, `.csv`, `.xyz`), broken files and places files. |
 
@@ -219,6 +221,7 @@ None of these files is published.
 
 1. **Page load.** The inline script at the end of `<head>` (after the stylesheet links) reads `localStorage.mbesTheme` and sets `<html data-theme="light|dark">` before the first paint (default `light`).
 2. **`auth.js` boots** on `DOMContentLoaded` (`_boot()`): it hides `#app-root`, then:
+   - if the URL has `?reset=` (link from the password-reset email), it removes the token from the address bar, drops any session of the tab and shows `#screen-reset`;
    - if the URL has `?token=` (link from the verification email), it calls `GET /api/verify-email/` and signs the user in;
    - otherwise, if `sessionStorage.mbes_rt` holds a refresh token, it calls `POST /api/token/refresh/` and `GET /api/me/` (email for the top bar);
    - otherwise it shows `#screen-login`.
@@ -433,19 +436,35 @@ The table lists the endpoints the frontend calls. For the full API, the data mod
 | `POST /api/token/refresh/` | `auth.js` | Returns a new access token and a rotated refresh token. |
 | `POST /api/logout/` | `auth.js` | Sign out. |
 | `GET /api/me/` | `auth.js`, `app.js` | Current user and terms versions. |
+| `GET /api/password-reset/` | `auth.js` | `{ email_enabled }`: on `#screen-forgot` open, picks **Send reset link** or **Send request** and the "turned off" note. |
+| `POST /api/password-reset/` | `auth.js` | Email on: emails a link to `FRONTEND_URL/?reset=<token>`. Email off: returns a `request_code` for an administrator-approved request. `404 { error, code: "no_account" }` for an unknown email (the planner shows "There is no account with this email." and saves nothing); `429` when throttled. |
+| `POST /api/password-reset/status/` | `auth.js` | State of a saved request (`pending`, `approved` with a `token`, `rejected`, `expired`, `used`, `cancelled`). |
+| `POST /api/password-reset/cancel/` | `auth.js` | **Cancel this request**: `{ request_code }` → always `200 { status: "cancelled" }`. The planner forgets the request even if the call fails. |
+| `POST /api/password-reset/confirm/` | `auth.js` | Sets the new password with `{ token, password, password2 }`; `400` with `code` `invalid_token`, `mismatch` or `weak_password`. The backend signs out every session. |
 | `POST /api/accept-terms/` | `app.js` | Records acceptance of the data-usage terms before the first upload. |
 | `GET /api/surveys/recent/` | `app.js` | The user's recently uploaded grid sets (setup screen, "recent data"). |
 | `GET /api/surveys/sets/<group_id>/download/` | `app.js` | Presigned download URLs for one recent set. |
 | `POST /api/surveys/` | `app.js` | Register one file; returns `{ survey_id, upload_url }`. |
 | `POST /api/surveys/<id>/confirm/` | `app.js` | Confirm an upload. |
 
-`app.js` also defines `loadSurveyList()` for `GET /api/surveys/list/`, but nothing calls it at present. `GET /api/health/` (public, answers `{"status":"ok"}`) is not called by the app. [TODO: confirm which URL UptimeRobot checks.]
+`app.js` also defines `loadSurveyList()` for `GET /api/surveys/list/`, but nothing calls it at present. `GET /api/health/` (public, answers `{"status":"ok"}`) is not called by the app; the UptimeRobot monitor calls it every 5 minutes. See [Backend uptime](#backend-uptime).
 
 When the user opens the dashboard with their own grids, `mbesUploadSession()` uploads each grid (elevation, then TID) without blocking the dashboard: `POST /api/surveys/` with the file name, size and session metadata (region name, echosounder parameters, vehicle depth and speed, time zone, user agent), then a `PUT` of the file directly to the presigned `upload_url` (S3-compatible object storage, named "Neon S3" in the code comments and the backend settings), then `POST .../confirm/`. Recent sets are downloaded in the same way, straight from presigned URLs. Sample regions are never uploaded.
 
 The backend refuses grid files larger than 40 MB (`MAX_UPLOAD_MB`), on register and again on confirm with the real stored size (`413`). The upload then fails with "Survey upload failed: File too large …" in the status pill; the dashboard still works with the grid. See [Size limits in the backend guide](backend-guide.md#size-limits).
 
 The planner has no plan export: waypoints and zones exist only in the open page. [TODO: describe how a plan reaches the GCS, if a mechanism exists outside this repo.]
+
+### Password reset
+
+Both modes use the same two screens and are chosen by the backend's `EMAIL_VERIFICATION_ENABLED` (reported by `GET /api/password-reset/`). Production has email **off**, so it uses request and approval. The user-facing steps are in the [user guide](user-guide.md#forgotten-password); the backend side (tokens, throttles, the admin approval) is in the [backend guide](backend-guide.md#password-reset).
+
+- **Email on (reset link).** **Forgot password?** → `#screen-forgot` (hint `HINT_ON`: "…We will send you a link to set a new password.") → **Send reset link** → `POST /api/password-reset/`. The screen then shows "We sent a link to <email> to reset your password. The link works for 1 hour. Check your spam folder too." The email links to `/?reset=<token>`; `_handleResetRedirect()` takes the token out of the URL with `history.replaceState` and opens `#screen-reset`. An `invalid_token` reply shows "This reset link is not valid or has expired." and **Send a new link**.
+- **Unknown email (both modes).** A `404` with `code: "no_account"` shows `NO_ACCOUNT` ("There is no account with this email.") under the field. The form stays and nothing is saved.
+- **Email off (request and approval).** `_showResetOff()` shows the "turned off" note, sets the hint to `HINT_OFF` ("Enter the email of your account. An administrator must approve the request.") and the button to **Send request**. The reply's `request_code` is saved in `localStorage` (`mbes_reset_req`). Each time `#screen-forgot` opens (or **Check now** is pressed), `_fetchStatus()` calls `POST /api/password-reset/status/`; `approved` comes with a `token` and opens `#screen-reset`; `rejected`, `expired` and `cancelled` show their message (`REQ_REJECTED`, `REQ_EXPIRED`, `REQ_CANCELLED`) and **Send a new request**. The sign-in screen shows "You have a password reset request. **Check it**" while a request is saved. Only the browser that sent the request can finish it. A reply with `email_enabled: false` and no `request_code` counts as an incorrect reply.
+- **Cancel this request** (`_cancelRequest()`) calls `POST /api/password-reset/cancel/`, ignores a failed or lost reply, clears `mbes_reset_req` and shows the form again. The user can send a new request at once: the backend has no 60-second rule in this mode, and a new request expires the earlier ones.
+- **Approved request, token expired.** The token from an approval lasts 1 hour, the approval 24 hours. If confirm answers `invalid_token` for a token that came from a request, `_resetExpired()` asks the status again: still `approved` gives a fresh token and "The page was open too long. Try again." (`REQ_RETRY`; the form and the typed passwords stay); `rejected`, `expired`, `cancelled` or `used` clear the request and show its message (`REQ_USED` is "This request was already used. Send a new request.") with **Send a new request**; `pending` goes back to `#screen-forgot`.
+- **Tokens stay in memory.** The reset token (`_resetToken`) is never written to storage. Opening `#screen-reset` first drops the tab's own session (`_signOutLocal()`), because the backend blacklists every refresh token after a reset. A successful reset returns to `#screen-login` with "Your password is changed. Sign in with the new password."
 
 ## Run locally
 
@@ -479,6 +498,9 @@ npx playwright test -g "SIM-05"               # one test by ID
 npx playwright show-report                    # open the last HTML report
 ```
 
+> [!TIP]
+> For a quick run during normal work, use the desktop project only: `npx playwright test --project=desktop` (add a file or `-g "<ID>"` to narrow it). It is the default for day-to-day checks. Run `npm test` (all device projects) for a full run, for example before a merge or a release, or when you change the phone or touch layout.
+
 Without Chrome installed, run `npx playwright install chromium` and remove `channel: "chrome"` from `playwright.config.js`.
 
 Device projects (`playwright.config.js`). Touch projects set `isMobile` and `hasTouch`, so `(pointer: coarse)` matches.
@@ -497,7 +519,7 @@ All test cases, their IDs and their distribution by area are listed in the **[QA
 
 | Prefix | Spec | Area |
 |---|---|---|
-| `AUTH-xx` | `auth.spec.js` | sign-in, registration, email verification |
+| `AUTH-xx` | `auth.spec.js`, `password-reset.spec.js` (AUTH-14 to AUTH-33) | sign-in, registration, email verification; Forgot password and Set a new password |
 | `SES-xx` | `session.spec.js` | session handling (refresh token, restore, sign-out) |
 | `SET-xx` | `setup-data.spec.js` | setup screen, Survey data step |
 | `REC-xx` | `recent.spec.js` | recently uploaded data |
@@ -509,6 +531,8 @@ All test cases, their IDs and their distribution by area are listed in the **[QA
 | `READ-xx` | `readings.spec.js` | readings, Readout, Coast profile, Side views, 3D |
 | `UI-xx` | `ui.spec.js` | look and feel: themes, sideways scroll, screenshot baselines |
 | `MOB-xx` | `mobile.spec.js` | phones and tablets |
+
+Password reset is tested by AUTH-14 to AUTH-33 in `tests/e2e/password-reset.spec.js`: the link and the screen (AUTH-14), email on (AUTH-15), email off with request and approval (AUTH-16, AUTH-22 to AUTH-25: send, approved, rejected or expired, cancel, a failing check or a request older than 7 days), errors such as an empty email, `429` and no network (AUTH-17), the reset link and the address bar (AUTH-18), an expired or used link (AUTH-19), mismatch and weak password (AUTH-20), the phone layout with the keyboard (AUTH-21), and the later additions: an unknown email shows "There is no account with this email." and saves nothing, email on and email off (AUTH-26); **Cancel this request** tells the server, and still works when the server cannot be reached (AUTH-27); a new request right after Cancel (AUTH-28); the email-off hint and button text (AUTH-29); an approved request whose reset token expired while the request is still approved (AUTH-30) or is now expired, rejected, cancelled or used (AUTH-31); the local-test link no longer exists (AUTH-32); the neutral sign-in note "You have a password reset request. Check it" (AUTH-33). `api-mock.js` answers the reset endpoints by default with email **on** (`GET /api/password-reset/` → `{ email_enabled: true }`), a sent link with the message "We sent a link to <email>. The link works for 1 hour." (`400` for an empty email, `404 no_account` for an email that starts with `nobody`, for example `nobody@example.com`), `status` → `pending`, `cancel` → `{ status: "cancelled" }` (`400` without a `request_code`) and a successful confirm; the email-off tests override these with `apiOverrides`. The mock exports `NO_ACCOUNT` (the 404 body) for tests that need it.
 
 `smoke-setup.spec.js` holds one unnumbered smoke test. See [tests/README.md](../tests/README.md) for slow-motion and debug runs, and reports.
 
@@ -583,12 +607,12 @@ All test cases, their IDs and their distribution by area are listed in the **[QA
      ```
    - Uploads and downloads of grids go to object storage, not to the API: use `serveS3(page, opts)` from `tests/helpers/setup.js` (see `recent.spec.js`).
 
-5. **Run it**, first on one device, then on all devices, then the whole suite:
+5. **Run it** on the desktop project while you work. Before a merge, do a full run: the new test on all devices, then the whole suite:
 
    ```bash
-   npx playwright test -g "SIM-13" --project=desktop
-   npx playwright test -g "SIM-13"
-   npm test
+   npx playwright test -g "SIM-13" --project=desktop   # quick run, normal work
+   npx playwright test -g "SIM-13"                     # all device projects
+   npm test                                            # full run
    ```
 
    Run a touch project too (for example `--project=phone-upright`) while you work: the phone layout moves controls into the bottom sheet.
@@ -656,7 +680,7 @@ Because `dev/` is excluded, `?tune` has no effect on the deployed site.
 
 ### Redeploying the frontend: checklist
 
-1. **Branch.** Vercel deploys the production branch on every push; other branches get preview deployments. [TODO: confirm the Vercel project name and its production branch (normally `main`).]
+1. **Branch.** Vercel deploys the production branch on every push; other branches get preview deployments. The Vercel project is `coast_line_simulator`, and its production branch is `main`.
 2. **Run the tests** on the branch you merge (`npm test`) before you push to the production branch.
 3. **`.vercelignore`.** Tests, docs, tools, `dev/` and originals must stay out. When you add a top-level file or folder, decide whether the browser needs it; if not, add it to `.vercelignore`.
 4. **`index.html` stays at the repository root**, with `favicon.ico` beside it. There is no build step that could move or rename files: what is in git is what is served, so relative paths (`css/…`, `js/…`, `assets/…`, `samples/…`) must work from the root.
@@ -672,7 +696,16 @@ Because `dev/` is excluded, `?tune` has no effect on the deployed site.
 
 ### Backend uptime
 
-The backend runs on Render, which puts an idle service to sleep. An **UptimeRobot** monitor (free plan) calls the backend at a regular interval, so it stays awake and the first sign-in is fast. The monitor is set up in UptimeRobot, not in this repository. [TODO: the monitored URL, the interval and who owns the UptimeRobot account.]
+The backend runs on Render, which puts an idle service to sleep. An **UptimeRobot** monitor (free plan) calls the backend at a regular interval, so it stays awake and the first sign-in is fast. The monitor is set up in UptimeRobot, not in this repository.
+
+| Setting | Value |
+|---|---|
+| Monitored URL | <https://coast-line-simulator-backend.onrender.com/api/health/> |
+| Friendly name | `coast-line-simulator-backend.onrender.com` |
+| Interval | 5 minutes |
+| Account owner | Yusuf Hasan |
+
+`/api/health/` answers `{"status":"ok"}` without touching the database, so it keeps Render awake but not the Neon database. If the backend URL changes, change the monitor too.
 
 The old GitHub Actions job `.github/workflows/keep_alive.yml` is not in use. [TODO: delete it.]
 
