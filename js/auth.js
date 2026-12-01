@@ -353,14 +353,25 @@
       );
       var data = await res.json();
       if (res.ok) {
-        document.getElementById("verify-title").textContent = "Email verified";
-        document.getElementById("login-email").value = data.email || "";
-        if (info) {
-          info.textContent = data.admin_notified
-            ? "Your account has been created. Our team will activate your account shortly. You can sign in once it is active."
-            : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
+        if (data.access && data.refresh) {
+          _accessToken = data.access;
+          _saveRefresh(data.refresh);
+          if (info) info.textContent = "Email verified. Signing you in…";
+          window.history.replaceState({}, "", window.location.pathname);
+          setTimeout(async function () {
+            var email = await _fetchCurrentUserEmail();
+            _onLoginSuccess(email || data.email || null);
+          }, 800);
+        } else {
+          document.getElementById("verify-title").textContent = "Email verified";
+          document.getElementById("login-email").value = data.email || "";
+          if (info) {
+            info.textContent = data.admin_notified
+              ? "Your account has been created. Our team will activate your account shortly. You can sign in once it is active."
+              : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
+          }
+          window.history.replaceState({}, "", window.location.pathname);
         }
-        window.history.replaceState({}, "", window.location.pathname);
       } else {
         if (info) {
           info.textContent = "❌ " + (data.error || data.detail || "Verification failed.");
@@ -911,9 +922,11 @@
         var info  = document.getElementById("verify-info");
         if (data.verified) {
           title.textContent = "Account created";
-          info.textContent = data.admin_notified
-            ? "Your email is verified. Our team will activate your account shortly. You can sign in once it is active."
-            : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
+          info.textContent = data.active
+            ? "Your account is ready. You can sign in now."
+            : data.admin_notified
+              ? "Your email is verified. Our team will activate your account shortly. You can sign in once it is active."
+              : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
           document.getElementById("login-email").value = email;
           _verifyMode("");
         } else {
