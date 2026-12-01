@@ -118,7 +118,7 @@ The **Check your inbox** screen shows the text "We sent a verification link to",
 
 1. Open the verification email from the planner.
 2. Click the link in the email. The link opens the planner in a new browser tab.
-3. Wait while the planner shows "Verifying your email…".
+3. Wait while the planner verifies your email.
 4. Make sure that the planner shows "Email verified! Signing you in…".
 
 The planner then signs you in automatically in that tab and shows the setup screen. You do not enter your password again in that tab.
@@ -198,7 +198,8 @@ If the server refuses the sign-in, the planner shows the message from the server
 | Problem | Message |
 |---|---|
 | Incorrect email or password | "Invalid credentials" |
-| Email not verified (only when email verification is on) | "Email not verified" |
+| Email not verified | "Email not verified" |
+| Email verified, activation pending | "Your account is waiting for team activation." |
 
 If the planner cannot connect to the server, it shows "Could not connect to the server. Check your internet connection and try again." See [Troubleshooting](#troubleshooting).
 

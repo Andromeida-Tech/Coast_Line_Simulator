@@ -3,8 +3,9 @@
  *
  * API contract (from backend reference):
  *   POST   /api/register/                 → 201 { message, email, [verified], [email_sent] }
- *   GET    /api/verify-email/?token=      → 200 { message, access, refresh }
- *   POST   /api/login/                    → 200 { access, refresh } | 403 { error: "Email not verified" }
+ *   GET    /api/verify-email/?token=      → 200 { message, email, verified, active, admin_notified }
+ *   POST   /api/activate-account/        → 200 { message, active }
+ *   POST   /api/login/                   → 200 { access, refresh } | 403 { error, [code: "pending_activation"] }
  *   POST   /api/resend-verification/      → 200 { message, verified } | 400 { error, [code: "verification_off"] }
  *                                            | 404 { error, code: "no_account" } | 503 { error, code: "email_failed" } | 429
  *   POST   /api/token/refresh/            → 200 { access, refresh }
@@ -299,10 +300,12 @@
   /* #screen-verify parts: "send" = Email field + Send a new link (the link
      failed), "again" = Send the email again (after register), "" = neither */
   var _verifyEmail = "";
+  var _activationToken = "";
   function _verifyMode(mode) {
     var scr = document.getElementById("screen-verify");
     _show([scr.querySelector('label[for="verify-email"]'), "verify-email", "verify-send"], mode === "send");
     _show(["verify-resend"], mode === "again");
+    _show(["verify-activate"], false);
     _setError("verify-error", "");
     document.getElementById("verify-status").textContent = "";
   }
@@ -350,15 +353,14 @@
       );
       var data = await res.json();
       if (res.ok) {
-        /* Backend returns tokens on successful verification — log straight in */
-        _accessToken = data.access;
-        _saveRefresh(data.refresh);
-        if (info) info.innerHTML = "Email verified! Signing you in…";
+        document.getElementById("verify-title").textContent = "Email verified";
+        document.getElementById("login-email").value = data.email || "";
+        if (info) {
+          info.textContent = data.admin_notified
+            ? "Your account has been created. Our team will activate your account shortly. You can sign in once it is active."
+            : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
+        }
         window.history.replaceState({}, "", window.location.pathname);
-        setTimeout(async function () {
-          var email = await _fetchCurrentUserEmail();
-          _onLoginSuccess(email);
-        }, 800);
       } else {
         if (info) {
           info.textContent = "❌ " + (data.error || data.detail || "Verification failed.");
@@ -372,6 +374,21 @@
     } catch (_) {
       if (info) info.textContent = "Network error. Try again.";
     }
+    return true;
+  }
+
+  function _handleActivationRedirect() {
+    var params = new URLSearchParams(window.location.search);
+    var token = params.get("activate");
+    if (!token) return false;
+
+    _activationToken = token;
+    _showScreen("verify");
+    _verifyMode("");
+    document.getElementById("verify-title").textContent = "Activate account";
+    document.getElementById("verify-info").textContent =
+      "A verified account is waiting for activation. Select Activate account to allow this user to sign in.";
+    _show(["verify-activate"], true);
     return true;
   }
 
@@ -893,9 +910,10 @@
         var title = document.getElementById("verify-title");
         var info  = document.getElementById("verify-info");
         if (data.verified) {
-          /* Email verification is disabled on the server: account is ready */
           title.textContent = "Account created";
-          info.textContent = "Your account is ready. You can sign in now.";
+          info.textContent = data.admin_notified
+            ? "Your email is verified. Our team will activate your account shortly. You can sign in once it is active."
+            : "Your email is verified, but our team could not be notified. Please contact support to complete account activation.";
           document.getElementById("login-email").value = email;
           _verifyMode("");
         } else {
@@ -935,6 +953,38 @@
     });
     document.getElementById("go-login-from-verify").addEventListener("click", function () {
       _showScreen("login");
+    });
+    document.getElementById("verify-activate").addEventListener("click", async function () {
+      var btn = this;
+      if (btn.disabled || !_activationToken) return;
+      _setError("verify-error", "");
+      _setLoading("verify-activate", true);
+      var res, data;
+      try {
+        res = await fetch(API_BASE + "/api/activate-account/", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token: _activationToken }),
+        });
+        data = await _json(res);
+      } catch (_) {
+        _setError("verify-error", NO_CONNECTION);
+        _setLoading("verify-activate", false);
+        return;
+      }
+      _setLoading("verify-activate", false);
+      if (!data) {
+        _setError("verify-error", _badReply(res).error);
+      } else if (!res.ok) {
+        _setError("verify-error", data.error || data.detail || _flattenErrors(data));
+      } else {
+        _activationToken = "";
+        document.getElementById("verify-title").textContent = "Account activated";
+        document.getElementById("verify-info").textContent =
+          data.message || "Account activated. The user can now sign in.";
+        _show(["verify-activate"], false);
+        window.history.replaceState({}, "", window.location.pathname);
+      }
     });
     document.getElementById("verify-resend").addEventListener("click", function () {
       _verifyResend("verify-resend", _verifyEmail);
@@ -1013,7 +1063,10 @@
     /* 1a. Password reset link: /?reset=<token> */
     if (_handleResetRedirect()) return;
 
-    /* 1b. Handle /index.html?token=... verification redirect */
+    /* 1b. Admin activation link: /?activate=<signed token> */
+    if (_handleActivationRedirect()) return;
+
+    /* 1c. Handle /index.html?token=... verification redirect */
     var handled = await _handleVerifyRedirect();
     if (handled) return;
 
