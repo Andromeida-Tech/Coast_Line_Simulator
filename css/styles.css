@@ -456,6 +456,24 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 .auth-box > .auth-error + .auth-label, .auth-box > .auth-error + .auth-row .auth-label { margin-top: 0; }
 .auth-box .auth-row { display: flex; gap: 10px; }
 .auth-box .auth-row > div { flex: 1; }
+.phone-input-wrap {
+  display: flex; align-items: center;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden;
+}
+.phone-input-wrap:focus-within { border-color: var(--accent); }
+.phone-input-wrap > span {
+  flex: 0 0 auto; min-width: 48px; padding: 7px 8px;
+  border-right: 1px solid var(--border); color: var(--fg2);
+  font: 600 13px var(--font); text-align: center;
+}
+.phone-input-wrap .auth-input {
+  border: 0; border-radius: 0;
+  min-width: 0;
+}
+.phone-input-wrap .auth-input:focus { border: 0; }
+.auth-input[type="tel"] { appearance: textfield; }
+#login-resend-btn { margin-top: 8px; }
 .auth-input {
   width: 100%; box-sizing: border-box;
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;

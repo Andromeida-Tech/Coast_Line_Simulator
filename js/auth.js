@@ -26,6 +26,62 @@
   /* ── Config ────────────────────────────────────────────────── */
   var API_BASE = "https://coast-line-simulator-backend.onrender.com";   // ← set your Render URL here
 
+  var _COUNTRIES = [
+    ["India", "+91"], ["Afghanistan", "+93"], ["Albania", "+355"], ["Algeria", "+213"],
+    ["Argentina", "+54"], ["Australia", "+61"], ["Austria", "+43"], ["Bahrain", "+973"],
+    ["Bangladesh", "+880"], ["Belgium", "+32"], ["Bhutan", "+975"], ["Brazil", "+55"],
+    ["Cambodia", "+855"], ["Canada", "+1"], ["Chile", "+56"], ["China", "+86"],
+    ["Colombia", "+57"], ["Costa Rica", "+506"], ["Croatia", "+385"], ["Cyprus", "+357"],
+    ["Czech Republic", "+420"], ["Denmark", "+45"], ["Egypt", "+20"], ["Estonia", "+372"],
+    ["Ethiopia", "+251"], ["Finland", "+358"], ["France", "+33"], ["Germany", "+49"],
+    ["Ghana", "+233"], ["Greece", "+30"], ["Hong Kong", "+852"], ["Hungary", "+36"],
+    ["Iceland", "+354"], ["Indonesia", "+62"], ["Iran", "+98"], ["Iraq", "+964"],
+    ["Ireland", "+353"], ["Israel", "+972"], ["Italy", "+39"], ["Japan", "+81"],
+    ["Jordan", "+962"], ["Kenya", "+254"], ["Kuwait", "+965"], ["Lebanon", "+961"],
+    ["Malaysia", "+60"], ["Maldives", "+960"], ["Mauritius", "+230"], ["Mexico", "+52"],
+    ["Morocco", "+212"], ["Myanmar", "+95"], ["Nepal", "+977"], ["Netherlands", "+31"],
+    ["New Zealand", "+64"], ["Nigeria", "+234"], ["Norway", "+47"], ["Oman", "+968"],
+    ["Pakistan", "+92"], ["Philippines", "+63"], ["Poland", "+48"], ["Portugal", "+351"],
+    ["Qatar", "+974"], ["Romania", "+40"], ["Russia", "+7"], ["Saudi Arabia", "+966"],
+    ["Singapore", "+65"], ["South Africa", "+27"], ["South Korea", "+82"], ["Spain", "+34"],
+    ["Sri Lanka", "+94"], ["Sweden", "+46"], ["Switzerland", "+41"], ["Taiwan", "+886"],
+    ["Thailand", "+66"], ["Turkey", "+90"], ["Ukraine", "+380"], ["United Arab Emirates", "+971"],
+    ["United Kingdom", "+44"], ["United States", "+1"], ["Vietnam", "+84"]
+  ];
+
+  function _setupCountryPhone() {
+    var select = document.getElementById("reg-country");
+    var code = document.getElementById("reg-phone-code");
+    if (!select || !code) return;
+
+    select.innerHTML = "";
+    _COUNTRIES.forEach(function (country) {
+      var option = document.createElement("option");
+      option.value = country[0];
+      option.dataset.code = country[1];
+      option.textContent = country[0] + " (" + country[1] + ")";
+      option.selected = country[0] === "India";
+      select.appendChild(option);
+    });
+    code.textContent = "+91";
+
+    select.addEventListener("change", function () {
+      var selected = select.options[select.selectedIndex];
+      code.textContent = selected ? (selected.dataset.code || "") : "";
+      document.getElementById("reg-phone").focus();
+    });
+  }
+
+  function _fullPhoneNumber() {
+    var phone = document.getElementById("reg-phone").value.trim();
+    if (!phone) return "";
+    var code = document.getElementById("reg-phone-code").textContent.trim();
+    var normalized = phone.replace(/[\s()-]/g, "");
+    if (normalized.startsWith("+")) return normalized;
+    if (normalized.startsWith("00")) return "+" + normalized.slice(2);
+    return code + normalized.replace(/^0+/, "");
+  }
+
   /* ── Token state (access token lives only in memory) ───────── */
   var _accessToken = null;
 
@@ -297,7 +353,7 @@
         /* Backend returns tokens on successful verification — log straight in */
         _accessToken = data.access;
         _saveRefresh(data.refresh);
-        if (info) info.innerHTML = "✅ Email verified! Signing you in…";
+        if (info) info.innerHTML = "Email verified! Signing you in…";
         window.history.replaceState({}, "", window.location.pathname);
         setTimeout(async function () {
           var email = await _fetchCurrentUserEmail();
@@ -751,6 +807,7 @@
 
   /* ── Wire DOM events ───────────────────────────────────────── */
   function _wireEvents() {
+    _setupCountryPhone();
 
     /* ---- Login ---- */
     document.getElementById("login-btn").addEventListener("click", async function () {
@@ -811,7 +868,7 @@
       var firstName = document.getElementById("reg-first").value.trim();
       var lastName  = document.getElementById("reg-last").value.trim();
       var org       = document.getElementById("reg-org").value.trim();
-      var phone     = document.getElementById("reg-phone").value.trim();
+      var phone     = _fullPhoneNumber();
       var country   = document.getElementById("reg-country").value.trim();
       _setError("register-error", "");
       if (!email || !password || !firstName || !lastName || !country) {
@@ -837,12 +894,12 @@
         var info  = document.getElementById("verify-info");
         if (data.verified) {
           /* Email verification is disabled on the server: account is ready */
-          title.textContent = "✅ Account created";
+          title.textContent = "Account created";
           info.textContent = "Your account is ready. You can sign in now.";
           document.getElementById("login-email").value = email;
           _verifyMode("");
         } else {
-          title.textContent = "✉️ Check your inbox";
+          title.textContent = "Check your inbox";
           if (data.email_sent === false) {
             /* the account exists but the server could not send the email */
             info.textContent = data.message ||
