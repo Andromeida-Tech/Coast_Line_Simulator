@@ -152,10 +152,10 @@ To go to the sign-in screen, select **Go to sign in**.
 
 **From the sign-in screen:**
 
-If your email is not verified, the sign-in screen shows "Email not verified". It also shows the **Send a new verification link** button under the message.
+If your email is not verified, the sign-in screen shows "Email not verified". It also shows the **Verify your account** button above the **Sign in** button.
 
 1. Make sure that the **Email** field shows the email of your account.
-2. Select **Send a new verification link**.
+2. Select **Verify your account**.
 3. Make sure that the planner shows "We sent a new verification link to" and your email address.
 4. Open the new verification email.
 5. Click the link in the email.

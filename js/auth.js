@@ -169,7 +169,7 @@
     if (!el) return;
     el.textContent = msg || "";
     el.classList.toggle("visible", !!msg);
-    /* "Send a new verification link" belongs to the sign-in error */
+    /* "Verify your account" belongs to the sign-in error */
     if (elId === "login-error" && !msg) {
       var rs = document.getElementById("login-resend");
       if (rs) rs.hidden = true;
@@ -841,7 +841,7 @@
       }
     });
 
-    /* ---- Sign-in: Send a new verification link (email from the Email field) ---- */
+    /* ---- Sign-in: Verify the account (email from the Email field) ---- */
     document.getElementById("login-resend-btn").addEventListener("click", async function () {
       var btn = this;
       if (btn.disabled) return;
