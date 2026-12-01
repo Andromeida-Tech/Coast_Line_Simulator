@@ -215,7 +215,7 @@
     _showScreen("login");
   }
 
-  /* ── Resend the verification email ─────────────────────────── */
+  /* ── Resend the verification email update ─────────────────────────── */
   /* POST /api/resend-verification/ → { ok, text }: text is the server's
      message (ok) or the error to show. */
   async function _resendVerification(email) {
