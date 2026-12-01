@@ -264,6 +264,20 @@
   }
 
   /* ── Verification redirect handler ────────────────────────── */
+  async function _fetchCurrentUserEmail() {
+    if (!_accessToken) return "";
+    try {
+      var res = await fetch(API_BASE + "/api/me/", {
+        headers: { Authorization: "Bearer " + _accessToken },
+      });
+      if (!res.ok) return "";
+      var user = await res.json();
+      return user.email || "";
+    } catch (_) {
+      return "";
+    }
+  }
+
   async function _handleVerifyRedirect() {
     var params = new URLSearchParams(window.location.search);
     var token = params.get("token");
@@ -285,7 +299,10 @@
         _saveRefresh(data.refresh);
         if (info) info.innerHTML = "✅ Email verified! Signing you in…";
         window.history.replaceState({}, "", window.location.pathname);
-        setTimeout(function () { _onLoginSuccess(null); }, 800);
+        setTimeout(async function () {
+          var email = await _fetchCurrentUserEmail();
+          _onLoginSuccess(email);
+        }, 800);
       } else {
         if (info) {
           info.textContent = "❌ " + (data.error || data.detail || "Verification failed.");
@@ -947,15 +964,10 @@
     var restored = await _tryRefresh();
     if (restored) {
       /* Fetch user email for the pill */
-      try {
-        var res = await fetch(API_BASE + "/api/me/", {
-          headers: { Authorization: "Bearer " + _accessToken },
-        });
-        if (res.ok) {
-          var user = await res.json();
-          document.getElementById("user-email").textContent = user.email || "";
-        }
-      } catch (_) {}
+      var restoredEmail = await _fetchCurrentUserEmail();
+      if (restoredEmail) {
+        document.getElementById("user-email").textContent = restoredEmail;
+      }
 
       // _showScreen("app");
       // document.dispatchEvent(new CustomEvent("mbes:auth:ready"));
