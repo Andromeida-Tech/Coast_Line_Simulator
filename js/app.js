@@ -716,7 +716,6 @@ function hint3d() { return coarse3d.matches ? "drag to rotate, pinch to zoom" : 
 function request3d() { if ($("v3d").hidden || v3.queued) return; v3.queued = true; requestAnimationFrame(draw3d); }
 function open3d(on) { $("v3d").hidden = !on; var b = $("btn-3d"); b.setAttribute("aria-pressed", String(on)); b.title = on ? "Hide the 3D patch view" : "3D patch view"; placeLegend(); if (on) request3d(); }
 function set3dMode(m) { v3.mode = m; $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole"); request3d(); }
-function rgbOf(s) { var m = s.match(/\d+/g); return [+m[0], +m[1], +m[2]]; }
 var LX = -0.45, LY = -0.35, LZ = 0.82;
 function shadeOf(a, b, c, d) {   // quad a,b,c,d (world xyz arrays) -> lambert 0..1
   var ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - b[0], vy = d[1] - b[1], vz = d[2] - b[2];
@@ -724,6 +723,77 @@ function shadeOf(a, b, c, d) {   // quad a,b,c,d (world xyz arrays) -> lambert 0
   if (nz < 0) { nx = -nx; ny = -ny; nz = -nz; }
   return Math.max(0, (nx * LX + ny * LY + nz * LZ) / l);
 }
+
+/* Clip a footprint in terrain-grid coordinates to one side of an edge. */
+function clipSwath(poly, nx, ny, edge) {
+  if (!poly.length) return poly;
+  var clipped = [], prev = poly[poly.length - 1], a = prev[0] * nx + prev[1] * ny - edge;
+  for (var p = 0; p < poly.length; p++) {
+    var next = poly[p], b = next[0] * nx + next[1] * ny - edge;
+    if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+      var t = a / (a - b);
+      clipped.push([prev[0] + (next[0] - prev[0]) * t, prev[1] + (next[1] - prev[1]) * t]);
+    }
+    if (b >= 0) clipped.push(next);
+    prev = next; a = b;
+  }
+  return clipped;
+}
+
+function swathTiles(samples, count, centre, mx, my, cell, n) {
+  var tiles = new Array(n * n), mid = n / 2;
+  for (var s = 0; s < count; s++) {
+    var q = samples[s];
+    if (q.sp.kind !== "ok") continue;
+    var end = q;
+    /* Consecutive samples with the same width and heading form one rectangle. */
+    while (s + 1 < count) {
+      var next = samples[s + 1];
+      if (next.sp.kind !== "ok" || next.sp.swathHalf !== q.sp.swathHalf || next.nx !== q.nx || next.ny !== q.ny ||
+          next.x1 !== end.x2 || next.y1 !== end.y2) break;
+      end = next;
+      s++;
+    }
+    var x0 = (q.x1 - centre[0]) * mx + mid, y0 = (q.y1 - centre[1]) * my + mid;
+    var x1 = (end.x2 - centre[0]) * mx + mid, y1 = (end.y2 - centre[1]) * my + mid;
+    var dx = q.nx * q.sp.swathHalf / cell, dy = q.ny * q.sp.swathHalf / cell;
+    var i0 = Math.max(0, Math.floor(Math.min(x0, x1) - Math.abs(dx)));
+    var i1 = Math.min(n - 1, Math.floor(Math.max(x0, x1) + Math.abs(dx)));
+    var j0 = Math.max(0, Math.floor(Math.min(y0, y1) - Math.abs(dy)));
+    var j1 = Math.min(n - 1, Math.floor(Math.max(y0, y1) + Math.abs(dy)));
+    if (i0 > i1 || j0 > j1) continue;
+    var footprint = [[x0 + dx, y0 + dy], [x1 + dx, y1 + dy], [x1 - dx, y1 - dy], [x0 - dx, y0 - dy]];
+    for (var j = j0; j <= j1; j++) {
+      var row = clipSwath(clipSwath(footprint, 0, 1, j), 0, -1, -j - 1);
+      for (var i = i0; i <= i1; i++) {
+        var tile = clipSwath(clipSwath(row, 1, 0, i), -1, 0, -i - 1);
+        if (tile.length < 3) continue;
+        var k = j * n + i;
+        (tiles[k] || (tiles[k] = [])).push(tile);
+      }
+    }
+  }
+  return tiles;
+}
+
+/* In screen space, follow the depth gradient of the projected terrain face. */
+function swathFill(ctx, face, lo, hi) {
+  var a = face.vertices[0], b = face.vertices[1], c = face.vertices[2];
+  var ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - a[0], vy = c[1] - a[1];
+  var du = b[2] - a[2], dv = c[2] - a[2], det = ux * vy - uy * vx;
+  if (Math.abs(det) < 1e-6 || face.hi - face.lo < 0.01) return heatCss((face.lo + face.hi) / 2, lo, hi);
+  var gx = (du * vy - dv * uy) / det, gy = (dv * ux - du * vx) / det;
+  var length2 = gx * gx + gy * gy, first = (face.lo - a[2]) / length2, last = (face.hi - a[2]) / length2;
+  var fill = ctx.createLinearGradient(a[0] + gx * first, a[1] + gy * first, a[0] + gx * last, a[1] + gy * last);
+  fill.addColorStop(0, heatCss(face.lo, lo, hi));
+  for (var p = 1; p < PLASMA.length - 1; p++) {
+    var depth = lo + (hi - lo) * p / (PLASMA.length - 1);
+    if (depth > face.lo && depth < face.hi) fill.addColorStop((depth - face.lo) / (face.hi - face.lo), heatCss(depth, lo, hi));
+  }
+  fill.addColorStop(1, heatCss(face.hi, lo, hi));
+  return fill;
+}
+
 function draw3d() {
   v3.queued = false;
   if (!grid || $("v3d").hidden) return;
@@ -750,18 +820,24 @@ function draw3d() {
     if (!nL[k]) { if (nD[k] < dmin) dmin = nD[k]; if (nD[k] > dmax) dmax = nD[k]; }
   }
 
-  /* covered ribbon (samples already surveyed) + planned remainder */
-  var cm = mp(lon0, lat0), pxHalf = half / MPP * 1.05, S = route.samples, covIdx = [], planIdx = [];
-  for (i = 0; i < route.n; i++) { var q = S[i]; if (Math.abs(q.x1 - cm[0]) <= pxHalf && Math.abs(q.y1 - cm[1]) <= pxHalf) (i < nDone ? covIdx : planIdx).push(i); }
-  var stride = Math.max(1, Math.ceil(covIdx.length / 700)), rib = [], widen = 1;
-  function ribPoint(sIdx) {
-    var q = S[sIdx], p = posAt((q.s0 + q.s1) / 2), xm = (p.lon - lon0) * kx0, ym = (p.lat - lat0) * ky0, wd = Math.max(q.sp.swathHalf, 0.015 * span), o = { i: sIdx, x: [], y: [], d: [], k: q.sp.kind, col: q.col, wd: wd };
-    [-wd, 0, wd].forEach(function (off) { var x = xm + off * p.nE, y = ym + off * p.nN, d = seabedAt(lon0 + x / kx0, lat0 + y / ky0); o.x.push(x); o.y.push(y); o.d.push(d); if (d < dmin) dmin = d; if (d > dmax) dmax = d; });
-    return o;
+  var cell = span / N;
+  function faceDepth(col, row, u, v) {
+    var k = row * M + col, a = nD[k], c = nD[k + M + 1];
+    var mid = u >= v ? nD[k + 1] : nD[k + M];
+    return a * (1 - Math.max(u, v)) + mid * Math.abs(u - v) + c * Math.min(u, v);
   }
-  for (i = 0; i < covIdx.length; i += stride) rib.push(ribPoint(covIdx[i]));
+  function meshDepth(x, y) {
+    var gx = (x + half) / cell, gy = (y + half) / cell;
+    if (gx < 0 || gx > N || gy < 0 || gy > N) return seabedAt(lon0 + x / kx0, lat0 + y / ky0);
+    var col = Math.min(N - 1, Math.floor(gx)), row = Math.min(N - 1, Math.floor(gy));
+    return faceDepth(col, row, gx - col, gy - row);
+  }
+
+  var cm = mp(lon0, lat0), pxHalf = half / MPP * 1.05, S = route.samples, planIdx = [];
+  var covered = swathTiles(S, nDone, cm, kx0 / (KX * SCALE * cell), -ky0 / (SCALE * cell), cell, N);
+  for (i = nDone; i < route.n; i++) { var q = S[i]; if (Math.abs(q.x1 - cm[0]) <= pxHalf && Math.abs(q.y1 - cm[1]) <= pxHalf) planIdx.push(i); }
   var plan = [], pstride = Math.max(1, Math.ceil(planIdx.length / 300));
-  for (i = 0; i < planIdx.length; i += pstride) { var qq = S[planIdx[i]], pp = posAt((qq.s0 + qq.s1) / 2), px_ = (pp.lon - lon0) * kx0, py_ = (pp.lat - lat0) * ky0; plan.push([px_, py_, seabedAt(pp.lon, pp.lat)]); }
+  for (i = 0; i < planIdx.length; i += pstride) { var qq = S[planIdx[i]], pp = posAt((qq.s0 + qq.s1) / 2), px_ = (pp.lon - lon0) * kx0, py_ = (pp.lat - lat0) * ky0; plan.push([px_, py_, meshDepth(px_, py_)]); }
   if (dmin > dmax) { dmin = 0; dmax = 1; }
   var veIn = parseFloat($("inp-ve").value), VE = isFinite(veIn) && veIn > 0 ? veIn : clamp(0.16 * span / Math.max(dmax - dmin, 3), 1, 150);
   function zOf(d) { return -(d - dmin) * VE; }
@@ -774,19 +850,54 @@ function draw3d() {
   var o3 = [0, 0, 0];
   function P(x, y, z) { var dx = x - camx, dy = y - camy, dz = z - camz, dd = dx * fx + dy * fy + dz * fz; if (dd < 1) dd = 1; o3[0] = w / 2 + focal * (dx * rx + dy * ry) / dd; o3[1] = h * 0.54 - focal * (dx * ux + dy * uy + dz * uz) / dd; o3[2] = dd; return o3; }
 
-  var t = th(), cShallow = hex(SEA.dark[2]), cDeep = hex(SEA.dark[7]), cLand = [86, 94, 98], Q = [];
+  var cShallow = hex(SEA.dark[2]), cDeep = hex(SEA.dark[7]), cLand = [86, 94, 98], Q = [];
+  var heatLo = Infinity, heatHi = -Infinity;
   var sx = new Float32Array(M * M), sy = new Float32Array(M * M), sz = new Float32Array(M * M), wz = new Float32Array(M * M);
   for (j = 0; j <= N; j++) for (i = 0; i <= N; i++) { var kk = j * M + i; wz[kk] = zOf(nD[kk]); P(nX[kk], nY[kk], wz[kk]); sx[kk] = o3[0]; sy[kk] = o3[1]; sz[kk] = o3[2]; }
   function W(kk) { return [nX[kk], nY[kk], wz[kk]]; }
+  function projectSwath(polys, col, row, side, a, b, c) {
+    var face = { vertices: [a, b, c].map(function (k) { return [sx[k], sy[k], nD[k]]; }), polys: [], lo: Infinity, hi: -Infinity };
+    polys.forEach(function (poly) {
+      var clipped = clipSwath(poly, side, -side, side * (col - row));
+      if (clipped.length < 3) return;
+      var projected = clipped.map(function (p) {
+        var depth = faceDepth(col, row, p[0] - col, p[1] - row);
+        face.lo = Math.min(face.lo, depth); face.hi = Math.max(face.hi, depth);
+        P(p[0] * cell - half, p[1] * cell - half, zOf(depth));
+        return [o3[0], o3[1]];
+      });
+      face.polys.push(projected);
+    });
+    if (!face.polys.length) return null;
+    heatLo = Math.min(heatLo, face.lo); heatHi = Math.max(heatHi, face.hi);
+    return face;
+  }
   for (j = 0; j < N; j++) for (i = 0; i < N; i++) {
     var a = j * M + i, b = a + 1, c = a + M + 1, d2 = a + M, land = nL[a] + nL[b] + nL[c] + nL[d2] >= 2;
     var sh = shadeOf(W(a), W(b), W(c), W(d2)), f = 0.5 + 0.6 * sh, base;
     if (land) base = cLand; else { var u = (dmax > dmin) ? clamp(((nD[a] + nD[b] + nD[c] + nD[d2]) / 4 - dmin) / (dmax - dmin), 0, 1) : 0.5; base = mix(cShallow, cDeep, u); }
-    Q.push({ s: [sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], sx[d2], sy[d2]], z: (sz[a] + sz[b] + sz[c] + sz[d2]) / 4, c: "rgb(" + Math.min(255, base[0] * f | 0) + "," + Math.min(255, base[1] * f | 0) + "," + Math.min(255, base[2] * f | 0) + ")" });
+    var footprints = !land && covered[j * N + i];
+    var swath = footprints ? [projectSwath(footprints, i, j, 1, a, b, c), projectSwath(footprints, i, j, -1, a, c, d2)] : null;
+    Q.push({ s: [sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], sx[d2], sy[d2]], z: (sz[a] + sz[b] + sz[c] + sz[d2]) / 4, c: "rgb(" + Math.min(255, base[0] * f | 0) + "," + Math.min(255, base[1] * f | 0) + "," + Math.min(255, base[2] * f | 0) + ")", swath: swath });
   }
   Q.sort(function (m, n) { return n.z - m.z; });
   function fillQ(q) { var s = q.s; ctx.fillStyle = q.c; ctx.strokeStyle = q.c; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); ctx.lineTo(s[4], s[5]); ctx.lineTo(s[6], s[7]); ctx.closePath(); ctx.fill(); ctx.stroke(); }
-  Q.forEach(fillQ);
+  Q.forEach(function (q) {
+    fillQ(q);
+    if (!q.swath) return;
+    /* Paint coverage with its terrain tile so nearer terrain hides both. */
+    q.swath.forEach(function (face) {
+      if (!face) return;
+      ctx.fillStyle = swathFill(ctx, face, heatLo, heatHi);
+      ctx.beginPath();
+      face.polys.forEach(function (poly) {
+        ctx.moveTo(poly[0][0], poly[0][1]);
+        for (var p = 1; p < poly.length; p++) ctx.lineTo(poly[p][0], poly[p][1]);
+        ctx.closePath();
+      });
+      ctx.fill();
+    });
+  });
 
   /* sea-surface frame, drawn thin, for scale */
   var corners = [[-half, -half], [half, -half], [half, half], [-half, half]], cs = corners.map(function (p) { P(p[0], p[1], zOf(dmin) + 0); return [o3[0], o3[1]]; });
@@ -799,25 +910,10 @@ function draw3d() {
     ctx.stroke(); ctx.setLineDash([]);
   }
 
-  /* surveyed ribbon in heat colours */
-  var RQ = [];
-  for (var r = 0; r + 1 < rib.length; r++) {
-    var A = rib[r], B = rib[r + 1]; if (B.i - A.i > stride * 2) continue;
-    var kind = B.k, rgb = kind === "ok" ? rgbOf(B.col) : (kind === "below" ? hex(COL_BELOW) : hex(COL_RANGE));
-    for (var side = 0; side < 2; side++) {
-      var c0 = side, c1 = side + 1, pa = [A.x[c0], A.y[c0], zOf(A.d[c0])], pb = [B.x[c0], B.y[c0], zOf(B.d[c0])], pc = [B.x[c1], B.y[c1], zOf(B.d[c1])], pd_ = [A.x[c1], A.y[c1], zOf(A.d[c1])];
-      var f2 = Math.min(1.12, 0.78 + 0.4 * shadeOf(pa, pb, pc, pd_)), s2 = [];
-      [pa, pb, pc, pd_].forEach(function (p) { P(p[0], p[1], p[2]); s2.push(o3[0], o3[1]); });
-      RQ.push({ s: s2, z: o3[2], c: "rgb(" + Math.min(255, rgb[0] * f2 | 0) + "," + Math.min(255, rgb[1] * f2 | 0) + "," + Math.min(255, rgb[2] * f2 | 0) + ")" });
-    }
-  }
-  RQ.sort(function (m, n) { return n.z - m.z; }); RQ.forEach(fillQ);
-
   /* vehicle, sonar fan, drop line */
-  var xv = (vp.lon - lon0) * kx0, yv = (vp.lat - lat0) * ky0, dv = seabedAt(vp.lon, vp.lat), sp = sonar(dv, vd, vehicleSpeed()), zv = zOf(vd), zs = zOf(dv);
+  var xv = (vp.lon - lon0) * kx0, yv = (vp.lat - lat0) * ky0, dv = seabedAt(vp.lon, vp.lat), sp = sonar(dv, vd, vehicleSpeed()), zv = zOf(vd), zs = zOf(meshDepth(xv, yv));
   if (sp.kind === "ok") {
-    var wdv = Math.max(sp.swathHalf, 0.015 * span); widen = wdv / sp.swathHalf;
-    var el_ = [-wdv, wdv].map(function (off) { var x = xv + off * vp.nE, y = yv + off * vp.nN; return [x, y, zOf(seabedAt(lon0 + x / kx0, lat0 + y / ky0))]; });
+    var el_ = [-sp.swathHalf, sp.swathHalf].map(function (off) { var x = xv + off * vp.nE, y = yv + off * vp.nN; return [x, y, zOf(meshDepth(x, y))]; });
     P(xv, yv, zv); var vs = [o3[0], o3[1]]; P(el_[0][0], el_[0][1], el_[0][2]); var l1 = [o3[0], o3[1]]; P(el_[1][0], el_[1][1], el_[1][2]); var l2 = [o3[0], o3[1]];
     ctx.fillStyle = "rgba(0,212,170,0.28)"; ctx.strokeStyle = "rgba(0,212,170,0.95)"; ctx.lineWidth = 1.2;
     ctx.beginPath(); ctx.moveTo(vs[0], vs[1]); ctx.lineTo(l1[0], l1[1]); ctx.lineTo(l2[0], l2[1]); ctx.closePath(); ctx.fill(); ctx.stroke();
@@ -839,7 +935,21 @@ function draw3d() {
   ctx.strokeStyle = "#e6f1f7"; ctx.fillStyle = "#e6f1f7"; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(cx0, cy0); ctx.lineTo(cx0 + 18 * ry / nl, cy0 - 18 * uy / nl); ctx.stroke();
   ctx.textAlign = "center"; ctx.fillText("N", cx0 + 28 * ry / nl, cy0 - 28 * uy / nl + 3);
 
-  lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m" + (widen > 1.2 ? " · strip drawn ×" + widen.toFixed(0) + " wider than the real swath" : "") + " · " + hint3d();
+  if (heatLo <= heatHi) {
+    var key = heatCss((heatLo + heatHi) / 2, heatLo, heatHi);
+    if (heatHi - heatLo >= 0.01) {
+      key = ctx.createLinearGradient(12, 0, 112, 0);
+      for (i = 0; i < PLASMA.length; i++) key.addColorStop(i / (PLASMA.length - 1), heatCss(i, 0, PLASMA.length - 1));
+    }
+    var offset = heatMode === "alt" ? vd : 0;
+    var minLabel = +(heatLo - offset).toFixed(1), maxLabel = +(heatHi - offset).toFixed(1);
+    ctx.fillStyle = "rgba(6,13,22,0.85)"; ctx.fillRect(6, 6, 134, 49);
+    ctx.fillStyle = key; ctx.fillRect(12, 24, 100, 5);
+    ctx.fillStyle = "#e6f1f7"; ctx.textAlign = "left";
+    ctx.fillText(heatMode === "alt" ? "Swath altitude" : "Swath depth", 12, 19);
+    ctx.fillText((minLabel === maxLabel ? minLabel : minLabel + "–" + maxLabel) + " m", 12, 44);
+  }
+  lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m · " + hint3d();
   lab.title = lab.textContent;
 }
 /* one finger or the mouse rotates; two fingers pinch to zoom */
@@ -1722,7 +1832,7 @@ function setLayer(l) {
 }
 function setHeat(m) {
   heatMode = m; $("btn-heat-depth").setAttribute("aria-pressed", m === "depth"); $("btn-heat-alt").setAttribute("aria-pressed", m === "alt");
-  recolor(); drawProfile(); requestDraw();
+  recolor(); drawProfile(); requestDraw(); request3d();
 }
 $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); else startSim(); });
 $("btn-inst").addEventListener("click", instant);
