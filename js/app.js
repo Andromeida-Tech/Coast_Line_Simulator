@@ -126,7 +126,6 @@ function fmtTime(s) {
   if (s < 3600) return Math.floor(s / 60) + " m " + Math.round(s % 60) + " s";
   return Math.floor(s / 3600) + " h " + Math.round((s % 3600) / 60) + " m";
 }
-function kmf(v) { return v < 10 ? v.toFixed(1) : String(Math.round(v)); }
 function niceNum(m) {
   var p = Math.pow(10, Math.floor(Math.log(m) / Math.LN10)), f = m / p;
   return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
@@ -283,12 +282,19 @@ function buildBase() {
 }
 
 /* ---------- Route, samples, heat ---------- */
-function posAt(s) {
-  var segs = route.segs, i = segs.length - 1;
-  while (i > 0 && s < segs[i].cum) i--;
-  var g = segs[i], t = clamp((s - g.cum) / g.len, 0, 1);
+function posAt(s, segment) {
+  var segs = route.segs, g = segment;
+  if (!g) {
+    var lo = 0, hi = segs.length;
+    while (lo + 1 < hi) {
+      var mid = (lo + hi) >>> 1;
+      if (segs[mid].cum <= s) lo = mid; else hi = mid;
+    }
+    g = segs[lo];
+  }
+  var t = clamp((s - g.cum) / g.len, 0, 1);
   var lon = g.lon1 + (g.lon2 - g.lon1) * t, lat = g.lat1 + (g.lat2 - g.lat1) * t, m = mp(lon, lat);
-  return { lon: lon, lat: lat, mx: m[0], my: m[1], ux: g.fe, uy: -g.fn, nE: g.fn, nN: -g.fe };
+  return { lon: lon, lat: lat, mx: m[0], my: m[1], ux: g.fe, uy: -g.fn, nE: g.fn, nN: -g.fe, transit: g.transit };
 }
 function recolor() {
   if (!route) { updateCbar(); return; }
@@ -314,20 +320,30 @@ function buildRoute() {
       var a = waypoints[i], b = waypoints[i + 1];
       var kx = 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), ky = 110570;
       var e = (b.lon - a.lon) * kx, nn = (b.lat - a.lat) * ky, len = Math.sqrt(e * e + nn * nn);
-      if (len < 1) continue;
-      segs.push({ lon1: a.lon, lat1: a.lat, lon2: b.lon, lat2: b.lat, len: len, cum: cum, fe: e / len, fn: nn / len }); cum += len;
+      if (len < (b.transit ? 0.001 : 1)) continue;
+      segs.push({ lon1: a.lon, lat1: a.lat, lon2: b.lon, lat2: b.lat, len: len, cum: cum, fe: e / len, fn: nn / len, transit: !!b.transit }); cum += len;
     }
     if (segs.length) {
-      var total = cum, step = Math.max(5, total / MAX_SAMPLES), n = Math.ceil(total / step), vd = vehicleDepth(), speed = vehicleSpeed();
-      route = { segs: segs, total: total, step: step, n: n, samples: [], cumArea: new Float64Array(n + 1), okLen: 0, belowLen: 0, rangeLen: 0, maxSeabed: 0 };
-      for (i = 0; i < n; i++) {
-        var s0 = i * step, s1 = Math.min(total, (i + 1) * step), p0 = posAt(s0), p1 = posAt(s1), pm = posAt((s0 + s1) / 2);
-        var seabed = seabedAt(pm.lon, pm.lat), sp = sonar(seabed, vd, speed), L = s1 - s0;
-        route.samples.push({ s0: s0, s1: s1, x1: p0.mx, y1: p0.my, x2: p1.mx, y2: p1.my, nx: -pm.uy, ny: pm.ux, hw: sp.swathHalf / MPP, seabed: seabed, sp: sp, col: null });
-        route.cumArea[i + 1] = route.cumArea[i] + (sp.kind === "ok" ? sp.swathTotal * L : 0);
-        if (sp.kind === "ok") route.okLen += L; else if (sp.kind === "below") route.belowLen += L; else route.rangeLen += L;
-        if (seabed > route.maxSeabed) route.maxSeabed = seabed;
-      }
+      var total = cum, step = Math.max(5, total / MAX_SAMPLES), vd = vehicleDepth(), speed = vehicleSpeed();
+      route = { segs: segs, total: total, n: 0, samples: [], cumArea: [0], okLen: 0, belowLen: 0, rangeLen: 0, transitLen: 0, maxSeabed: 0 };
+      // End samples at leg boundaries so a footprint never bridges a turn or a transit.
+      segs.forEach(function (g) {
+        var count = Math.ceil(g.len / step), p0 = posAt(g.cum, g);
+        for (var j = 0; j < count; j++) {
+          var s0 = g.cum + g.len * j / count, s1 = g.cum + g.len * (j + 1) / count;
+          var p1 = posAt(s1, g), pm = posAt((s0 + s1) / 2, g), seabed = seabedAt(pm.lon, pm.lat);
+          var sp = g.transit ? { kind: "transit", swathHalf: 0 } : sonar(seabed, vd, speed), length = s1 - s0;
+          route.samples.push({ s0: s0, s1: s1, x1: p0.mx, y1: p0.my, x2: p1.mx, y2: p1.my, nx: -pm.uy, ny: pm.ux, hw: sp.swathHalf / MPP, seabed: seabed, sp: sp, col: null });
+          route.cumArea.push(route.cumArea[route.n] + (sp.kind === "ok" ? sp.swathTotal * length : 0));
+          route.n++;
+          if (g.transit) route.transitLen += length;
+          else if (sp.kind === "ok") route.okLen += length;
+          else if (sp.kind === "below") route.belowLen += length;
+          else route.rangeLen += length;
+          route.maxSeabed = Math.max(route.maxSeabed, seabed);
+          p0 = p1;
+        }
+      });
       computeHeat(); recolor();
     }
   }
@@ -386,6 +402,7 @@ function drawCov() {
   var z = view.z, ox = cssW / 2 - view.cx * z, oy = cssH / 2 - view.cy * z, S = route.samples, sx = stripX();
   for (var i = 0; i < nDone; i++) {
     var q = S[i], hw = q.hw * z * sx, x1 = q.x1 * z + ox, y1 = q.y1 * z + oy, x2 = q.x2 * z + ox, y2 = q.y2 * z + oy, pad = hw + 30;
+    if (q.sp.kind === "transit") continue;
     if ((x1 < -pad && x2 < -pad) || (x1 > cssW + pad && x2 > cssW + pad) || (y1 < -pad && y2 < -pad) || (y1 > cssH + pad && y2 > cssH + pad)) continue;
     var w = Math.max(hw, 2.5), nx = q.nx * w, ny = q.ny * w, k = q.sp.kind;
     cCov.fillStyle = k === "ok" ? q.col : (k === "below" ? COL_BELOW : COL_RANGE);
@@ -406,7 +423,7 @@ function drawUi() {
      reserved before the place names are placed. */
   function coastLabel(ct) {
     var a = mp(ct.clon, ct.clat), b = mp(ct.lon, ct.lat), pa = toScr(a[0], a[1]), pb = toScr(b[0], b[1]);
-    var text = kmf(ct.d) + " km", font = "600 11px 'Geist Mono', ui-monospace, monospace";
+    var text = fmtDist(ct.d * 1000), font = "600 11px 'Geist Mono', ui-monospace, monospace";
     c.font = font; var w = c.measureText(text).width, hw = w / 2 + 3, len = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]), x, y;
     if (len > w + 24) { x = (pa[0] + pb[0]) / 2; y = (pa[1] + pb[1]) / 2 - 7; }
     else {
@@ -415,16 +432,23 @@ function drawUi() {
       var r = Math.min(Math.abs(ux) > 1e-3 ? hw / Math.abs(ux) : 1e9, Math.abs(uy) > 1e-3 ? 8.5 / Math.abs(uy) : 1e9) + 7;
       x = clamp(pb[0] + ux * r, hw + 2, cssW - hw - 2); y = clamp(pb[1] + uy * r, 10, cssH - 10) + 4;
     }
+    if (ct.who === "crosshair" || (!onScr(x, y, 0) && onScr(pb[0], pb[1], 0))) { x = pb[0]; y = pb[1] - 18; }
+    x = clamp(x, hw + 6, cssW - hw - 6);
+    y = clamp(y, 14, cssH - 6);
     return { pa: pa, pb: pb, text: text, font: font, x: x, y: y, box: [x - hw, y - 12, x + hw, y + 5] };
   }
   var ct = coastTarget(), keep = [];
+  if (mode === "zone") {
+    $("ms-coast-distance").textContent = ct ? "Coast distance at " + ct.who + " · " + fmtDist(ct.d * 1000)
+      : (SEG && SEG.length ? "Move the pointer or crosshair to measure coast distance." : "Coast distance unavailable · no coastline in this grid.");
+  }
   if (showLabels) {
     c.font = "600 10px 'Geist Mono', ui-monospace, monospace";
     waypoints.forEach(function (w, k) {
       if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
       var q = toScr(w.mx, w.my); keep.push([q[0] - 6, q[1] - 8, q[0] + 10 + c.measureText("WP" + (k + 1)).width, q[1] + 7]);
     });
-    if (ct && ct.d > 0.05) { var cl = coastLabel(ct); keep.push(cl.box); }
+    if (ct) { var cl = coastLabel(ct); keep.push(cl.box); }
   }
   if (showLabels) {
     var placed = keep.slice(), gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
@@ -449,19 +473,39 @@ function drawUi() {
       ht(l.t, s[0] + 4, s[1] + 4, "left", "500 10.5px 'Geist Mono', ui-monospace, monospace");
     });
   }
+  if (zoneClosed && zonePlan() && depthBand && depthBand.preview) drawDepthPatches(c, ht);
   if (zone.length) {
     c.save(); c.lineWidth = 1.8; c.strokeStyle = "#00d4aa"; c.fillStyle = "rgba(0,212,170,0.12)"; c.beginPath();
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
     if (zoneClosed) { c.closePath(); c.fill(); } else if (mode === "zone" && hover) { var hm = mp(hover.lon, hover.lat), hq = toScr(hm[0], hm[1]); c.lineTo(hq[0], hq[1]); }
     c.setLineDash(zoneClosed ? [] : [5, 4]); c.stroke(); c.setLineDash([]);
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], touchUi ? (k === 0 ? 11 : 10) : (k === 0 ? 6 : 5), 0, 6.2832); c.fill(); c.stroke(); });
+    if (mode === "zone" && zoneClosed) {
+      zone.forEach(function (z, i) {
+        var end = zone[(i + 1) % zone.length], q = toScr((z.mx + end.mx) / 2, (z.my + end.my) / 2);
+        var size = touchUi ? 10 : 7;
+        c.fillStyle = "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 1.5;
+        c.fillRect(q[0] - size / 2, q[1] - size / 2, size, size);
+        c.strokeRect(q[0] - size / 2, q[1] - size / 2, size, size);
+      });
+      if (zoneEdgeDrag) {
+        var pos = toScr(zoneEdgeDrag.pointer.mx, zoneEdgeDrag.pointer.my);
+        var value = "Edge offset " + Math.abs(zoneEdgeDrag.offset).toFixed(1) + " m";
+        ht(value, clamp(pos[0], 70, cssW - 70), clamp(pos[1] - 18, 18, cssH - 16), "center", "600 12px 'Geist Mono', monospace");
+      }
+    }
     c.restore();
   }
   if (waypoints.length) {
     var mapped = route && nDone > 0;
     var dense = waypoints.length > 30; c.lineWidth = mapped || dense ? 1 : 1.6; c.strokeStyle = mapped ? "rgba(245,197,66,0.5)" : (dense ? "rgba(245,197,66,0.6)" : "rgba(245,197,66,0.95)"); c.setLineDash([6, 4]); c.beginPath();
-    waypoints.forEach(function (w, k) { p = toScr(w.mx, w.my); if (k) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
+    waypoints.forEach(function (w, k) { p = toScr(w.mx, w.my); if (k && !w.transit) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
     c.stroke(); c.setLineDash([]);
+    if (route && route.transitLen) {
+      c.strokeStyle = isDark() ? "#9acafb" : "#24527c"; c.setLineDash([2, 4]); c.beginPath();
+      waypoints.forEach(function (w, k) { p = toScr(w.mx, w.my); if (k && w.transit) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
+      c.stroke(); c.setLineDash([]);
+    }
     waypoints.forEach(function (w, k) {
       if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
       p = toScr(w.mx, w.my); c.fillStyle = "#f5c542"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2;
@@ -481,7 +525,7 @@ function drawUi() {
     c.lineWidth = 2; c.strokeStyle = "#ffffff"; c.stroke();
     c.beginPath(); c.arc(vq[0], vq[1], 1.8, 0, Math.PI * 2); c.fillStyle = "#ffffff"; c.fill();
   }
-  if (ct && ct.d > 0.05) {
+  if (ct) {
     var cl = coastLabel(ct), pa = cl.pa, pb = cl.pb;
     /* dashed: a dark under-stroke and the yellow line, same dash pattern */
     c.lineCap = "round"; c.setLineDash([7, 5]);
@@ -492,6 +536,7 @@ function drawUi() {
     c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
     ht(cl.text, cl.x, cl.y, "center", cl.font);
   }
+  if (mode === "zone") drawEdgeRuler(c, ht);
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   /* scale bar: theme ink with a halo in the map background colour, so it
      reads both over the data and over the empty surroundings */
@@ -504,13 +549,39 @@ function drawUi() {
 function drawAll() { drawQueued = false; drawBase(); drawCov(); drawUi(); }
 function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawAll); } }
 function requestUi() { if (!uiQueued) { uiQueued = true; requestAnimationFrame(function () { uiQueued = false; drawUi(); drawCoast(); }); } }
-/* target of the yellow coast line + side view: the pointer if it is on the map, otherwise the vehicle */
+/* Keep a measurement when the pointer moves from the map into the editor. */
+var firstZoneReading = null;
+function zoneProbe() {
+  if (zoneDrag >= 0 && zone[zoneDrag]) return { point: zone[zoneDrag], who: "corner " + (zoneDrag + 1) };
+  if (zoneEdgeDrag && zoneEdgeDrag.pointer) {
+    var a = zone[zoneEdgeDrag.edge], b = zone[(zoneEdgeDrag.edge + 1) % zone.length];
+    var foot = edgeOffset(a, b, zoneEdgeDrag.pointer);
+    if (foot) {
+      var t = clamp(foot.t, 0, 1);
+      return { point: pointLL(a.lon + t * (b.lon - a.lon), a.lat + t * (b.lat - a.lat)), who: "dragged edge" };
+    }
+  }
+  if (hover) {
+    if (!zone.length) firstZoneReading = { zone: zone, grid: grid, point: hover };
+    return { point: hover, who: hoverBy };
+  }
+  if (zone.length) {
+    var index = zone.length - 1;
+    return { point: zone[index], who: "corner " + (index + 1) };
+  }
+  if (firstZoneReading && firstZoneReading.zone === zone && firstZoneReading.grid === grid) {
+    return { point: firstZoneReading.point, who: "last reading" };
+  }
+  return null;
+}
 function coastTarget() {
-  var t = hover || viewPin;
-  if (!t && route) { var p = posAt(curS); t = { lon: p.lon, lat: p.lat, veh: true }; }
-  if (!t || !SEG) return null;
+  var probe = mode === "zone" && !simRunning ? zoneProbe() : null;
+  var t = probe ? probe.point : hover || viewPin;
+  var who = probe ? probe.who : hover ? hoverBy : "pin";
+  if (!t && route) { t = posAt(curS); who = "vehicle"; }
+  if (!t || !SEG || !SEG.length) return null;
   var c = nearestCoast(t.lon, t.lat);
-  return { lon: t.lon, lat: t.lat, clon: c.lon, clat: c.lat, d: c.d, veh: !!t.veh };
+  return { lon: t.lon, lat: t.lat, clon: c.lon, clat: c.lat, d: c.d, veh: who === "vehicle", who: who };
 }
 /* Resizing a canvas wipes it, so (fix 2) the three map canvases are only
    resized when width, height or screen sharpness really changed, and
@@ -605,7 +676,7 @@ function drawCross() {
   ctx.beginPath(); ctx.moveTo(ml, mt + ph);
   for (i = 0; i <= N; i++) ctx.lineTo(X(-tmax + 2 * tmax * i / N), Y(prof[i]));
   ctx.lineTo(ml + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
-  if (sp.kind === "ok") {
+  if (!p.transit && sp.kind === "ok") {
     ctx.lineWidth = 1;
     for (var b = 0; b < NUM_BEAMS; b++) {
       var thb = (-CROSS_DEG / 2 + CROSS_DEG * b / (NUM_BEAMS - 1)) * Math.PI / 180, hitT = null, hitD = null, r;
@@ -622,7 +693,7 @@ function drawCross() {
   ctx.fillStyle = sp.kind === "below" ? COL_BELOW : "#ffffff"; ctx.fillRect(X(0) - 7, Y(vd) - 4, 14, 8);
   ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.beginPath(); ctx.moveTo(ml, mt + 0.5); ctx.lineTo(ml + pw, mt + 0.5); ctx.stroke();
   ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("0 m", ml - 5, mt + 9);
-  $("lab-cross").textContent = sp.kind === "ok"
+  $("lab-cross").textContent = p.transit ? "Transit · sonar off" : sp.kind === "ok"
     ? "Seabed " + seabedAt(p.lon, p.lat).toFixed(0) + " m · altitude " + sp.alt.toFixed(1) + " m · swath " + sp.swathTotal.toFixed(1) + " m"
     : (sp.kind === "below" ? "Vehicle depth " + vd + " m is at or below the seabed here." : "Seabed more than " + MAX_RANGE + " m below the vehicle.");
 }
@@ -642,7 +713,7 @@ function drawProfile() {
   for (i = 0; i < n; i += stride) ctx.lineTo(X((S[i].s0 + S[i].s1) / 2), Y(S[i].seabed));
   ctx.lineTo(PML + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
   for (i = 0; i < n; i += stride) {
-    var k = S[i].sp.kind; if (k === "ok") continue;
+    var k = S[i].sp.kind; if (k === "ok" || k === "transit") continue;
     ctx.fillStyle = k === "below" ? "rgba(229,72,46,0.45)" : "rgba(240,168,44,0.4)";
     ctx.fillRect(X(S[i].s0), mt, Math.max(1, X(S[Math.min(n - 1, i + stride - 1)].s1) - X(S[i].s0)), ph);
   }
@@ -651,7 +722,7 @@ function drawProfile() {
   var px0 = X((S[0].s0 + S[0].s1) / 2), py0 = Y(S[0].seabed);
   for (i = stride; i < n; i += stride) {
     var x1 = X((S[i].s0 + S[i].s1) / 2), y1 = Y(S[i].seabed);
-    ctx.strokeStyle = i < nDone ? (S[i].sp.kind === "ok" ? S[i].col : (S[i].sp.kind === "below" ? COL_BELOW : COL_RANGE)) : "rgba(255,255,255,0.35)";
+    ctx.strokeStyle = S[i].sp.kind === "transit" ? "#9acafb" : i < nDone ? (S[i].sp.kind === "ok" ? S[i].col : (S[i].sp.kind === "below" ? COL_BELOW : COL_RANGE)) : "rgba(255,255,255,0.35)";
     ctx.beginPath(); ctx.moveTo(px0, py0); ctx.lineTo(x1, y1); ctx.stroke(); px0 = x1; py0 = y1;
   }
   ctx.lineCap = "butt"; ctx.lineWidth = 1.4; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.setLineDash([5, 4]);
@@ -668,9 +739,13 @@ var YEL = "#ffe14a";
 function noHover() { return touchUi || !!(window.matchMedia && matchMedia("(hover: none)").matches); }
 function drawCoast() {
   var P = prepCanvas(svCoast), ctx = P.ctx, w = P.w, h = P.h, t = coastTarget(), lab = $("lab-coast");
-  if (!t) { centreText(ctx, w, h, noHover() ? "Turn on the crosshair to read a spot" : "Move the cursor over the map"); lab.textContent = ""; return; }
-  $("coast-who").textContent = t.veh ? "vehicle" : hoverBy === "crosshair" ? "crosshair" : "cursor";
-  if (t.d < 0.05) { centreText(ctx, w, h, "At the coast"); lab.textContent = ""; return; }
+  if (!t) {
+    $("coast-who").textContent = noHover() ? "crosshair" : "cursor";
+    centreText(ctx, w, h, grid && (!SEG || !SEG.length) ? "No coastline in this grid" : noHover() ? "Turn on the crosshair to read a spot" : "Move the cursor over the map");
+    lab.textContent = ""; return;
+  }
+  $("coast-who").textContent = t.who;
+  if (t.d < 0.0005) { centreText(ctx, w, h, "At the coast"); lab.textContent = "0 m from coast"; return; }
   var N = clamp(Math.round(t.d / 0.2), 30, 260), prof = [], i, maxD = 0, e1 = elevAt(t.lon, t.lat);
   for (i = 0; i <= N; i++) { var f = i / N, d = seabedAt(t.clon + (t.lon - t.clon) * f, t.clat + (t.lat - t.clat) * f); prof.push(d); if (d > maxD) maxD = d; }
   var vd = vehicleDepth(), ml = 32, mr = 10, mt = 14, mb = 18, pw = w - ml - mr, ph = h - mt - mb, dmax = Math.max(maxD * 1.12, 10);
@@ -679,8 +754,10 @@ function drawCoast() {
   ctx.fillStyle = "#08233a"; ctx.fillRect(ml, mt, pw, ph); ctx.font = "10px 'Geist Mono', ui-monospace, monospace"; ctx.lineWidth = 1;
   var ys = niceNum(dmax / 3), xs = niceNum(t.d / 3), v;
   for (v = ys; v < dmax; v += ys) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(ml, Y(v)); ctx.lineTo(ml + pw, Y(v)); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(v.toFixed(0), ml - 4, Y(v) + 3); }
-  for (v = 0; v <= t.d; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(kmf(v), clamp(X(v), ml + 6, ml + pw - 6), h - 5); }
-  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("km", w - 2, h - 5);
+  var metreAxis = t.d < 1;
+  if (metreAxis) xs = Math.max(xs, 0.001);
+  for (v = 0; v <= t.d; v += xs) { ctx.strokeStyle = GRID; ctx.beginPath(); ctx.moveTo(X(v), mt); ctx.lineTo(X(v), mt + ph); ctx.stroke(); ctx.fillStyle = AX; ctx.textAlign = "center"; ctx.fillText(metreAxis ? String(Math.round(v * 1000)) : String(+v.toFixed(2)), clamp(X(v), ml + 6, ml + pw - 12), h - 5); }
+  ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText(metreAxis ? "m" : "km", w - 2, h - 5);
   ctx.beginPath(); ctx.moveTo(ml, mt + ph);
   for (i = 0; i <= N; i++) ctx.lineTo(X(t.d * i / N), Y(prof[i]));
   ctx.lineTo(ml + pw, mt + ph); ctx.closePath(); ctx.fillStyle = "#6b4c26"; ctx.fill();
@@ -700,7 +777,7 @@ function drawCoast() {
   });
   ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(ml + pw, Y(prof[N]), 3.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = AX; ctx.textAlign = "right"; ctx.fillText("0", ml - 4, mt + 9);
-  lab.textContent = e1 > 0 ? kmf(t.d) + " km inland of the coast" : kmf(t.d) + " km from coast · " + Math.round(-e1) + " m deep" + (t.veh ? " · vehicle" : "");
+  lab.textContent = fmtDist(t.d * 1000) + (e1 > 0 ? " inland of the coast" : " from coast · " + Math.round(-e1) + " m deep") + " · " + t.who;
 }
 
 /* ---------- 3D view of the surveyed patch ---------- */
@@ -833,11 +910,8 @@ function draw3d() {
     return faceDepth(col, row, gx - col, gy - row);
   }
 
-  var cm = mp(lon0, lat0), pxHalf = half / MPP * 1.05, S = route.samples, planIdx = [];
+  var cm = mp(lon0, lat0), S = route.samples;
   var covered = swathTiles(S, nDone, cm, kx0 / (KX * SCALE * cell), -ky0 / (SCALE * cell), cell, N);
-  for (i = nDone; i < route.n; i++) { var q = S[i]; if (Math.abs(q.x1 - cm[0]) <= pxHalf && Math.abs(q.y1 - cm[1]) <= pxHalf) planIdx.push(i); }
-  var plan = [], pstride = Math.max(1, Math.ceil(planIdx.length / 300));
-  for (i = 0; i < planIdx.length; i += pstride) { var qq = S[planIdx[i]], pp = posAt((qq.s0 + qq.s1) / 2), px_ = (pp.lon - lon0) * kx0, py_ = (pp.lat - lat0) * ky0; plan.push([px_, py_, meshDepth(px_, py_)]); }
   if (dmin > dmax) { dmin = 0; dmax = 1; }
   var veIn = parseFloat($("inp-ve").value), VE = isFinite(veIn) && veIn > 0 ? veIn : clamp(0.16 * span / Math.max(dmax - dmin, 3), 1, 150);
   function zOf(d) { return -(d - dmin) * VE; }
@@ -903,16 +977,37 @@ function draw3d() {
   var corners = [[-half, -half], [half, -half], [half, half], [-half, half]], cs = corners.map(function (p) { P(p[0], p[1], zOf(dmin) + 0); return [o3[0], o3[1]]; });
   ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1; ctx.beginPath(); cs.forEach(function (p, n) { if (n) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }); ctx.closePath(); ctx.stroke();
 
-  /* planned (not yet surveyed) track */
-  if (plan.length > 1) {
-    ctx.strokeStyle = "rgba(255,255,255,0.5)"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 4]); ctx.beginPath();
-    plan.forEach(function (p, n) { P(p[0], p[1], zOf(p[2])); if (n) ctx.lineTo(o3[0], o3[1]); else ctx.moveTo(o3[0], o3[1]); });
+  /* Drape the remaining survey track and the sonar-off connections over the mesh. */
+  function drawTrackLegs(transit) {
+    ctx.strokeStyle = transit ? "#9acafb" : "rgba(255,255,255,0.5)";
+    ctx.lineWidth = 1.2; ctx.setLineDash(transit ? [2, 4] : [4, 4]); ctx.beginPath();
+    route.segs.forEach(function (g) {
+      if (g.transit !== transit || (!transit && g.cum + g.len <= curS)) return;
+      var x = (g.lon1 - lon0) * kx0, y = (g.lat1 - lat0) * ky0;
+      var dx = (g.lon2 - g.lon1) * kx0, dy = (g.lat2 - g.lat1) * ky0;
+      var from = transit ? 0 : Math.max(0, (curS - g.cum) / g.len), to = 1;
+      function clipAxis(start, delta) {
+        if (!delta) return Math.abs(start) <= half;
+        var a = (-half - start) / delta, b = (half - start) / delta;
+        from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+        return to > from;
+      }
+      if (!clipAxis(x, dx) || !clipAxis(y, dy)) return;
+      var steps = Math.max(1, Math.ceil((to - from) * Math.hypot(dx, dy) / cell));
+      for (var k = 0; k <= steps; k++) {
+        var t = from + (to - from) * k / steps, px = x + dx * t, py = y + dy * t;
+        P(px, py, zOf(meshDepth(px, py)));
+        if (k) ctx.lineTo(o3[0], o3[1]); else ctx.moveTo(o3[0], o3[1]);
+      }
+    });
     ctx.stroke(); ctx.setLineDash([]);
   }
+  drawTrackLegs(false);
+  if (route.transitLen) drawTrackLegs(true);
 
   /* vehicle, sonar fan, drop line */
   var xv = (vp.lon - lon0) * kx0, yv = (vp.lat - lat0) * ky0, dv = seabedAt(vp.lon, vp.lat), sp = sonar(dv, vd, vehicleSpeed()), zv = zOf(vd), zs = zOf(meshDepth(xv, yv));
-  if (sp.kind === "ok") {
+  if (!vp.transit && sp.kind === "ok") {
     var el_ = [-sp.swathHalf, sp.swathHalf].map(function (off) { var x = xv + off * vp.nE, y = yv + off * vp.nN; return [x, y, zOf(meshDepth(x, y))]; });
     P(xv, yv, zv); var vs = [o3[0], o3[1]]; P(el_[0][0], el_[0][1], el_[0][2]); var l1 = [o3[0], o3[1]]; P(el_[1][0], el_[1][1], el_[1][2]); var l2 = [o3[0], o3[1]];
     ctx.fillStyle = "rgba(0,212,170,0.28)"; ctx.strokeStyle = "rgba(0,212,170,0.95)"; ctx.lineWidth = 1.2;
@@ -922,7 +1017,8 @@ function draw3d() {
   ctx.strokeStyle = "rgba(255,255,255,0.7)"; ctx.setLineDash([3, 3]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(pv[0], pv[1]); ctx.lineTo(ps[0], ps[1]); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = sp.kind === "below" ? COL_BELOW : "#ffffff"; ctx.strokeStyle = "#0b1c2c"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(pv[0], pv[1], 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.font = "600 11px 'Geist Mono', ui-monospace, monospace"; ctx.textAlign = "left"; ctx.lineWidth = 3; ctx.strokeStyle = "rgba(6,13,22,0.85)";
-  ctx.strokeText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4); ctx.fillStyle = "#fff"; ctx.fillText("ROV " + vd + " m", pv[0] + 10, pv[1] + 4);
+  var vehicleLabel = "ROV " + vd + " m" + (vp.transit ? " · transit" : "");
+  ctx.strokeText(vehicleLabel, pv[0] + 10, pv[1] + 4); ctx.fillStyle = "#fff"; ctx.fillText(vehicleLabel, pv[0] + 10, pv[1] + 4);
 
   /* depth gauge at the south-west corner */
   P(-half, -half, 0); var g0 = [o3[0], o3[1]]; P(-half, -half, zOf(dmax)); var g1 = [o3[0], o3[1]];
@@ -983,10 +1079,10 @@ function updateReadCard(lon, lat, who, name) {
     $("ro-depth").textContent = Math.round(-e); $("ro-unit").textContent = "m deep";
     $("ro-src").textContent = s.name + (s.kind === "measured" ? " · measured" : ""); $("ro-sw").style.background = P[s.kind];
   }
-  if (SEG) {
+  if (SEG && SEG.length) {
     var d = nearestCoast(lon, lat).d;
-    $("ro-coast").innerHTML = d < 0.3 ? "<b>At the coast</b> (within 0.3 km)" : (e > 0 ? "<b>" + kmf(d) + " km</b> inland from the coast" : "<b>" + kmf(d) + " km</b> from the nearest coast");
-  }
+    $("ro-coast").innerHTML = "<b>" + fmtDist(d * 1000) + "</b>" + (e > 0 ? " inland from the coast" : " from the nearest coast");
+  } else $("ro-coast").textContent = "Coast distance unavailable · no coastline in this grid.";
 }
 /* Pointer beyond the loaded grid: say so, and blank the numbers rather than
    repeat the edge cell. During a simulation the stats bar keeps the vehicle. */
@@ -1004,7 +1100,9 @@ function readoutAt(lon, lat, mode, name) {
   var vd = vehicleDepth(), speed = vehicleSpeed(), e = elevAt(lon, lat), seabed = e > 0 ? 0 : -e, sp = sonar(seabed, vd, speed);
   $("st-mode").textContent = mode; $("st-seabed").textContent = e > 0 ? "land" : seabed.toFixed(0) + " m";
   var alt = $("st-alt"), sw = $("st-swath"), al = $("st-along");
-  if (sp.kind === "below") { alt.textContent = "below seabed"; alt.className = "stat-val danger"; sw.textContent = "—"; al.textContent = "—"; al.className = "stat-val"; }
+  if (mode === "vehicle" && route && posAt(curS).transit) {
+    alt.textContent = sp.alt.toFixed(1) + " m"; alt.className = "stat-val"; sw.textContent = "Transit"; al.textContent = "Sonar off"; al.className = "stat-val"; al.title = "";
+  } else if (sp.kind === "below") { alt.textContent = "below seabed"; alt.className = "stat-val danger"; sw.textContent = "—"; al.textContent = "—"; al.className = "stat-val"; }
   else if (sp.kind === "range") { alt.textContent = sp.alt.toFixed(0) + " m"; alt.className = "stat-val warn"; sw.textContent = "out of range"; al.textContent = "—"; al.className = "stat-val"; }
   else {
     alt.textContent = sp.alt.toFixed(1) + " m"; alt.className = "stat-val"; sw.textContent = sp.swathTotal.toFixed(1) + " m";
@@ -1042,6 +1140,7 @@ function updateRouteStats() {
   $("st-area").textContent = fmtArea(route.cumArea[nDone > 0 ? nDone : route.n]); $("st-area-lab").textContent = nDone > 0 ? "Swept area (so far)" : "Swept area (plan)";
   var pct = route.okLen / route.total * 100, u = $("st-usable"); u.textContent = pct.toFixed(0) + "%";
   u.className = "stat-val" + (pct < 99.5 ? (pct < 50 ? " danger" : " warn") : ""); u.title = "Below seabed: " + fmtDist(route.belowLen) + " · out of range: " + fmtDist(route.rangeLen);
+  if (route.transitLen) u.title += " · sonar off during transit: " + fmtDist(route.transitLen);
 }
 /* play / stop: one round button; the icon swaps through aria-pressed (CSS) */
 function setSimBtn(on) { $("btn-sim").setAttribute("aria-pressed", String(on)); $("sim-label").textContent = on ? "Stop" : "Simulate"; }
@@ -1098,7 +1197,7 @@ var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or m
 /* the one-line hint in the Mission planner ("Zone set" starts the closed
    text: mobile-sheet.js looks for it) */
 function msHintText() {
-  if (zoneClosed) return mode === "zone" ? "Zone set. Drag a corner to reshape it, or change the options below." : "Zone set. Choose Zone to reshape it, or change the options below.";
+  if (zoneClosed) return mode === "zone" ? "Zone set. Drag a corner to reshape it or a side to offset the edge." : "Zone set. Choose Zone to edit the outline.";
   var t = noHover();
   if (mode === "view") return zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed. Choose Zone to place more." : "Choose Zone, then " + (t ? "tap" : "click") + " the map to place the corners of the survey zone.";
   if (!zone.length) return (t ? "Tap" : "Click") + " the map to place the corners of the survey zone.";
@@ -1191,17 +1290,130 @@ function msObstacles(F, P, vd, rMin) {
   return { r: r, W: W, H: H, x0: Z.x0, y0: Z.y0, block: block, allowed: allowed, blockedArea: nb * r * r, zoneCells: Z.n };
 }
 function msCell(O, x, y) { var ix = Math.floor((x - O.x0) / O.r), iy = Math.floor((y - O.y0) / O.r); return ix < 0 || iy < 0 || ix >= O.W || iy >= O.H ? -1 : iy * O.W + ix; }
+/* Connected water cells within the drawn boundary and the selected seabed depth interval. */
+var depthBand = null;
+function makeDepthBand(F, P, area, min, max) {
+  var xs = P.map(function (p) { return p[0]; }), ys = P.map(function (p) { return p[1]; });
+  var width = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+  var height = Math.max.apply(null, ys) - Math.min.apply(null, ys);
+  var longest = Math.max(width, height);
+  var r = Math.max(1, Math.min(grid.step * F.ky / 12, area / longest / 12), longest / 2048, Math.sqrt(width * height / 160000));
+  var band = msRaster(P, r), labels = new Int32Array(band.mask.length), patches = [null];
+  band.frame = F; band.min = min; band.max = max; band.labels = labels; band.patches = patches;
+  band.depthAt = function (x, y) {
+    var ll = msLL(F, x, y);
+    return -elevAt(ll.lon, ll.lat);
+  };
+  band.matches = function (depth) { return depth > 0 && depth >= min && depth <= max; };
+  band.includes = function (x, y, onSurveyPath) {
+    var index = msCell(band, x, y), id = index >= 0 ? labels[index] : 0;
+    if (!band.matches(band.depthAt(x, y))) return false;
+    if (id > 0) return patches[id].selected;
+    /* An exact polygon edge may fall in a cell whose centre lies outside.
+       Survey paths have already been clipped to the polygon. */
+    if (!onSurveyPath || (index >= 0 && band.mask[index])) return false;
+    var col = Math.floor((x - band.x0) / r), row = Math.floor((y - band.y0) / r);
+    for (var j = Math.max(0, row - 1); j <= Math.min(row + 1, band.H - 1); j++) {
+      for (var i = Math.max(0, col - 1); i <= Math.min(col + 1, band.W - 1); i++) {
+        id = labels[j * band.W + i];
+        if (id > 0 && patches[id].selected) return true;
+      }
+    }
+    return false;
+  };
+  var i;
+  for (i = 0; i < labels.length; i++) {
+    if (band.mask[i] && band.matches(band.depthAt(band.x0 + (i % band.W + 0.5) * r, band.y0 + (Math.floor(i / band.W) + 0.5) * r))) labels[i] = -1;
+  }
+  var queue = new Int32Array(labels.length), tail, id;
+  function visit(index) {
+    if (labels[index] === -1) { labels[index] = id; queue[tail++] = index; }
+  }
+  for (i = 0; i < labels.length; i++) {
+    if (labels[i] !== -1) continue;
+    id = patches.length; tail = 0; visit(i);
+    for (var head = 0; head < tail; head++) {
+      var n = queue[head], col = n % band.W;
+      if (col > 0) visit(n - 1);
+      if (col + 1 < band.W) visit(n + 1);
+      if (n >= band.W) visit(n - band.W);
+      if (n + band.W < labels.length) visit(n + band.W);
+    }
+    patches.push({ selected: true, size: tail, marker: queue[Math.floor(tail / 2)] });
+  }
+  return band;
+}
+function depthPatchPreview(band) {
+  var canvas = document.createElement("canvas"); canvas.width = band.W; canvas.height = band.H;
+  var ctx = canvas.getContext("2d"), pixels = ctx.createImageData(band.W, band.H);
+  for (var i = 0; i < band.labels.length; i++) {
+    var id = band.labels[i]; if (!id) continue;
+    var active = band.patches[id].selected, offset = i * 4;
+    pixels.data[offset] = active ? 0 : 110; pixels.data[offset + 1] = active ? 185 : 120;
+    pixels.data[offset + 2] = active ? 216 : 135; pixels.data[offset + 3] = active ? 130 : 55;
+  }
+  ctx.putImageData(pixels, 0, 0); band.preview = canvas;
+}
+function drawDepthPatches(c, label) {
+  var band = depthBand, F = band.frame;
+  function screen(x, y) { var ll = msLL(F, x, y), p = mp(ll.lon, ll.lat); return toScr(p[0], p[1]); }
+  var a = screen(band.x0, band.y0), b = screen(band.x0 + band.W * band.r, band.y0 + band.H * band.r);
+  c.save();
+  c.beginPath();
+  zone.forEach(function (z, i) { var p = toScr(z.mx, z.my); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
+  c.closePath(); c.clip();
+  c.translate(a[0], a[1]); c.scale((b[0] - a[0]) / band.W, (b[1] - a[1]) / band.H);
+  c.imageSmoothingEnabled = false; c.drawImage(band.preview, 0, 0); c.restore();
+  for (var id = 1; id < band.patches.length; id++) {
+    var patch = band.patches[id], i = patch.marker;
+    var xy = screen(band.x0 + (i % band.W + 0.5) * band.r, band.y0 + (Math.floor(i / band.W) + 0.5) * band.r);
+    if (xy[0] >= 0 && xy[0] < cssW && xy[1] >= 0 && xy[1] < cssH) label("P" + id, xy[0], xy[1], "center", "600 12px sans-serif");
+  }
+}
+function syncDepthBand(F, P, area) {
+  if (!$("ms-depth-filter").checked) { depthBand = null; return ""; }
+  var min = $("ms-depth-min").valueAsNumber, max = $("ms-depth-max").valueAsNumber;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max <= min) {
+    depthBand = null; return "Enter a minimum depth of zero or more and a greater maximum depth.";
+  }
+  var key = JSON.stringify([F.lon0, F.lat0, P, min, max]);
+  if (!depthBand || depthBand.grid !== grid || depthBand.key !== key) {
+    depthBand = makeDepthBand(F, P, area, min, max);
+    depthBand.grid = grid; depthBand.key = key; depthPatchPreview(depthBand);
+    var list = $("ms-depth-patches"); list.replaceChildren();
+    depthBand.patches.slice(1).forEach(function (patch, i) {
+      var label = document.createElement("label"), input = document.createElement("input");
+      input.type = "checkbox"; input.checked = true; input.value = i + 1;
+      label.append(input, "P" + (i + 1) + " · " + fmtArea(patch.size * depthBand.r * depthBand.r)); list.appendChild(label);
+    });
+  }
+  if (depthBand.patches.length === 1) return "No seabed in this zone matches the selected depth band.";
+  if (!depthBand.patches.some(function (patch) { return patch && patch.selected; })) return "Select at least one depth patch.";
+  return "";
+}
+function depthOptionsChanged() {
+  if (zoneClosed && zonePlan()) missionRegen(); else renderMission();
+  requestUi();
+}
+$("ms-depth-filter").addEventListener("change", depthOptionsChanged);
+["ms-depth-min", "ms-depth-max"].forEach(function (id) { $(id).addEventListener("input", msDebounce); });
+$("ms-depth-patches").addEventListener("change", function (event) {
+  if (!depthBand || !event.target.matches("input[type=checkbox]")) return;
+  depthBand.patches[Number(event.target.value)].selected = event.target.checked;
+  depthPatchPreview(depthBand); depthOptionsChanged();
+});
 function msFree(O, x, y) { var c = msCell(O, x, y); return c < 0 || !O.block[c]; }
+function msSurveyPoint(O, x, y) { return msFree(O, x, y) && (!O.band || O.band.includes(x, y, true)); }
 /* Cut a polyline into the pieces that run over free water, in order; pieces shorter than minLen are dropped. */
 function msSplitPolyline(pts, O, minLen) {
-  var pieces = [], cur = null, tail = null, step = O.r * 0.5;
+  var pieces = [], cur = null, tail = null, step = (O.band ? Math.min(O.r, O.band.r) : O.r) * 0.5;
   function len(c) { var L = 0; for (var k = 1; k < c.length; k++) L += Math.hypot(c[k][0] - c[k - 1][0], c[k][1] - c[k - 1][1]); return L; }
   function flush() { if (cur) { if (tail !== cur[cur.length - 1]) cur.push(tail); if (cur.length >= 2 && len(cur) >= minLen) pieces.push(cur); } cur = null; }
   for (var i = 0; i + 1 < pts.length; i++) {
     var A = pts[i], B = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / step));
     for (var k = i ? 1 : 0; k <= n; k++) {
       var t = k / n, p = [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t];
-      if (msFree(O, p[0], p[1])) { if (!cur) cur = [p]; else if (k === n) cur.push(p); tail = p; }
+      if (msSurveyPoint(O, p[0], p[1])) { if (!cur) cur = [p]; else if (k === n) cur.push(p); tail = p; }
       else flush();
     }
   }
@@ -1210,14 +1422,14 @@ function msSplitPolyline(pts, O, minLen) {
 }
 /* Cut the parallel survey lines (in their own u/v frame) the same way. */
 function msSplitLines(ls, O, minLen) {
-  var cut = 0, step = O.r * 0.5;
+  var cut = 0, step = (O.band ? Math.min(O.r, O.band.r) : O.r) * 0.5;
   ls.lines.forEach(function (L) {
     var out = [];
     L.segs.forEach(function (sg) {
       var a = sg[0], b = sg[1], n = Math.max(1, Math.ceil((b - a) / step)), start = null, last = null, pieces = 0;
       for (var k = 0; k <= n; k++) {
         var u = a + (b - a) * k / n, x = u * ls.dx - L.v * ls.dy, y = u * ls.dy + L.v * ls.dx;
-        if (msFree(O, x, y)) { if (start === null) start = u; last = u; }
+        if (msSurveyPoint(O, x, y)) { if (start === null) start = u; last = u; }
         else if (start !== null) { if (last - start >= minLen) { out.push([start, last]); pieces++; } start = null; }
       }
       if (start !== null && last - start >= minLen) { out.push([start, last]); pieces++; }
@@ -1315,10 +1527,14 @@ function msPath(pat, P, th, sp, crossMul, O) {
   function add(x, y, k) { pts.push({ x: x, y: y, k: pts.length ? k : "start" }); }
   function started() { return pts.length > 0; }
   var router = new GridRouter(O), minLen = Math.max(2 * O.r, 20);
-  function unreachedNote() { if (router.unreached) info.note = "Part of this zone can only be reached by crossing land or water shallower than the vehicle depth + " + MS_CLEAR + " m. " + (router.unreached > 1 ? router.unreached + " links between survey lines are" : "One link between survey lines is") + " drawn straight across it and is not safe: split the zone at the obstacle."; }
+  function unreachedNote() {
+    if (!router.unreached) return;
+    if (O.band) info.err = "No continuous transit connects these survey lines through water with sufficient clearance. Select another patch or split the search zone.";
+    else info.note = "Part of this zone can only be reached by crossing land or water shallower than the vehicle depth + " + MS_CLEAR + " m. " + (router.unreached > 1 ? router.unreached + " links between survey lines are" : "One link between survey lines is") + " drawn straight across it and is not safe: split the zone at the obstacle.";
+  }
   if (pat === "perim") {
     var lp = msLoop(P, 0, O, router, add, started, minLen); info.pts = pts;
-    if (!lp.pieces) { info.err = "The whole zone outline runs over land or shallow water."; return info; }
+    if (!lp.pieces) { info.err = O.band ? "No surveyable part of the zone outline crosses the selected depth patches." : "The whole zone outline runs over land or shallow water."; return info; }
     info.passes = 1; info.nMain = 1; info.cut = lp.cut ? 1 : 0; unreachedNote(); return info;
   }
   if (pat === "spiral") {
@@ -1338,13 +1554,13 @@ function msPath(pat, P, th, sp, crossMul, O) {
       if (lp.cut) info.cut++;
       info.passes++;
     });
-    info.nMain = info.passes; if (!rings.length) info.err = "Zone is too narrow for a spiral at this spacing."; else if (!info.passes) info.err = "The spiral rings all run over land or shallow water.";
+    info.nMain = info.passes; if (!rings.length) info.err = "Zone is too narrow for a spiral at this spacing."; else if (!info.passes) info.err = O.band ? "No spiral ring crosses a surveyable part of the selected depth patches." : "The spiral rings all run over land or shallow water.";
     unreachedNote(); return info;
   }
   var ls = lineSet(P, th, sp); info.pts = pts;
   if (ls.N > 3000) { info.err = "Needs " + ls.N + " lines. Increase the spacing or shrink the zone."; return info; }
   info.cut += msSplitLines(ls, O, minLen);
-  if (!ls.lines.length) { info.err = "Every survey line runs over land or shallow water."; return info; }
+  if (!ls.lines.length) { info.err = O.band ? "No survey line fits the selected depth patches. Adjust line spacing, heading or depth limits." : "Every survey line runs over land or shallow water."; return info; }
   var r1 = sweepSet(ls, add, router, P[0], started); info.nMain = r1.n;
   if (pat === "cross") {
     var lc = lineSet(P, th + Math.PI / 2, sp * crossMul);
@@ -1353,17 +1569,31 @@ function msPath(pat, P, th, sp, crossMul, O) {
   }
   info.passes = info.nMain + info.nCross; unreachedNote(); return info;
 }
-function msSamples(F, P, vd, speed) {
+function msSamples(F, P, vd, speed, band) {
   var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
   var A = Math.abs(polyArea(P)), cell = Math.max(20, Math.sqrt(A / 6000));
   var st = { n: 0, land: 0, below: 0, range: 0, ok: 0, dmin: Infinity, dmax: 0, dsum: 0, sw: [], altSum: 0, gx: 0, gy: 0, cell: cell, nsea: 0 };
-  for (var y = y0 + cell / 2; y < y1; y += cell) for (var x = x0 + cell / 2; x < x1; x += cell) {
-    if (!inPoly(P, x, y)) continue; st.n++; var ll = msLL(F, x, y), e = elevAt(ll.lon, ll.lat);
-    if (e >= 0) { st.land++; continue; }
+  function sample(x, y) {
+    st.n++; var ll = msLL(F, x, y), e = elevAt(ll.lon, ll.lat);
+    if (e >= 0) { st.land++; return; }
     var sb = -e, sp = sonar(sb, vd, speed); st.nsea++; st.dsum += sb; if (sb < st.dmin) st.dmin = sb; if (sb > st.dmax) st.dmax = sb;
     if (sp.kind === "ok") { st.ok++; st.sw.push(sp.swathTotal); st.altSum += sp.alt; } else if (sp.kind === "below") st.below++; else st.range++;
     var hx = cell / F.kx, hy = cell / F.ky;
     st.gx += seabedAt(ll.lon + hx, ll.lat) - seabedAt(ll.lon - hx, ll.lat); st.gy += seabedAt(ll.lon, ll.lat + hy) - seabedAt(ll.lon, ll.lat - hy);
+  }
+  if (band) {
+    var count = band.patches.reduce(function (total, patch) { return total + (patch && patch.selected ? patch.size : 0); }, 0);
+    var stride = Math.max(1, Math.ceil(count / 6000)), rank = 0;
+    for (var i = 0; i < band.labels.length; i++) {
+      var id = band.labels[i];
+      if (id && band.patches[id].selected && rank++ % stride === 0) {
+        sample(band.x0 + (i % band.W + 0.5) * band.r, band.y0 + (Math.floor(i / band.W) + 0.5) * band.r);
+      }
+    }
+  } else {
+    for (var y = y0 + cell / 2; y < y1; y += cell) for (var x = x0 + cell / 2; x < x1; x += cell) {
+      if (inPoly(P, x, y)) sample(x, y);
+    }
   }
   st.sw.sort(function (a, b) { return a - b; });
   return st;
@@ -1386,6 +1616,7 @@ function msMetrics(path, F, M) {
     var hd = Math.atan2(dx, dy);
     if (prevH !== null) { var dh = Math.abs(((hd - prevH + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); if (dh > 10 * D2R) { turnDeg += dh / D2R; corners++; } }
     prevH = hd; if (b.k === "line") lineLen += L; else linkLen += L;
+    if (M.band && b.k !== "line") continue;
     var ux = dx / L, uy = dy / L, nx = -uy, ny = ux, ns = Math.max(1, Math.ceil(L / ds)), sl = L / ns;
     for (var s = 0; s < ns; s++) {
       var cx = a.x + ux * (s + 0.5) * sl, cy = a.y + uy * (s + 0.5) * sl, ll = msLL(F, cx, cy), sp = sonar(seabedAt(ll.lon, ll.lat), M.vd, M.speed);
@@ -1405,8 +1636,10 @@ function missionRegen() {
   clearTimeout(msTimer); msStale = false;
   if (!(zonePlan() && zoneClosed && zone.length >= 3 && grid)) { mission = null; renderMission(); return; }
   var F = msFrame(), P = F.pts, A = Math.abs(polyArea(P));
-  if (A < 2000) { mission = { err: "The zone is too small (under 2,000 m²)." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
-  var vd = vehicleDepth(), speed = vehicleSpeed(), samp = msSamples(F, P, vd, speed), ov = num("ms-overlap", 20, 0, 80) / 100;
+  if (A < 2000) { depthBand = null; mission = { err: "The zone is too small (under 2,000 m²)." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
+  var bandError = syncDepthBand(F, P, A);
+  if (bandError) { mission = { err: bandError }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
+  var vd = vehicleDepth(), speed = vehicleSpeed(), samp = msSamples(F, P, vd, speed, depthBand), ov = num("ms-overlap", 20, 0, 80) / 100;
   if (!samp.ok) { mission = { err: "No part of this zone can be surveyed: it is land, shallower than the vehicle depth (" + vd + " m), or beyond the sonar range. Move the zone or change the Depth setting." }; stopSim(); waypoints = []; buildRoute(); renderMission(); return; }
   var basis = $("ms-space").value, manual = num("ms-space-m", 30, 2, 2000), refSw = basis === "p10" ? pct(samp.sw, 0.1) : pct(samp.sw, 0.5), spacing, warn = [];
   if (basis === "manual" || !samp.sw.length) { spacing = manual; if (!samp.sw.length && basis !== "manual") warn.push("No part of the zone can be surveyed at this vehicle depth, so the manual spacing is used."); }
@@ -1417,24 +1650,161 @@ function missionRegen() {
   else { th = bestHeading(P); if (hm === "contour") warn.push("The seabed is flat here, so the heading was chosen for the fewest lines."); }
   var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; P.forEach(function (q) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]); });
   var r = Math.max(1.5, spacing / 10, Math.sqrt((x1 - x0) * (y1 - y0) / 2.5e6), A / (spacing * 1e6));
-  var M = { R: msRaster(P, r), vd: vd, speed: speed, samp: samp, turnRate: num("ms-turn", 15, 1, 180) }, res = {}, crossMul = num("ms-cross", 5, 1.5, 50);
+  if (depthBand) r = Math.min(r, depthBand.r);
+  var M = { R: msRaster(P, r), vd: vd, speed: speed, samp: samp, band: depthBand, turnRate: num("ms-turn", 15, 1, 180) }, res = {}, crossMul = num("ms-cross", 5, 1.5, 50);
+  if (depthBand) {
+    var target = M.R; target.n = 0;
+    for (var i = 0; i < target.mask.length; i++) {
+      if (!target.mask[i]) continue;
+      var x = target.x0 + (i % target.W + 0.5) * r, y = target.y0 + (Math.floor(i / target.W) + 0.5) * r;
+      target.mask[i] = depthBand.includes(x, y) ? 1 : 0; target.n += target.mask[i];
+    }
+  }
   var O = msObstacles(F, P, vd, Math.max(r, spacing / 4));
+  O.band = depthBand;
   if (O.blockedArea > 0) warn.push("The zone contains " + fmtArea(O.blockedArea) + " of land or water shallower than " + (vd + MS_CLEAR) + " m (vehicle depth + " + MS_CLEAR + " m). Survey lines stop at it and the vehicle goes around it; times include those detours.");
   Object.keys(PAT).forEach(function (k) { var path = msPath(k, P, th, spacing, crossMul, O); res[k] = path.err ? { err: path.err } : msMetrics(path, F, M); if (!path.err) res[k].cut = path.cut; });
-  mission = { F: F, P: P, A: A, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r, blocked: O.blockedArea };
+  mission = { F: F, P: P, A: A, targetArea: M.R.n * r * r, band: depthBand, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r, blocked: O.blockedArea };
   missionApply();
 }
 function missionApply() {
   if (!mission || !mission.res) { renderMission(); return; }
   var R = mission.res[msSel];
   stopSim();
-  if (R && !R.err) { waypoints = R.path.pts.map(function (p) { var ll = msLL(mission.F, p.x, p.y), m = mp(ll.lon, ll.lat); return { lon: ll.lon, lat: ll.lat, mx: m[0], my: m[1] }; }); }
+  if (R && !R.err) { waypoints = R.path.pts.map(function (p) { var ll = msLL(mission.F, p.x, p.y), m = mp(ll.lon, ll.lat); return { lon: ll.lon, lat: ll.lat, mx: m[0], my: m[1], transit: !!mission.band && p.k === "link" }; }); }
   else waypoints = [];
   buildRoute(); renderMission();
 }
-function closeZone() { if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; } zoneClosed = true; missionRegen(); }
+var zoneEdgeDrag = null;
+function pointLL(lon, lat) {
+  var m = mp(lon, lat);
+  return { lon: lon, lat: lat, mx: m[0], my: m[1] };
+}
+function shiftPoint(p, east, north, kx) {
+  return pointLL(p.lon + east / kx, p.lat + north / 110570);
+}
+function pointAtScreen(xy) {
+  var m = fromScr(xy[0], xy[1]), ll = unmp(m[0], m[1]);
+  return pointLL(ll[0], ll[1]);
+}
+function insideZoneGrid(p) { return p.mx >= 0 && p.mx <= MW && p.my >= 0 && p.my <= MH; }
+function finishZoneEdit() {
+  zoneDrag = -1; zoneEdgeDrag = null;
+  if (zoneClosed) missionRegen(); else renderMission();
+  requestUi();
+}
+
+/* Adjacent sides may share a corner. All other sides must stay disjoint. */
+function validEdgeMove(points, original, kx) {
+  if (!points.every(insideZoneGrid)) return false;
+  var ref = original[0];
+  function local(p) { return [(p.lon - ref.lon) * kx, (p.lat - ref.lat) * 110570]; }
+  function orient(a, b, c) { return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]); }
+  var xy = points.map(local), n = xy.length;
+  if (polyArea(xy) * polyArea(original.map(local)) <= 0) return false;
+  for (var i = 0; i < n; i++) {
+    var a = xy[i], b = xy[(i + 1) % n];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.1) return false;
+    for (var j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      var c = xy[j], d = xy[(j + 1) % n];
+      if (Math.min(a[0], b[0]) > Math.max(c[0], d[0]) || Math.min(c[0], d[0]) > Math.max(a[0], b[0]) ||
+          Math.min(a[1], b[1]) > Math.max(c[1], d[1]) || Math.min(c[1], d[1]) > Math.max(a[1], b[1])) continue;
+      if (orient(a, b, c) * orient(a, b, d) <= 0 && orient(c, d, a) * orient(c, d, b) <= 0) return false;
+    }
+  }
+  return true;
+}
+function startZoneEdge(xy) {
+  if (!zoneClosed) return false;
+  var edge = -1, near = touchUi ? 20 : 9;
+  zone.forEach(function (p, i) {
+    var next = zone[(i + 1) % zone.length];
+    var a = toScr(p.mx, p.my), b = toScr(next.mx, next.my), dx = b[0] - a[0], dy = b[1] - a[1];
+    var t = clamp(((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    var distance = Math.hypot(xy[0] - a[0] - dx * t, xy[1] - a[1] - dy * t);
+    if (distance < near) { edge = i; near = distance; }
+  });
+  if (edge < 0) return false;
+  var start = pointAtScreen(xy);
+  zoneEdgeDrag = { edge: edge, start: start, pointer: start, original: zone.slice(),
+    kx: msFrame().kx, offset: 0 };
+  return true;
+}
+function moveZoneEdge(xy) {
+  var g = zoneEdgeDrag, points = g.original, i = g.edge, j = (i + 1) % points.length, p = pointAtScreen(xy);
+  var dx = (points[j].lon - points[i].lon) * g.kx, dy = (points[j].lat - points[i].lat) * 110570;
+  var len = Math.hypot(dx, dy);
+  if (!len) return;
+  var nx = -dy / len, ny = dx / len;
+  var shift = (p.lon - g.start.lon) * g.kx * nx + (p.lat - g.start.lat) * 110570 * ny;
+  var moved = points.slice();
+  moved[i] = shiftPoint(points[i], nx * shift, ny * shift, g.kx);
+  moved[j] = shiftPoint(points[j], nx * shift, ny * shift, g.kx);
+  g.pointer = p;
+  if (validEdgeMove(moved, points, g.kx)) {
+    zone = moved; g.offset = shift;
+  }
+  requestUi();
+}
+function closeZone() {
+  if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; }
+  zoneClosed = true; missionRegen();
+}
 /* corners are bigger, and easier to grab, after a touch (touchUi) */
 function zoneHit(xy) { var rad = touchUi ? 22 : 10; for (var i = zone.length - 1; i >= 0; i--) { var q = toScr(zone[i].mx, zone[i].my); if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) < rad) return i; } return -1; }
+function rulerEdgeCount() {
+  return zoneClosed ? zone.length : Math.max(0, zone.length - 1);
+}
+function updateRulerEdges() {
+  var select = $("ms-ruler-edge"), count = rulerEdgeCount();
+  $("ms-ruler").hidden = mode !== "zone" || !count;
+  $("ms-coast-distance").hidden = mode !== "zone";
+  var key = zone.length + "/" + count;
+  if (select.dataset.edges === key) return;
+  var chosen = Number(select.value);
+  select.length = 1;
+  for (var i = 0; i < count; i++) {
+    select.add(new Option("Edge " + (i + 1) + "–" + ((i + 1) % zone.length + 1), String(i)));
+  }
+  select.value = chosen >= 0 && chosen < count ? String(chosen) : "-1";
+  select.dataset.edges = key;
+}
+
+/* Perpendicular offset to the edge's supporting line, including past an end. */
+function edgeOffset(a, b, target) {
+  var kx = 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), ky = 110570;
+  var dx = (b.lon - a.lon) * kx, dy = (b.lat - a.lat) * ky;
+  var px = (target.lon - a.lon) * kx, py = (target.lat - a.lat) * ky;
+  var len2 = dx * dx + dy * dy;
+  if (!len2) return null;
+  var t = (px * dx + py * dy) / len2;
+  return { t: t, lon: a.lon + t * (b.lon - a.lon), lat: a.lat + t * (b.lat - a.lat), metres: Math.hypot(px - t * dx, py - t * dy) };
+}
+function drawEdgeRuler(ctx, label) {
+  var i = Number($("ms-ruler-edge").value), reading = $("ms-ruler-reading");
+  var probe = zoneProbe();
+  if (i < 0 || i >= rulerEdgeCount() || !probe) { reading.textContent = ""; return; }
+  var a = zone[i], b = zone[(i + 1) % zone.length], offset = edgeOffset(a, b, probe.point);
+  if (!offset) { reading.textContent = "Choose an edge with two distinct corners."; return; }
+  var start = toScr(a.mx, a.my), end = toScr(b.mx, b.my);
+  function screen(lon, lat) { var m = mp(lon, lat); return toScr(m[0], m[1]); }
+  function line(p, q) { ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); }
+  var foot = screen(offset.lon, offset.lat), point = screen(probe.point.lon, probe.point.lat);
+  var value = (offset.metres < 10 ? +offset.metres.toFixed(1) : Math.round(offset.metres)).toLocaleString() + " m";
+  var extension = offset.t < 0 || offset.t > 1;
+  reading.textContent = value + " at " + probe.who + (extension ? " · beyond edge end" : "");
+  ctx.save();
+  ctx.strokeStyle = isDark() ? "#ffb5fa" : "#9c167e";
+  ctx.lineWidth = 3; line(start, end);
+  ctx.lineWidth = 1.5; ctx.setLineDash([3, 4]);
+  if (extension) line(offset.t < 0 ? start : end, foot);
+  line(foot, point);
+  ctx.setLineDash([]); ctx.beginPath(); ctx.arc(foot[0], foot[1], 3, 0, Math.PI * 2); ctx.stroke();
+  label("Offset " + value, (point[0] + foot[0]) / 2, (point[1] + foot[1]) / 2 + 16, "center", "600 11px 'Geist Mono', monospace");
+  ctx.restore();
+}
+$("ms-ruler-edge").addEventListener("change", requestUi);
 function setMode(m) {
   /* View only reads: a running simulation carries on */
   if (simRunning && m !== "view") stopSim();
@@ -1446,7 +1816,7 @@ function setMode(m) {
   if (m === "zone" && zoneClosed && (!mission || msStale)) missionRegen(); else renderMission();
   updateWpList(); requestUi();
 }
-function resetMission() { zone = []; zoneClosed = false; mission = null; msStale = false; zoneDrag = -1; planMode = "wp"; setMode("view"); }
+function resetMission() { zone = []; zoneClosed = false; mission = null; msStale = false; zoneDrag = -1; zoneEdgeDrag = null; planMode = "wp"; setMode("view"); }
 function msTime(s) { if (s < 172800) return fmtTime(s); var hr = Math.round(s / 3600); return Math.floor(hr / 24) + " d " + (hr % 24) + " h"; }
 function tile(l, v, sub) { return '<div class="ms-tile"><div class="tl">' + l + '</div><div class="tv">' + v + '</div><div class="ts">' + (sub || "&nbsp;") + '</div></div>'; }
 function row(k, v, cls) { return '<div class="k' + (cls ? " " + cls : "") + '">' + k + '</div><div class="v' + (cls ? " " + cls : "") + '">' + v + '</div>'; }
@@ -1458,7 +1828,18 @@ function msSection(key, title, inner) {
   return '<details class="ms-sec" data-sec="' + key + '"' + (msOpen[key] ? " open" : "") + '><summary>' + title + '</summary><div class="ms-rows">' + inner + '</div></details>';
 }
 function renderMission() {
+  updateRulerEdges();
   var body = $("ms-body"); body.hidden = !zonePlan(); $("ms-modehint").hidden = zonePlan();
+  var filterOn = $("ms-depth-filter").checked;
+  if (!zoneClosed || !filterOn) depthBand = null;
+  $("ms-depth-options").hidden = !filterOn;
+  $("ms-depth-patches").hidden = !depthBand || depthBand.patches.length <= 1;
+  if (filterOn) {
+    var patchCount = depthBand ? depthBand.patches.length - 1 : 0;
+    $("ms-depth-status").textContent = !zoneClosed ? "Close a search zone to preview matching depths." :
+      (mission && mission.err ? mission.err : patchCount + (patchCount === 1 ? " matching patch." : " matching patches.") +
+        " Choose patches below. Transits may cross other depths. Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.");
+  }
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
   $("btn-zone-close").hidden = zoneClosed;
@@ -1471,7 +1852,7 @@ function renderMission() {
   var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
   if (R && !R.err) h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") + tile(msSel === "spiral" ? "Loops" : "Sweeps", msSel === "cross" ? R.nMain + "+" + R.nCross : R.passes, msSel === "cross" ? "lines + cross-lines" : "survey passes") + tile("Area per sweep", fmtArea(R.perSweepGross), "net new " + fmtArea(R.perSweepNet)) + tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + msDist(R.total)) + '</div>';
   else if (R) h += '<div class="ms-warn">' + R.err + '</div>';
-  var z = row("Zone area", fmtArea(m.A)) + row("Can be surveyed", okPct.toFixed(0) + "% of zone");
+  var z = row("Zone area", fmtArea(m.A)) + (m.band ? row("Selected depth patches", fmtArea(m.targetArea)) : "") + row("Can be surveyed", okPct.toFixed(0) + (m.band ? "% of selected area" : "% of zone"));
   if (m.blocked > 0) z += row("Land / too shallow", fmtArea(m.blocked) + " (avoided)");
   z += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
   z += row("Mean altitude", s.ok ? (s.altSum / s.ok).toFixed(1) + " m" : "—");
@@ -1636,7 +2017,7 @@ function startSim() {
     if (last === null) last = ts;
     var dt = Math.min((ts - last) / 1000, 0.1); last = ts;
     curS = Math.min(route.total, curS + vehicleSpeed() * dt * simMult());
-    nDone = curS >= route.total ? route.n : Math.min(route.n, Math.floor(curS / route.step));
+    while (nDone < route.n && route.samples[nDone].s1 <= curS) nDone++;
     var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); requestDraw(); simProgUpdate();
     if (curS >= route.total) { simProgUpdate(true); stopSim(); return; }
     animId = requestAnimationFrame(step);
@@ -1662,7 +2043,7 @@ function pinchGeom() { var ids = touchIds(), a = touchPts[ids[0]], b = touchPts[
 function pinchStart() {
   var g = pinchGeom(); pinch = { d: g.d, z: view.z, anchor: fromScr(g.mx, g.my) };
   drag = null; cvUi.classList.add("dragging");
-  if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); }
+  if (zoneDrag >= 0 || zoneEdgeDrag) finishZoneEdit();
 }
 function pinchMove() {
   var g = pinchGeom(); view.z = clamp(pinch.z * g.d / pinch.d, zFit, MAX_ZOOM);
@@ -1689,7 +2070,7 @@ function tapAt(xy) {
   if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
   if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
   if (mode === "zone") {
-    if (zoneClosed) { flash("The zone is closed. Drag a corner to reshape it, or press Clear zone."); return; }
+    if (zoneClosed) { flash("The zone is closed. Drag an edge to resize it, or press Clear zone."); return; }
     if (zone.length >= 3) { var q0 = toScr(zone[0].mx, zone[0].my); if (Math.hypot(q0[0] - xy[0], q0[1] - xy[1]) < (touchUi ? 22 : 14)) { closeZone(); return; } }
     var gz = unmp(m[0], m[1]); zone.push({ lon: gz[0], lat: gz[1], mx: m[0], my: m[1] }); renderMission(); requestUi(); return;
   }
@@ -1724,7 +2105,11 @@ cvUi.addEventListener("pointerdown", function (e) {
     var xy0 = localXY(e); touchPts[e.pointerId] = [xy0[0], xy0[1], e.clientX, e.clientY];
     if (touchIds().length >= 2) { if (!pinch) pinchStart(); return; }
   }
-  if (mode === "zone" && !simRunning) { var zi = zoneHit(localXY(e)); if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; } }
+  if (mode === "zone" && !simRunning) {
+    var xy = localXY(e), zi = zoneHit(xy);
+    if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; }
+    if (startZoneEdge(xy)) return;
+  }
   drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false };
 });
 cvUi.addEventListener("pointermove", function (e) {
@@ -1733,6 +2118,7 @@ cvUi.addEventListener("pointermove", function (e) {
     var txy = localXY(e); touchPts[e.pointerId] = [txy[0], txy[1], e.clientX, e.clientY];
     if (pinch) { if (touchIds().length >= 2) pinchMove(); return; }
   }
+  if (zoneEdgeDrag) { moveZoneEdge(localXY(e)); return; }
   if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
   if (drag) {
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
@@ -1754,12 +2140,18 @@ cvUi.addEventListener("pointerleave", function () { hover = null; if (lastRead &
 cvUi.classList.toggle("mode-view", mode === "view");
 cvUi.addEventListener("pointerup", function (e) {
   if (touchUp(e)) return;
-  if (zoneDrag >= 0) { zoneDrag = -1; if (zoneClosed) missionRegen(); else requestUi(); return; }
+  if (zoneEdgeDrag && !zoneEdgeDrag.offset) { zoneEdgeDrag = null; requestUi(); return; }
+  if (zoneDrag >= 0 || zoneEdgeDrag) { finishZoneEdit(); return; }
   var d = drag; drag = null; cvUi.classList.remove("dragging");
   if (!d || d.moved) return;
   tapAt(localXY(e));
 });
-cvUi.addEventListener("pointercancel", function (e) { touchUp(e); if (!pinch) { drag = null; cvUi.classList.remove("dragging"); } });
+cvUi.addEventListener("pointercancel", function (e) {
+  touchUp(e);
+  if (zoneEdgeDrag) zone = zoneEdgeDrag.original;
+  if (zoneEdgeDrag || zoneDrag >= 0) finishZoneEdit();
+  if (!pinch) { drag = null; cvUi.classList.remove("dragging"); }
+});
 cvUi.addEventListener("wheel", function (e) { e.preventDefault(); if (!grid) return; var xy = localXY(e); zoomAt(xy[0], xy[1], Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0016))); }, { passive: false });
 
 var profDown = false;
@@ -1838,7 +2230,10 @@ $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); 
 $("btn-inst").addEventListener("click", instant);
 $("btn-undo").addEventListener("click", function () {
   if (simRunning) stopSim();
-  if (zonePlan() && zone.length) { zone.pop(); zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); return; }
+  if (zonePlan() && zone.length) {
+    zone.pop();
+    zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); return;
+  }
   if (waypoints.length) { if (zoneClosed) msStale = true; waypoints.pop(); buildRoute(); }
 });
 /* Clear removes the whole plan, route and survey zone, in any mode, and

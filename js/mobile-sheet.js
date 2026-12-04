@@ -159,7 +159,7 @@
       if ($("ms-hint")) mo.observe($("ms-hint"), { childList: true, characterData: true, subtree: true });
       if ($("btn-mode-zone")) mo.observe($("btn-mode-zone"), { attributes: true, attributeFilter: ["aria-pressed"] });
     }
-    msClosed = /^Zone set/.test(($("ms-hint") || {}).textContent || "");
+    msClosed = !!(window.mbesView && window.mbesView().zoneClosed);
   }
   /* the zone plan is shown in Zone mode, and in View after Zone (app.js) */
   function zoneMode() {
@@ -179,9 +179,8 @@
   }
   /* runs after app.js re-renders the mission (hint, summary visibility, mode) */
   function msSync() {
-    var hint = (($("ms-hint") || {}).textContent || ""), closed = /^Zone set/.test(hint);
-    var m = /^(\d+) corner/.exec(hint);
-    if (m) msCorners = +m[1]; else if (/^(Click|Tap) the map|^Choose Zone,/.test(hint)) msCorners = 0;
+    var view = window.mbesView && window.mbesView(), closed = !!(view && view.zoneClosed);
+    msCorners = view ? view.zone : 0;
     if (closed && !msClosed) msPending = true;      /* the zone was just closed */
     if (!closed) msPending = false;
     msClosed = closed;

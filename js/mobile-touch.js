@@ -207,7 +207,7 @@
     ui.add.lastChild.textContent = zone && v.zoneClosed ? "Zone closed" : short ? "Add here" : zone ? "Add corner here" : "Add point here";
     ui.add.disabled = !p || !p.inside || (zone ? v.zoneClosed : p.land);
     ui.undo.setAttribute("aria-label", zone ? "Undo the last corner" : "Undo the last point");
-    ui.hint.textContent = zone ? (v.zoneClosed ? "The zone is closed. Drag a corner to reshape it, or Undo to reopen it." : hint(true)) : hint(false);
+    ui.hint.textContent = zone ? (v.zoneClosed ? "Drag an edge to resize the zone, or Undo to reopen it." : hint(true)) : hint(false);
   }
 
   /* the readings under the crosshair: stats bar, Readout card, Side views */

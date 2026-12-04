@@ -254,9 +254,24 @@
         <p class="hint" id="ms-modehint">Set <b>Map click</b> to <b>Zone</b> to plan a survey area with a line pattern.</p>
         <div id="ms-body" hidden>
           <p class="hint" id="ms-hint"></p>
+          <p class="hint" id="ms-coast-distance">Move the pointer or crosshair to measure coast distance.</p>
+          <div class="ctrl" id="ms-ruler" hidden>
+            <label for="ms-ruler-edge">Measure perpendicular to edge</label>
+            <select class="sel" id="ms-ruler-edge"><option value="-1">Ruler off</option></select>
+            <output for="ms-ruler-edge" id="ms-ruler-reading" class="hint"></output>
+          </div>
           <div class="row">
             <button class="btn primary" id="btn-zone-close" type="button">Close zone</button>
             <button class="btn" id="btn-zone-clear" type="button">Clear zone</button>
+          </div>
+          <label><input id="ms-depth-filter" type="checkbox"> Limit survey to a seabed depth band</label>
+          <div id="ms-depth-options" hidden>
+            <div class="row2">
+              <div class="ctrl"><label for="ms-depth-min">Minimum depth (m)</label><input id="ms-depth-min" type="number" min="0" step="any" value="30"></div>
+              <div class="ctrl"><label for="ms-depth-max">Maximum depth (m)</label><input id="ms-depth-max" type="number" min="0" step="any" value="40"></div>
+            </div>
+            <p id="ms-depth-status" class="hint" role="status"></p>
+            <div id="ms-depth-patches" role="group" aria-label="Include depth patches"></div>
           </div>
           <div class="ctrl"><label for="ms-pattern">Survey pattern</label><select class="sel" id="ms-pattern"><option value="lawn">Lawnmower</option><option value="cross">Lawnmower + cross-lines</option><option value="spiral">Spiral inward</option><option value="perim">Perimeter only</option></select></div>
           <div class="row">
