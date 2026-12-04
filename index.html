@@ -253,6 +253,7 @@
         <h2>Mission planner</h2>
         <p class="hint" id="ms-modehint">Set <b>Map click</b> to <b>Zone</b> to plan a survey area with a line pattern.</p>
         <div id="ms-body" hidden>
+          <div id="ms-standard" role="tabpanel" aria-labelledby="ms-tab-standard">
           <p class="hint" id="ms-hint"></p>
           <p class="hint" id="ms-coast-distance">Move the pointer or crosshair to measure coast distance.</p>
           <div class="ctrl" id="ms-ruler" role="group" aria-label="Edge ruler" hidden>
@@ -271,8 +272,8 @@
           <label><input id="ms-depth-filter" type="checkbox"> Limit survey to a seabed depth band</label>
           <div id="ms-depth-options" hidden>
             <div class="row2">
-              <div class="ctrl"><label for="ms-depth-min">Minimum depth (m)</label><input id="ms-depth-min" type="number" min="0" step="any" value="30"></div>
-              <div class="ctrl"><label for="ms-depth-max">Maximum depth (m)</label><input id="ms-depth-max" type="number" min="0" step="any" value="40"></div>
+              <div class="ctrl"><label for="ms-depth-min">Min depth (m)</label><input id="ms-depth-min" type="number" min="0" step="any" value="30"></div>
+              <div class="ctrl"><label for="ms-depth-max">Max depth (m)</label><input id="ms-depth-max" type="number" min="0" step="any" value="40"></div>
             </div>
             <p id="ms-depth-status" class="hint" role="status"></p>
             <div id="ms-depth-patches" role="group" aria-label="Survey depth patches" hidden></div>
@@ -291,12 +292,42 @@
             <div class="ctrl"><label for="ms-turn">Turn rate (°/s) <button type="button" class="info" aria-label="About turn rate" aria-expanded="false">i<span class="info-text" hidden>Vehicle turning rate, used for turn time.</span></button></label><input type="number" id="ms-turn" min="1" max="180" step="1" value="15"></div>
             <div class="ctrl" id="ms-cross-wrap" hidden><label for="ms-cross">Cross-line (×) <button type="button" class="info" aria-label="About cross-line spacing" aria-expanded="false">i<span class="info-text" hidden>Cross-line spacing as a multiple of the main line spacing.</span></button></label><input type="number" id="ms-cross" min="1.5" max="50" step="0.5" value="5"></div>
           </div>
+          </div>
+          <div id="ms-advanced" role="tabpanel" aria-labelledby="ms-tab-advanced" hidden>
+            <h3>Set zone width from one side</h3>
+            <div class="row ms-adv-selection">
+              <button type="button" class="btn" id="ms-adv-whole">Use whole drawn side</button>
+              <button type="button" class="btn" id="ms-adv-fixed" aria-pressed="false">Pick fixed side</button>
+              <button type="button" class="btn" id="ms-adv-opposite" aria-pressed="false" hidden>Pick opposite side</button>
+              <button type="button" class="btn" id="ms-adv-switch" hidden>Switch path</button>
+            </div>
+            <div class="ctrl">
+              <label for="ms-adv-width">Zone width (m)</label>
+              <input type="number" id="ms-adv-width" min="0" step="any" value="50" inputmode="decimal" required>
+            </div>
+            <div class="ctrl">
+              <span class="ms-adv-label" id="ms-adv-direction">Side relative to drawing direction</span>
+              <div class="seg" role="group" aria-labelledby="ms-adv-direction">
+                <button type="button" id="ms-adv-left" aria-pressed="true">Left</button>
+                <button type="button" id="ms-adv-right" aria-pressed="false">Right</button>
+              </div>
+            </div>
+            <p class="hint" role="status" id="ms-adv-status">Draw the side you want to keep fixed, starting at its first corner.</p>
+            <div class="row ms-adv-actions">
+              <button type="button" class="btn primary" id="ms-adv-apply" disabled>Apply</button>
+              <button type="button" class="btn" id="ms-adv-cancel">Cancel</button>
+            </div>
+          </div>
         </div>
         <!-- Waypoint details (opened from the count in Survey controls) -->
         <details class="ms-sec ms-wps" id="ms-wps">
           <summary>Waypoints <span class="ms-wps-n" id="ms-wps-n">0</span></summary>
           <div id="wp-list"></div>
         </details>
+        <div class="seg" id="ms-planner-tabs" role="tablist" aria-label="Planner tools">
+          <button type="button" id="ms-tab-standard" role="tab" aria-selected="true" aria-controls="ms-standard">Standard</button>
+          <button type="button" id="ms-tab-advanced" role="tab" aria-selected="false" aria-controls="ms-advanced" tabindex="-1">Advanced</button>
+        </div>
       </div>
 
       <div id="readout" class="card" aria-live="polite">
@@ -625,6 +656,8 @@
 
 <!-- Scripts: auth first, then app logic -->
 <script src="js/auth.js"></script>
+<script src="js/fixed-width.js"></script>
+<script src="js/fixed-width-overlay.js"></script>
 <script src="js/app.js"></script>
 <script src="js/mobile-map.js"></script>
 <script src="js/mobile-sheet.js"></script>

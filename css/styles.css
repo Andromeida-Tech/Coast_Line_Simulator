@@ -350,7 +350,11 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 
 /* ── Mission panel ──────────────────────────────────────────── */
 #mission .seg { display: flex; } #mission .seg button { flex: 1; }
-#ms-body { display: flex; flex-direction: column; gap: 8px; }
+#ms-body, #ms-standard, #ms-advanced { display: flex; flex-direction: column; gap: 8px; }
+#ms-planner-tabs button[aria-selected="true"],
+#ms-advanced .ms-adv-selection button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+#ms-advanced .ms-adv-label { font-size: 11px; color: var(--fg2); }
+#ms-advanced .ms-adv-actions > button { flex: 1 1 0; }
 #ms-ruler-next:not(:focus) {
   position: absolute; width: 1px; height: 1px; padding: 0; border: 0;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap;
@@ -1303,9 +1307,13 @@ input[type=number]:focus, select.sel:focus {
    strip with the waypoint count, a waypoint sub-card, an icon tool row
    ═══════════════════════════════════════════════════════════════ */
 /* value strip (from option B): label over value; the value is the input */
+#panel { container: survey-controls / inline-size; }
 .sc-vals {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 3px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 3px;
   border-radius: 14px; background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+@container survey-controls (max-width: 204px) {
+  .sc-vals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .sv {
   display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0;
@@ -1501,7 +1509,6 @@ body:has(#setup:not([hidden])) .toast[data-scope="dash"] { display: none; }
 .sc-tools .grow { min-width: 0; }
 .sc-play { min-width: 0; }
 #toolpanels .ctrl { min-width: 0; }
-.sc-vals { grid-template-columns: repeat(auto-fit, minmax(52px, 1fr)); }
 #mission select.sel, #mission input { max-width: 100%; min-width: 0; }
 
 /* the legend strip keeps a readable width; with Side views closed it may
@@ -1683,7 +1690,7 @@ body:has(#sv-panel[hidden]) #legend-dock { right: 10px; }
 #st-along { font-size: 12px; letter-spacing: -.02em; }
 #ms-depth-options { display: grid; gap: 6px; }
 #ms-depth-options[hidden] { display: none; }
-#ms-depth-options .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#ms-depth-options .row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); align-items: end; gap: 8px; }
 #ms-depth-patches { display: flex; flex-wrap: wrap; gap: 4px; max-height: 9rem; overflow-y: auto; padding: 3px; }
 #ms-depth-patches:not(:focus-within) {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0;

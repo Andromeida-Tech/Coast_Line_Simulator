@@ -153,6 +153,23 @@
     msum.appendChild(msempty);
     msub = document.createElement("span");
     msub.className = "msheet-sub"; msub.setAttribute("aria-hidden", "true");
+    mis.addEventListener("click", function (event) {
+      if (!on || active !== "mission") return;
+      var button = event.target.closest("button");
+      if (!button) return;
+      if (button.id === "ms-tab-advanced") {
+        setMsView("planner");
+        if (!land) setSnap("half");
+      } else if (button.id === "ms-adv-fixed" || button.id === "ms-adv-opposite") {
+        setSnap("peek");
+      }
+    });
+    document.addEventListener("mbes:width-applied", function () {
+      /* Keep the finished outline editable in Planner. The normal close-zone
+         gesture still opens Summary automatically. */
+      msClosed = true; msPending = false;
+      if (on && active === "mission") { setMsView("planner"); setSnap("half"); }
+    });
     if (window.MutationObserver) {
       var mo = new MutationObserver(msSync);
       mo.observe(ms, { attributes: true, attributeFilter: ["hidden"] });

@@ -474,7 +474,7 @@ function drawUi() {
     });
   }
   if (zoneClosed && zonePlan() && depthBand && depthBand.preview) drawDepthPatches(c);
-  if (zone.length) {
+  if (zone.length && !widthDraft) {
     c.save(); c.lineWidth = 1.8; c.strokeStyle = "#00d4aa"; c.fillStyle = "rgba(0,212,170,0.12)"; c.beginPath();
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
     if (zoneClosed) { c.closePath(); c.fill(); } else if (mode === "zone" && hover) { var hm = mp(hover.lon, hover.lat), hq = toScr(hm[0], hm[1]); c.lineTo(hq[0], hq[1]); }
@@ -531,8 +531,11 @@ function drawUi() {
     c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
     ht(cl.text, cl.x, cl.y, "center", cl.font);
   }
-  if (mode === "zone") drawEdgeRuler(c, ht);
-  if (zoneClosed && zonePlan() && depthBand) drawDepthPatchBadges(c, depthBand);
+  if (widthDraft) drawFixedWidthPreview(c, widthDraft, toScr);
+  else {
+    if (mode === "zone") drawEdgeRuler(c, ht);
+    if (zoneClosed && zonePlan() && depthBand) drawDepthPatchBadges(c, depthBand);
+  }
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   /* scale bar: theme ink with a halo in the map background colour, so it
      reads both over the data and over the empty surroundings */
@@ -1202,10 +1205,11 @@ function msHintText() {
 /* touch and mouse wording follow the last pointer used and the screen */
 function syncTouchWording() { setPanelHelp(); if ($("ms-hint")) $("ms-hint").textContent = msHintText(); if (!waypoints.length) updateWpList(); }
 
-function msFrame() {
-  var la = 0, lo = 0; zone.forEach(function (z) { la += z.lat; lo += z.lon; }); la /= zone.length; lo /= zone.length;
+function msFrame(points) {
+  points = points || zone;
+  var la = 0, lo = 0; points.forEach(function (z) { la += z.lat; lo += z.lon; }); la /= points.length; lo /= points.length;
   var F = { lat0: la, lon0: lo, kx: 111320 * Math.cos(la * D2R), ky: 110570 };
-  F.pts = zone.map(function (z) { return [(z.lon - lo) * F.kx, (z.lat - la) * F.ky]; });
+  F.pts = points.map(function (z) { return [(z.lon - lo) * F.kx, (z.lat - la) * F.ky]; });
   return F;
 }
 function msLL(F, x, y) { return { lon: F.lon0 + x / F.kx, lat: F.lat0 + y / F.ky }; }
@@ -1713,6 +1717,191 @@ function missionApply() {
   buildRoute(); renderMission();
 }
 var zoneEdgeDrag = null, rulerEdge = -1, lastEdgeTap = null;
+var widthDraft = null;
+
+// Boundary indices always follow the original drawing direction, including around vertex zero.
+function widthChain(first, last, count, closed, alternate) {
+  var indices = [];
+  if (!closed) {
+    for (var i = Math.min(first, last); i <= Math.max(first, last) + 1; i++) indices.push(i);
+    return indices;
+  }
+  var forward = (last - first + count) % count, backward = (first - last + count) % count;
+  var reversePath = first !== last && ((forward > backward) !== alternate);
+  var start = reversePath ? last : first, length = reversePath ? backward : forward;
+  for (var k = 0; k <= length + 1; k++) indices.push((start + k) % count);
+  return indices;
+}
+function refreshWidthPreview() {
+  var d = widthDraft;
+  if (!d) return;
+  var n = d.points.length, width = $("ms-adv-width").valueAsNumber;
+  if (d.whole) d.fixed = d.points.map(function (_, i) { return i; });
+  d.preview = null; d.problemPoints = [];
+  var msg;
+  if (d.pick) {
+    var which = d.pick === "fixed" ? "fixed" : "opposite";
+    msg = d.pickFirst === null ? "Pick the first edge of the " + which + " side." :
+      "Pick its last edge. For a single edge, pick the same edge again.";
+  } else if (d.fixed.length < 2) {
+    msg = d.closed ? "Pick the fixed side on the map." : "Click or tap the map to draw the fixed side.";
+  } else if (d.closed && d.opposite.length < 2) {
+    msg = "Check the highlighted fixed side, then pick the opposite side to replace.";
+  } else {
+    var F = msFrame(d.points), fixed = d.fixed.map(function (i) { return F.pts[i]; });
+    var result = d.closed ? FixedWidthZone.replaceSide(F.pts, d.fixed, d.opposite, width, d.side) :
+      FixedWidthZone.build(fixed, width, d.side);
+    if (result.error) {
+      msg = result.error;
+      d.problemPoints = (result.problemIndices || []).map(function (i) { return d.points[d.fixed[i]]; });
+    }
+    else {
+      var originals = new Map(F.pts.map(function (p, i) { return [p, d.points[i]]; }));
+      function toPoint(p) {
+        if (originals.has(p)) return originals.get(p);
+        var ll = msLL(F, p[0], p[1]); return pointLL(ll.lon, ll.lat);
+      }
+      var polygon = result.polygon.map(toPoint);
+      if (!polygon.every(insideZoneGrid)) msg = "The preview extends outside this map. Reduce the width or switch sides.";
+      else if (Math.abs(polyArea(result.polygon)) < 2000) msg = "The survey zone needs at least 2,000 m². Extend the side or increase its width.";
+      else {
+        var longest = 0, handleEdge = 0;
+        for (var j = 1; j < fixed.length; j++) {
+          var length = Math.hypot(fixed[j][0] - fixed[j - 1][0], fixed[j][1] - fixed[j - 1][1]);
+          if (length > longest) { longest = length; handleEdge = j - 1; }
+        }
+        var a = fixed[handleEdge], b = fixed[handleEdge + 1], oa = result.offset[handleEdge], ob = result.offset[handleEdge + 1];
+        var normal = [(a[1] - b[1]) / longest, (b[0] - a[0]) / longest];
+        d.preview = { polygon: polygon, offset: result.offset.map(toPoint),
+          handle: toPoint([(oa[0] + ob[0]) / 2, (oa[1] + ob[1]) / 2]), handleAxis: [normal[0], -normal[1]],
+          measurement: { frame: F, normal: normal } };
+        msg = width + " m to the " + d.side + " of the arrows. Drag the width handle or edit the width. " +
+          (d.whole ? "Add more points or apply the zone." : d.closed ? "Apply to replace the opposite side." : "Apply to create a zone from the selected edges.");
+      }
+    }
+  }
+  $("ms-adv-fixed").disabled = n < 2;
+  $("ms-adv-opposite").hidden = !d.closed;
+  $("ms-adv-opposite").disabled = !d.closed || d.fixed.length < 2 || d.pick === "fixed";
+  $("ms-adv-whole").hidden = d.closed;
+  $("ms-adv-switch").hidden = !d.closed;
+  $("ms-adv-switch").disabled = !d.lastPick || d.lastPick.first === d.lastPick.last || !!d.pick;
+  $("ms-adv-apply").disabled = !d.preview;
+  $("ms-adv-fixed").setAttribute("aria-pressed", String(d.pick === "fixed"));
+  $("ms-adv-opposite").setAttribute("aria-pressed", String(d.pick === "opposite"));
+  $("ms-adv-whole").setAttribute("aria-pressed", String(d.whole));
+  $("ms-adv-left").setAttribute("aria-pressed", String(d.side === "left"));
+  $("ms-adv-right").setAttribute("aria-pressed", String(d.side === "right"));
+  $("ms-adv-status").textContent = msg;
+  requestUi();
+}
+function showWidthTab(advanced) {
+  $("ms-standard").hidden = advanced;
+  $("ms-advanced").hidden = !advanced;
+  ["standard", "advanced"].forEach(function (name) {
+    var tab = $("ms-tab-" + name), selected = (name === "advanced") === advanced;
+    tab.tabIndex = selected ? 0 : -1;
+    tab.setAttribute("aria-selected", String(selected));
+  });
+}
+function endWidthEditor() {
+  widthDraft = null; showWidthTab(false); requestUi();
+}
+function beginWidthEditor() {
+  if (widthDraft || !grid) return;
+  setMode("zone");
+  widthDraft = { points: zone.slice(), closed: zoneClosed, fixed: [], opposite: [], whole: !zoneClosed,
+    pick: zoneClosed ? "fixed" : null, pickFirst: null, lastPick: null, preview: null,
+    side: zoneClosed && polyArea(msFrame().pts) < 0 ? "right" : "left" };
+  showWidthTab(true); refreshWidthPreview();
+}
+function startWidthPick(target) {
+  var d = widthDraft;
+  d.whole = false; d.pick = target; d.pickFirst = null; d.lastPick = null;
+  d[target] = [];
+  if (target === "fixed") d.opposite = [];
+  refreshWidthPreview();
+}
+function widthMapTap(xy) {
+  var d = widthDraft;
+  if (d.pick) {
+    var edge = zoneEdgeAt(xy, d.points, d.closed);
+    if (edge < 0) { flash("Pick a point on the boundary edge."); return; }
+    if (d.pickFirst === null) d.pickFirst = edge;
+    else {
+      d.lastPick = { target: d.pick, first: d.pickFirst, last: edge, alternate: false };
+      d[d.pick] = widthChain(d.pickFirst, edge, d.points.length, d.closed, false);
+      d.pickFirst = null; d.pick = null;
+    }
+  } else if (d.whole) {
+    var p = pointAtScreen(xy), last = d.points[d.points.length - 1];
+    if (last && Math.hypot(p.mx - last.mx, p.my - last.my) * view.z < 2) return;
+    d.points.push(p);
+  }
+  refreshWidthPreview();
+}
+function startWidthDrag(xy) {
+  var d = widthDraft;
+  if (!d || !d.preview) return false;
+  var handle = d.preview.handle, q = toScr(handle.mx, handle.my);
+  if (Math.hypot(q[0] - xy[0], q[1] - xy[1]) > (touchUi ? 17 : 10)) return false;
+  d.drag = { measurement: d.preview.measurement, down: xy, grab: pointAtScreen(xy),
+    width: $("ms-adv-width").valueAsNumber, side: d.side };
+  return true;
+}
+function moveWidthDrag(xy) {
+  var d = widthDraft, g = d.drag, measure = g.measurement, F = measure.frame;
+  if (Math.hypot(xy[0] - g.down[0], xy[1] - g.down[1]) < 3 && !g.moved) return;
+  g.moved = true;
+  var p = pointAtScreen(xy);
+  var east = (p.lon - g.grab.lon) * F.kx, north = (p.lat - g.grab.lat) * F.ky;
+  var signed = (g.side === "left" ? g.width : -g.width) + east * measure.normal[0] + north * measure.normal[1];
+  d.side = signed >= 0 ? "left" : "right";
+  $("ms-adv-width").value = Math.round(Math.abs(signed) * 10) / 10;
+  refreshWidthPreview();
+}
+function cancelWidthDrag() {
+  if (!widthDraft || !widthDraft.drag) return;
+  widthDraft.side = widthDraft.drag.side; $("ms-adv-width").value = widthDraft.drag.width;
+  widthDraft.drag = null; refreshWidthPreview();
+}
+$("ms-tab-advanced").addEventListener("click", beginWidthEditor);
+$("ms-tab-standard").addEventListener("click", endWidthEditor);
+$("ms-planner-tabs").addEventListener("keydown", function (e) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  e.preventDefault();
+  var advanced = e.key === "End" || (e.key !== "Home" && !widthDraft);
+  var tab = $(advanced ? "ms-tab-advanced" : "ms-tab-standard"); tab.click(); tab.focus();
+});
+["fixed", "opposite"].forEach(function (target) {
+  $("ms-adv-" + target).addEventListener("click", function () { if (widthDraft) startWidthPick(target); });
+});
+$("ms-adv-whole").addEventListener("click", function () {
+  if (!widthDraft || widthDraft.closed) return;
+  widthDraft.whole = true; widthDraft.pick = null; widthDraft.pickFirst = null; widthDraft.lastPick = null;
+  refreshWidthPreview();
+});
+$("ms-adv-switch").addEventListener("click", function () {
+  if (!widthDraft || !widthDraft.lastPick) return;
+  var d = widthDraft, choice = d.lastPick;
+  choice.alternate = !choice.alternate;
+  d[choice.target] = widthChain(choice.first, choice.last, d.points.length, true, choice.alternate);
+  refreshWidthPreview();
+});
+["left", "right"].forEach(function (side) {
+  $("ms-adv-" + side).addEventListener("click", function () {
+    if (widthDraft) { widthDraft.side = side; refreshWidthPreview(); }
+  });
+});
+$("ms-adv-width").addEventListener("input", refreshWidthPreview);
+$("ms-adv-cancel").addEventListener("click", function () { endWidthEditor(); $("ms-tab-standard").focus(); });
+$("ms-adv-apply").addEventListener("click", function () {
+  if (!widthDraft || !widthDraft.preview) return;
+  zone = widthDraft.preview.polygon; zoneClosed = true; rulerEdge = -1; lastEdgeTap = null;
+  endWidthEditor(); missionRegen(); requestUi();
+  $("ms-tab-standard").focus();
+  document.dispatchEvent(new Event("mbes:width-applied"));
+});
 function pointLL(lon, lat) {
   var m = mp(lon, lat);
   return { lon: lon, lat: lat, mx: m[0], my: m[1] };
@@ -1752,10 +1941,12 @@ function validEdgeMove(points, original, kx) {
   }
   return true;
 }
-function zoneEdgeAt(xy) {
-  var edge = -1, near = touchUi ? 20 : 9, count = rulerEdgeCount();
+function zoneEdgeAt(xy, points, closed) {
+  points = points || zone;
+  if (closed === undefined) closed = zoneClosed;
+  var edge = -1, near = touchUi ? 20 : 9, count = closed ? points.length : points.length - 1;
   for (var i = 0; i < count; i++) {
-    var p = zone[i], next = zone[(i + 1) % zone.length];
+    var p = points[i], next = points[(i + 1) % points.length];
     var a = toScr(p.mx, p.my), b = toScr(next.mx, next.my), dx = b[0] - a[0], dy = b[1] - a[1];
     if (!dx && !dy) continue;
     var t = clamp(((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / (dx * dx + dy * dy), 0, 1);
@@ -1851,6 +2042,7 @@ $("ms-ruler-next").addEventListener("click", function () {
   if (count) selectRulerEdge((rulerEdge + 1) % count);
 });
 function setMode(m) {
+  if (widthDraft && m !== "zone") endWidthEditor();
   /* View only reads: a running simulation carries on */
   if (simRunning && m !== "view") stopSim();
   mode = m; if (m !== "view") planMode = m; viewPin = null; setPanelHelp(); mbesNotifyDrop("flash");
@@ -2097,6 +2289,7 @@ function zoomAt(sx, sy, f) {
 function touchIds() { return Object.keys(touchPts); }
 function pinchGeom() { var ids = touchIds(), a = touchPts[ids[0]], b = touchPts[ids[1]]; return { d: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
 function pinchStart() {
+  cancelWidthDrag();
   var g = pinchGeom(); pinch = { d: g.d, z: view.z, anchor: fromScr(g.mx, g.my) };
   drag = null; lastEdgeTap = null; cvUi.classList.add("dragging");
   if (zoneDrag >= 0 || zoneEdgeDrag) finishZoneEdit();
@@ -2126,6 +2319,7 @@ function tapAt(xy) {
   if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
   if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
   if (mode === "zone") {
+    if (widthDraft) { widthMapTap(xy); return; }
     if (zoneClosed) {
       var patch = depthPatchAtScreen(xy);
       if (patch) toggleDepthPatch(patch);
@@ -2167,7 +2361,7 @@ function recordEdgeTap(e, edge) {
   } else lastEdgeTap = { edge: edge, xy: xy, time: e.timeStamp };
 }
 cvUi.addEventListener("dblclick", function (e) {
-  if (e.button !== 0 || !grid || mode !== "zone" || simRunning) return;
+  if (e.button !== 0 || !grid || mode !== "zone" || simRunning || widthDraft) return;
   var xy = localXY(e), edge = zoneEdgeAt(xy);
   if (edge < 0 || zoneHit(xy) >= 0 || (depthBand && depthPatchBadgeAt(xy, depthBand))) return;
   e.preventDefault();
@@ -2183,7 +2377,8 @@ cvUi.addEventListener("pointerdown", function (e) {
     if (touchIds().length >= 2) { if (!pinch) pinchStart(); return; }
   }
   var edge = -1;
-  if (mode === "zone" && !simRunning) {
+  if (widthDraft && !simRunning && startWidthDrag(localXY(e))) return;
+  if (mode === "zone" && !simRunning && !widthDraft) {
     var xy = localXY(e);
     // The visible patch badge is above the zone handles, including at low zoom.
     if (!depthBand || !depthPatchBadgeAt(xy, depthBand)) {
@@ -2202,6 +2397,7 @@ cvUi.addEventListener("pointermove", function (e) {
     var txy = localXY(e); touchPts[e.pointerId] = [txy[0], txy[1], e.clientX, e.clientY];
     if (pinch) { if (touchIds().length >= 2) pinchMove(); return; }
   }
+  if (widthDraft && widthDraft.drag) { moveWidthDrag(localXY(e)); return; }
   if (zoneEdgeDrag) { moveZoneEdge(localXY(e)); return; }
   if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
   if (drag) {
@@ -2224,6 +2420,7 @@ cvUi.addEventListener("pointerleave", function () { hover = null; if (lastRead &
 cvUi.classList.toggle("mode-view", mode === "view");
 cvUi.addEventListener("pointerup", function (e) {
   if (touchUp(e)) return;
+  if (widthDraft && widthDraft.drag) { widthDraft.drag = null; return; }
   if (zoneEdgeDrag && !zoneEdgeDrag.moved) {
     recordEdgeTap(e, zoneEdgeDrag.edge);
     zoneEdgeDrag = null; requestUi(); return;
@@ -2235,6 +2432,7 @@ cvUi.addEventListener("pointerup", function (e) {
   tapAt(localXY(e));
 });
 cvUi.addEventListener("pointercancel", function (e) {
+  cancelWidthDrag();
   lastEdgeTap = null;
   touchUp(e);
   if (zoneEdgeDrag) zone = zoneEdgeDrag.original;
@@ -2319,6 +2517,11 @@ $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); 
 $("btn-inst").addEventListener("click", instant);
 $("btn-undo").addEventListener("click", function () {
   if (simRunning) stopSim();
+  if (widthDraft) {
+    if (widthDraft.whole) { widthDraft.points.pop(); refreshWidthPreview(); }
+    else startWidthPick(widthDraft.pick || (widthDraft.lastPick && widthDraft.lastPick.target) || "fixed");
+    return;
+  }
   if (zonePlan() && zone.length) {
     zone.pop();
     zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); return;
@@ -3710,6 +3913,7 @@ function toggleTool(id) {
     openTools.push(id);
     while (openTools.length > MAX_OPEN_TOOLS) openTools.shift();
   }
+  if (widthDraft && openTools.indexOf("mission") < 0) endWidthEditor();
   renderTools();
 }
 
