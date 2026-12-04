@@ -99,8 +99,10 @@ var GEO, KX = 1, MW = 1, MH = 1, cssW = 1, cssH = 1, dpr = 1;
 var view = { cx: 0, cy: 0, z: 1 }, zFit = 1, zCover = 1, touched = false, viewMode = "fill";
 var layer = "depth", showContours = true, showLabels = true, heatMode = "depth";
 var waypoints = [], route = null, nDone = 0, curS = 0;
-var simRunning = false, animId = 0, readoutMode = "cursor", hover = null, uiQueued = false;
-var drawQueued = false, paramTimer = 0, msgTimer = 0;
+var simRunning = false, animId = 0, readoutMode = "cursor", hover = null;
+var drawFrame = null, pendingLayers = 0, paramTimer = 0, msgTimer = 0;
+var BASE_LAYER = 1, COVERAGE_LAYER = 2, UI_LAYER = 4, COAST_CHART = 8;
+var MAP_LAYERS = BASE_LAYER | COVERAGE_LAYER | UI_LAYER;
 var DEFAULT_MSG = "<b>Click</b> the sea to add waypoints. <b>Drag</b> to pan, <b>scroll</b> to zoom. The yellow line runs from the nearest coast to the cursor. Strip display × only widens strips on screen.";
 
 /* ---------- Helpers ---------- */
@@ -175,7 +177,7 @@ function fitView(mode) {
   var padT = 0, availH = cssH;
   var free = phoneFree(wr);
   if (free) { padL = free.l; padR = free.r; padT = free.t; availW = cssW - padL - padR; availH = cssH - padT - free.b; }
-  zFit = Math.min(availW / MW, (availH - 24) / MH) * 0.95;
+  zFit = Math.min(availW / MW, Math.max(1, availH - 24) / MH) * 0.95;
   zCover = Math.max(cssW / MW, cssH / MH);
   if (viewMode === "fill") { view.z = zCover; view.cx = MW / 2; view.cy = MH / 2; }
   else { view.z = zFit; view.cy = MH / 2 + (cssH / 2 - (padT + availH / 2)) / view.z; view.cx = MW / 2 + (cssW / 2 - (padL + availW / 2)) / view.z; }
@@ -248,6 +250,20 @@ function sonar(seabedM, vd, speed) {
 }
 
 /* ---------- Base (bathymetry / source) layer ---------- */
+var baseImage = null, baseImageGrid = null;
+function baseReady() {
+  var ctx = baseCv.getContext("2d");
+  return baseImage && baseImageGrid === grid && baseCv.width === baseImage.width &&
+    baseCv.height === baseImage.height && ctx && !ctxLost(ctx);
+}
+function uploadBaseImage() {
+  var ctx = baseCv.getContext("2d");
+  if (!baseImage || baseImageGrid !== grid || !ctx || ctxLost(ctx)) return false;
+  if (baseCv.width !== baseImage.width) baseCv.width = baseImage.width;
+  if (baseCv.height !== baseImage.height) baseCv.height = baseImage.height;
+  ctx.putImageData(baseImage, 0, 0);
+  return true;
+}
 function buildBase() {
   if (!grid) return;
   var t = th(), vd = vehicleDepth(), sea = SEA[t].map(hex), ps = PAL_SRC[t];
@@ -256,8 +272,7 @@ function buildBase() {
   var landP = pack(layer === "depth" ? LAND[t] : hex(ps.land));
   var kc = { measured: pack(hex(ps.measured)), multi: pack(hex(ps.multi)), predicted: pack(hex(ps.predicted)) }, srcLut = new Uint32Array(256);
   for (var q = 0; q < 256; q++) srcLut[q] = kc[srcInfo(q).kind];
-  baseCv.width = MW; baseCv.height = MH;
-  var ctx = baseCv.getContext("2d"), img = ctx.createImageData(MW, MH), out = new Uint32Array(img.data.buffer);
+  var img = new ImageData(MW, MH), out = new Uint32Array(img.data.buffer);
   var n = grid.cols, c0a = new Int32Array(MW), dxa = new Float32Array(MW), x, y;
   for (x = 0; x < MW; x++) {
     var lon = GEO.lonL + (x + 0.5) / (KX * SCALE), fc = clamp((lon - grid.lon_left) / grid.step, 0, n - 1.001);
@@ -278,7 +293,10 @@ function buildBase() {
       out[y * MW + x] = col;
     }
   }
-  ctx.putImageData(img, 0, 0);
+  // Finish the next raster before replacing the current one. Keep its pixels so
+  // a browser-discarded canvas can be restored without resampling the grid.
+  baseImage = img; baseImageGrid = grid;
+  uploadBaseImage();
 }
 
 /* ---------- Route, samples, heat ---------- */
@@ -368,6 +386,7 @@ function mapTokens() {
   return mapTok;
 }
 function drawBase() {
+  if (ctxLost(cBase) || (grid && !baseReady())) return;
   setupCtx(cBase); cBase.clearRect(0, 0, cssW, cssH);
   /* the dot grid moves and scales with the map, so it reads as part of it */
   var gs = 24 * Math.pow(2, ((Math.log(view.z) / Math.LN2) % 1 + 1) % 1);
@@ -549,9 +568,25 @@ function drawUi() {
   c.font = "500 10px 'Geist Mono', ui-monospace, monospace"; c.textAlign = "left";
   c.lineWidth = 3; c.strokeStyle = halo; c.strokeText(sl, bx, by - 8); c.fillStyle = ink; c.fillText(sl, bx, by - 8);
 }
-function drawAll() { drawQueued = false; drawBase(); drawCov(); drawUi(); }
-function requestDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawAll); } }
-function requestUi() { if (!uiQueued) { uiQueued = true; requestAnimationFrame(function () { uiQueued = false; drawUi(); drawCoast(); }); } }
+function paintLayers() {
+  var layers = pendingLayers;
+  drawFrame = null; pendingLayers = 0;
+  if (layers & BASE_LAYER) drawBase();
+  if (layers & COVERAGE_LAYER) drawCov();
+  if (layers & UI_LAYER) drawUi();
+  if (layers & COAST_CHART) drawCoast();
+}
+function queueLayers(layers) {
+  pendingLayers |= layers;
+  if (drawFrame === null) drawFrame = requestAnimationFrame(paintLayers);
+}
+function drawAll() {
+  if (drawFrame !== null) cancelAnimationFrame(drawFrame);
+  pendingLayers |= MAP_LAYERS;
+  paintLayers();
+}
+function requestDraw() { queueLayers(MAP_LAYERS); }
+function requestUi() { queueLayers(UI_LAYER | COAST_CHART); }
 /* Keep a measurement when the pointer moves from the map into the editor. */
 var firstZoneReading = null;
 function zoneProbe() {
@@ -586,21 +621,33 @@ function coastTarget() {
   var c = nearestCoast(t.lon, t.lat);
   return { lon: t.lon, lat: t.lat, clon: c.lon, clat: c.lat, d: c.d, veh: who === "vehicle", who: who };
 }
-/* Resizing a canvas wipes it, so (fix 2) the three map canvases are only
-   resized when width, height or screen sharpness really changed, and
-   (fix 3) a resized map is repainted in the same step, with no blank frame. */
+/* Keep the last usable frame while layout is hidden. A backing-store write
+   clears the canvas, even when assigning the value it already has. */
+var mapSizeUnavailable = false;
 function setSizes() {
-  var r = wrap.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height), d = Math.min(window.devicePixelRatio || 1, 2);
-  var pw = Math.round(w * d), ph = Math.round(h * d);
-  var changed = pw !== cvBase.width || ph !== cvBase.height || d !== dpr ||
-                cvCov.width !== pw || cvUi.width !== pw || cvCov.height !== ph || cvUi.height !== ph;
-  cssW = w; cssH = h; dpr = d;
-  if (changed) {
-    [cvBase, cvCov, cvUi].forEach(function (c) { c.width = pw; c.height = ph; c.style.width = w + "px"; c.style.height = h + "px"; });
+  var r = wrap.getBoundingClientRect(), w = r.width, h = r.height;
+  if (w < 1 || h < 1) { mapSizeUnavailable = true; return false; }
+  if (mapSizeUnavailable) {
+    mapSizeUnavailable = false;
+    // A revealed canvas can have its previous dimensions but have lost pixels.
+    if (grid) scheduleMapCheck();
   }
-  if (!grid) return;
+  var d = Math.min(window.devicePixelRatio || 1, 2);
+  var pw = Math.max(1, Math.round(w * d)), ph = Math.max(1, Math.round(h * d));
+  var changed = w !== cssW || h !== cssH || d !== dpr;
+  [cvBase, cvCov, cvUi].forEach(function (c) {
+    if (c.width !== pw) { c.width = pw; changed = true; }
+    if (c.height !== ph) { c.height = ph; changed = true; }
+    if (w !== cssW || !c.style.width) c.style.width = w + "px";
+    if (h !== cssH || !c.style.height) c.style.height = h + "px";
+  });
+  cssW = w; cssH = h; dpr = d;
+  if (!grid) return false;
+  var cx = view.cx, cy = view.cy, zoom = view.z, fit = zFit;
   if (!touched) fitView(); else clampView();
-  if (changed) { drawAll(); scheduleMapCheck(); } else requestDraw();
+  if (!changed && cx === view.cx && cy === view.cy && zoom === view.z && fit === zFit) return false;
+  drawAll(); scheduleMapCheck();
+  return true;
 }
 
 /* ── Keeping the map painted (fixes 1 and 4) ──────────────────────
@@ -610,16 +657,33 @@ function setSizes() {
    "contextlost" / "contextrestored"; on those, everything is repainted, and
    the stored map picture (baseCv) is rebuilt first if it was lost too. */
 function ctxLost(ctx) { return !!(ctx && ctx.isContextLost && ctx.isContextLost()); }
+// A canvas can lose its pixels while keeping both its dimensions and context.
+// Check the detached terrain itself against its CPU copy, independently of the
+// opaque map background, which is painted onto the visible canvas.
+function repairBaseSource() {
+  if (!baseImage || baseImageGrid !== grid) return false;
+  if (!baseReady()) return uploadBaseImage();
+  var ctx = baseCv.getContext("2d");
+  for (var i = 1; i <= 3; i++) {
+    var x = Math.floor(baseImage.width * i / 4), y = Math.floor(baseImage.height * (4 - i) / 4);
+    var k = 4 * (y * baseImage.width + x), actual;
+    try { actual = ctx.getImageData(x, y, 1, 1).data; } catch (_) { return false; }
+    for (var ch = 0; ch < 4; ch++) {
+      if (actual[ch] !== baseImage.data[k + ch]) return uploadBaseImage();
+    }
+  }
+  return false;
+}
 var repaintQueued = false;
 function repaintAll() {
   if (repaintQueued) return;
   repaintQueued = true;
   requestAnimationFrame(function () {
     repaintQueued = false;
-    if (!grid) return;
-    var bctx = baseCv.getContext("2d");
-    if (!baseCv.width || !baseCv.height || ctxLost(bctx)) buildBase();
-    setSizes(); drawAll(); drawCoast(); refreshPanels();
+    if (!grid || document.hidden || !wrap.clientWidth || !wrap.clientHeight) return;
+    repairBaseSource();
+    if (!setSizes()) drawAll();
+    refreshPanels();
     scheduleMapCheck();
   });
 }
@@ -627,32 +691,44 @@ document.addEventListener("visibilitychange", function () { if (!document.hidden
 window.addEventListener("pageshow", function () { repaintAll(); });
 [cvBase, cvCov, cvUi, baseCv].forEach(function (c) {
   c.addEventListener("contextlost", function (e) { e.preventDefault(); });   /* ask for it back */
-  c.addEventListener("contextrestored", function () { if (c === baseCv) buildBase(); repaintAll(); });
+  c.addEventListener("contextrestored", function () { repaintAll(); });
 });
-/* Fix 4, a safety net for anything else: shortly after a resize or a return
-   to the page, read ONE pixel of the map layer inside the loaded region; if
-   it is empty although a region is loaded, paint again. Never per frame. */
+/* Check only after resize or resume. Uniform terrain is healthy: look for the
+   specific empty background color where the source contains a different color. */
 var mapCheckT = 0;
 function scheduleMapCheck() {
   clearTimeout(mapCheckT);
   mapCheckT = setTimeout(function () {
-    if (!grid || document.hidden || !$("setup").hidden) return;
+    if (!grid || document.hidden || !$("setup").hidden || !wrap.clientWidth || !wrap.clientHeight) return;
+    if (repairBaseSource()) { drawAll(); return; }
+    if (!baseReady() || ctxLost(cBase)) return;
     var g0 = toScr(0, 0), g1 = toScr(MW, MH);
     var x0 = Math.max(0, g0[0]), x1 = Math.min(cssW, g1[0]), y0 = Math.max(0, g0[1]), y1 = Math.min(cssH, g1[1]);
     if (x1 - x0 < 4 || y1 - y0 < 4) return;                       /* region not on screen */
-    var px = Math.floor((x0 + x1) / 2 * dpr), py = Math.floor((y0 + y1) / 2 * dpr), a = 255;
-    try { a = cBase.getImageData(px, py, 1, 1).data[3]; } catch (_) { return; }
-    if (a === 0) {
-      if (ctxLost(baseCv.getContext("2d")) || !baseCv.width) buildBase();
-      drawAll();
+    var bg = hex(mapTokens().bg), differentSource = false;
+    for (var i = 1; i <= 3; i++) {
+      var x = x0 + (x1 - x0) * i / 4, y = y0 + (y1 - y0) * (4 - i) / 4;
+      var pixel;
+      try { pixel = cBase.getImageData(Math.floor(x * dpr), Math.floor(y * dpr), 1, 1).data; } catch (_) { return; }
+      if (!pixel[3]) { drawAll(); return; }
+      if (pixel[0] !== bg[0] || pixel[1] !== bg[1] || pixel[2] !== bg[2]) return;
+      var m = fromScr(x, y);
+      var k = 4 * (clamp(Math.floor(m[1]), 0, MH - 1) * MW + clamp(Math.floor(m[0]), 0, MW - 1));
+      if (baseImage.data[k] !== bg[0] || baseImage.data[k + 1] !== bg[1] || baseImage.data[k + 2] !== bg[2]) differentSource = true;
     }
+    if (differentSource) drawAll();
   }, 300);
 }
 
 /* ---------- Side views ---------- */
-function prepCanvas(cv) {
-  var w = Math.max(240, cv.clientWidth || 400), h = Math.max(100, cv.clientHeight || 150), ctx = cv.getContext("2d");
-  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+function prepCanvas(cv, w, h) {
+  w = w || Math.max(240, cv.clientWidth || 400);
+  h = h || Math.max(100, cv.clientHeight || 150);
+  var ctx = cv.getContext("2d"), pw = Math.round(w * dpr), ph = Math.round(h * dpr);
+  if (cv.width !== pw) cv.width = pw;
+  if (cv.height !== ph) cv.height = ph;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineWidth = 1; ctx.textAlign = "start";
   ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
   return { ctx: ctx, w: w, h: h };
 }
@@ -878,9 +954,7 @@ function draw3d() {
   v3.queued = false;
   if (!grid || $("v3d").hidden) return;
   var w = Math.max(200, cv3.clientWidth), h = Math.max(120, cv3.clientHeight);
-  cv3.width = Math.round(w * dpr); cv3.height = Math.round(h * dpr);
-  var ctx = cv3.getContext("2d"); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#060d16"; ctx.fillRect(0, 0, w, h);
+  var ctx = prepCanvas(cv3, w, h).ctx;
   var lab = $("lab-3d");
   if (!route) { centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = ""; return; }
   var vd = vehicleDepth(), vp = posAt(curS), lon0, lat0, span, i, j;
@@ -1178,7 +1252,7 @@ var wpHad = false;
 function refreshPanels() {
   drawCross(); drawProfile(); drawCoast(); request3d(); updateRouteStats(); rereadPoint();
 }
-function refreshAll() { updateWpList(); refreshPanels(); requestDraw(); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
+function refreshAll() { updateWpList(); refreshPanels(); queueLayers(COVERAGE_LAYER | UI_LAYER); if (route) { var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); } }
 
 /* ---------- Mission planner (survey zone → pattern → numbers) ---------- */
 var mode = "view", planMode = "wp", msStale = false, viewPin = null, zone = [], zoneClosed = false, zoneDrag = -1, mission = null, msTimer = 0, msSel = "lawn";
@@ -1308,7 +1382,7 @@ function updateDepthRangeLayer() {
     depthRangeLayer = null;
     DepthRangeMap.clear();
   }
-  requestDraw();
+  queueLayers(BASE_LAYER);
 }
 function makeDepthBand(F, P, area, min, max) {
   var xs = P.map(function (p) { return p[0]; }), ys = P.map(function (p) { return p[1]; });
@@ -2316,7 +2390,7 @@ function startSim() {
     var dt = Math.min((ts - last) / 1000, 0.1); last = ts;
     curS = Math.min(route.total, curS + vehicleSpeed() * dt * simMult());
     while (nDone < route.n && route.samples[nDone].s1 <= curS) nDone++;
-    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); requestDraw(); simProgUpdate();
+    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); queueLayers(COVERAGE_LAYER | UI_LAYER); simProgUpdate();
     if (curS >= route.total) { simProgUpdate(true); stopSim(); return; }
     animId = requestAnimationFrame(step);
   }
@@ -2495,7 +2569,7 @@ var profDown = false;
 function profPick(e) {
   if (!route || simRunning) return;
   var r = svProf.getBoundingClientRect(); curS = clamp((e.clientX - r.left - PML) / (r.width - PML - PMR), 0, 1) * route.total;
-  readoutMode = "vehicle"; refreshPanels(); requestDraw(); var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle");
+  readoutMode = "vehicle"; refreshPanels(); queueLayers(UI_LAYER); var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle");
 }
 svProf.addEventListener("pointerdown", function (e) { profDown = true; svProf.setPointerCapture(e.pointerId); profPick(e); });
 svProf.addEventListener("pointermove", function (e) { if (profDown) profPick(e); });
@@ -2561,7 +2635,7 @@ function setLayer(l) {
 }
 function setHeat(m) {
   heatMode = m; $("btn-heat-depth").setAttribute("aria-pressed", m === "depth"); $("btn-heat-alt").setAttribute("aria-pressed", m === "alt");
-  recolor(); drawProfile(); requestDraw(); request3d();
+  recolor(); drawProfile(); queueLayers(COVERAGE_LAYER); request3d();
 }
 $("btn-sim").addEventListener("click", function () { if (simRunning) stopSim(); else startSim(); });
 $("btn-inst").addEventListener("click", instant);
@@ -2593,8 +2667,8 @@ $("btn-depth").addEventListener("click", function () { setLayer("depth"); });
 $("btn-source").addEventListener("click", function () { setLayer("source"); });
 $("btn-heat-depth").addEventListener("click", function () { setHeat("depth"); });
 $("btn-heat-alt").addEventListener("click", function () { setHeat("alt"); });
-$("chk-contours").addEventListener("change", function (e) { showContours = e.target.checked; requestDraw(); });
-$("chk-labels").addEventListener("change", function (e) { showLabels = e.target.checked; requestDraw(); });
+$("chk-contours").addEventListener("change", function (e) { showContours = e.target.checked; queueLayers(BASE_LAYER | UI_LAYER); });
+$("chk-labels").addEventListener("change", function (e) { showLabels = e.target.checked; queueLayers(UI_LAYER); });
 $("btn-heatlegend").addEventListener("click", function () {
   var on = $("legend-dock").classList.toggle("heat-on"); this.setAttribute("aria-pressed", on);
   this.setAttribute("aria-label", on ? "Hide the route heat legend" : "Show the route heat legend");
@@ -2610,10 +2684,19 @@ $("btn-3d-follow").addEventListener("click", function () { set3dMode("follow"); 
 $("btn-3d-whole").addEventListener("click", function () { set3dMode("whole"); });
 $("inp-span").addEventListener("input", request3d);
 $("inp-ve").addEventListener("input", request3d);
-function onParams() { clearTimeout(paramTimer); paramTimer = setTimeout(function () { stopSim(); buildBase(); if (zonePlan() && zoneClosed) missionRegen(); else { if (zoneClosed) msStale = true; buildRoute(); } }, 150); }
+var depthPaintPending = false;
+function onParams(event) {
+  if (event.target.id === "inp-depth") depthPaintPending = true;
+  clearTimeout(paramTimer);
+  paramTimer = setTimeout(function () {
+    stopSim();
+    if (depthPaintPending) { depthPaintPending = false; buildBase(); queueLayers(BASE_LAYER); }
+    if (zonePlan() && zoneClosed) missionRegen(); else { if (zoneClosed) msStale = true; buildRoute(); }
+  }, 150);
+}
 $("inp-depth").addEventListener("input", onParams);
 $("inp-speed").addEventListener("input", onParams);
-$("inp-stripx").addEventListener("input", requestDraw);
+$("inp-stripx").addEventListener("input", function () { queueLayers(COVERAGE_LAYER); });
 function onTheme() { mapTok = null; buildBase(); buildLegend(); requestDraw(); if (grid) rereadPoint(); }
 if (window.matchMedia) { var mq = window.matchMedia("(prefers-color-scheme: dark)"); if (mq.addEventListener) mq.addEventListener("change", onTheme); }
 new MutationObserver(onTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -3951,7 +4034,7 @@ function renderTools() {
     placeLegend();
     /* A canvas that was hidden has no size, so redraw once it is visible. */
     if (openTools.length) refreshPanels();
-    requestDraw();
+    queueLayers(UI_LAYER);
   });
 }
 
@@ -4425,8 +4508,8 @@ if (window.matchMedia) { var hoverMq = matchMedia("(hover: none)"); if (hoverMq.
    outside this closure. relayout: after the layout around the map changes;
    refreshPanels: after a panel with canvases becomes visible; renderTools:
    re-apply the desktop rail state (after cards return to #toolpanels). */
-window.mbesRelayout = function () { setSizes(); syncDockOffset(); placeLegend(); refreshPanels(); requestDraw(); };
-window.mbesRefreshPanels = function () { refreshPanels(); requestDraw(); };
+window.mbesRelayout = function () { syncDockOffset(); placeLegend(); setSizes(); refreshPanels(); };
+window.mbesRefreshPanels = function () { refreshPanels(); queueLayers(UI_LAYER); };
 window.mbesRenderTools = function () { renderTools(); };
 /* Map touch controls (mobile-touch.js). tapAt: run the map's tap/click
    action (waypoint or zone corner) at a viewport point; probe: what lies
@@ -4476,8 +4559,9 @@ window.mbesReadAt = function (clientX, clientY, mode) {
   };
 })();
 window.mbesView = function () { return { cx: view.cx, cy: view.cy, z: view.z, zFit: zFit, mw: MW, mh: MH, cssW: cssW, cssH: cssH, viewMode: viewMode, mode: mode, plan: zonePlan() ? "zone" : "wp", touchUi: touchUi, wps: waypoints.length, zone: zone.length, zoneClosed: zoneClosed, lastWp: waypoints.length ? { mx: waypoints[waypoints.length - 1].mx, my: waypoints[waypoints.length - 1].my } : null, lastCorner: zone.length ? { mx: zone[zone.length - 1].mx, my: zone[zone.length - 1].my } : null }; };
-if (window.ResizeObserver) new ResizeObserver(function () { setSizes(); refreshPanels(); }).observe(wrap);
-else window.addEventListener("resize", function () { setSizes(); refreshPanels(); });
+function resizeMap() { if (setSizes()) refreshPanels(); }
+if (window.ResizeObserver) new ResizeObserver(resizeMap).observe(wrap);
+else window.addEventListener("resize", resizeMap);
 
   /* ── END of original logic ───────────────────────────────────── */
 
