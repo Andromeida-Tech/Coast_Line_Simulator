@@ -473,7 +473,7 @@ function drawUi() {
       ht(l.t, s[0] + 4, s[1] + 4, "left", "500 10.5px 'Geist Mono', ui-monospace, monospace");
     });
   }
-  if (zoneClosed && zonePlan() && depthBand && depthBand.preview) drawDepthPatches(c, ht);
+  if (zoneClosed && zonePlan() && depthBand && depthBand.preview) drawDepthPatches(c);
   if (zone.length) {
     c.save(); c.lineWidth = 1.8; c.strokeStyle = "#00d4aa"; c.fillStyle = "rgba(0,212,170,0.12)"; c.beginPath();
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
@@ -532,6 +532,7 @@ function drawUi() {
     ht(cl.text, cl.x, cl.y, "center", cl.font);
   }
   if (mode === "zone") drawEdgeRuler(c, ht);
+  if (zoneClosed && zonePlan() && depthBand) drawDepthPatchBadges(c, depthBand);
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   /* scale bar: theme ink with a halo in the map background colour, so it
      reads both over the data and over the empty surroundings */
@@ -1334,7 +1335,7 @@ function makeDepthBand(F, P, area, min, max) {
       if (n >= band.W) visit(n - band.W);
       if (n + band.W < labels.length) visit(n + band.W);
     }
-    patches.push({ selected: true, size: tail, marker: queue[Math.floor(tail / 2)] });
+    patches.push({ selected: false, size: tail, marker: queue[Math.floor(tail / 2)] });
   }
   return band;
 }
@@ -1344,26 +1345,59 @@ function depthPatchPreview(band) {
   for (var i = 0; i < band.labels.length; i++) {
     var id = band.labels[i]; if (!id) continue;
     var active = band.patches[id].selected, offset = i * 4;
-    pixels.data[offset] = active ? 0 : 110; pixels.data[offset + 1] = active ? 185 : 120;
-    pixels.data[offset + 2] = active ? 216 : 135; pixels.data[offset + 3] = active ? 130 : 55;
+    pixels.data[offset] = active ? 0 : 96; pixels.data[offset + 1] = active ? 201 : 105;
+    pixels.data[offset + 2] = active ? 169 : 125; pixels.data[offset + 3] = active ? 175 : 118;
   }
   ctx.putImageData(pixels, 0, 0); band.preview = canvas;
 }
-function drawDepthPatches(c, label) {
-  var band = depthBand, F = band.frame;
-  function screen(x, y) { var ll = msLL(F, x, y), p = mp(ll.lon, ll.lat); return toScr(p[0], p[1]); }
-  var a = screen(band.x0, band.y0), b = screen(band.x0 + band.W * band.r, band.y0 + band.H * band.r);
+function depthBandScreen(band, x, y) {
+  var ll = msLL(band.frame, x, y), p = mp(ll.lon, ll.lat);
+  return toScr(p[0], p[1]);
+}
+function depthPatchBadge(band, id) {
+  var i = band.patches[id].marker;
+  var xy = depthBandScreen(band, band.x0 + (i % band.W + 0.5) * band.r, band.y0 + (Math.floor(i / band.W) + 0.5) * band.r);
+  return { x: xy[0], y: xy[1], halfWidth: 14 + String(id).length * 4 };
+}
+function depthPatchBadgeAt(xy, band) {
+  /* Badges are painted in id order. Pick the top one where they overlap. */
+  for (var id = band.patches.length - 1; id > 0; id--) {
+    var badge = depthPatchBadge(band, id);
+    if (Math.abs(xy[0] - badge.x) <= badge.halfWidth && Math.abs(xy[1] - badge.y) <= 9) return id;
+  }
+  return 0;
+}
+function depthPatchAtScreen(xy) {
+  var band = depthBand;
+  if (!zoneClosed || !zonePlan() || !band) return 0;
+  var badge = depthPatchBadgeAt(xy, band);
+  if (badge) return badge;
+  var p = pointAtScreen(xy), F = band.frame;
+  var x = (p.lon - F.lon0) * F.kx, y = (p.lat - F.lat0) * F.ky;
+  if (!inPoly(F.pts, x, y)) return 0;
+  var cell = msCell(band, x, y);
+  return cell >= 0 ? band.labels[cell] : 0;
+}
+function drawDepthPatches(c) {
+  var band = depthBand;
+  var a = depthBandScreen(band, band.x0, band.y0), b = depthBandScreen(band, band.x0 + band.W * band.r, band.y0 + band.H * band.r);
   c.save();
   c.beginPath();
   zone.forEach(function (z, i) { var p = toScr(z.mx, z.my); if (i) c.lineTo(p[0], p[1]); else c.moveTo(p[0], p[1]); });
   c.closePath(); c.clip();
   c.translate(a[0], a[1]); c.scale((b[0] - a[0]) / band.W, (b[1] - a[1]) / band.H);
   c.imageSmoothingEnabled = false; c.drawImage(band.preview, 0, 0); c.restore();
+}
+function drawDepthPatchBadges(c, band) {
+  c.save(); c.textAlign = "center"; c.textBaseline = "middle"; c.font = "600 12px sans-serif";
   for (var id = 1; id < band.patches.length; id++) {
-    var patch = band.patches[id], i = patch.marker;
-    var xy = screen(band.x0 + (i % band.W + 0.5) * band.r, band.y0 + (Math.floor(i / band.W) + 0.5) * band.r);
-    if (xy[0] >= 0 && xy[0] < cssW && xy[1] >= 0 && xy[1] < cssH) label("P" + id, xy[0], xy[1], "center", "600 12px sans-serif");
+    var badge = depthPatchBadge(band, id), selected = band.patches[id].selected;
+    if (badge.x + badge.halfWidth < 0 || badge.x - badge.halfWidth > cssW || badge.y + 9 < 0 || badge.y - 9 > cssH) continue;
+    c.fillStyle = selected ? "#00594d" : "#414955";
+    c.fillRect(badge.x - badge.halfWidth, badge.y - 9, badge.halfWidth * 2, 18);
+    c.fillStyle = "#fff"; c.fillText((selected ? "✓ P" : "− P") + id, badge.x, badge.y);
   }
+  c.restore();
 }
 function syncDepthBand(F, P, area) {
   if (!$("ms-depth-filter").checked) { depthBand = null; return ""; }
@@ -1377,9 +1411,11 @@ function syncDepthBand(F, P, area) {
     depthBand.grid = grid; depthBand.key = key; depthPatchPreview(depthBand);
     var list = $("ms-depth-patches"); list.replaceChildren();
     depthBand.patches.slice(1).forEach(function (patch, i) {
-      var label = document.createElement("label"), input = document.createElement("input");
-      input.type = "checkbox"; input.checked = true; input.value = i + 1;
-      label.append(input, "P" + (i + 1) + " · " + fmtArea(patch.size * depthBand.r * depthBand.r)); list.appendChild(label);
+      var button = document.createElement("button");
+      button.type = "button"; button.className = "btn"; button.value = i + 1;
+      button.textContent = "Patch " + (i + 1) + " · " + fmtArea(patch.size * depthBand.r * depthBand.r);
+      button.setAttribute("aria-pressed", String(patch.selected));
+      list.appendChild(button);
     });
   }
   if (depthBand.patches.length === 1) return "No seabed in this zone matches the selected depth band.";
@@ -1390,12 +1426,18 @@ function depthOptionsChanged() {
   if (zoneClosed && zonePlan()) missionRegen(); else renderMission();
   requestUi();
 }
+function toggleDepthPatch(id) {
+  if (!depthBand || !zoneClosed || mode !== "zone" || simRunning) return;
+  var patch = depthBand.patches[id];
+  if (!patch) return;
+  patch.selected = !patch.selected;
+  depthPatchPreview(depthBand);
+  depthOptionsChanged();
+}
 $("ms-depth-filter").addEventListener("change", depthOptionsChanged);
 ["ms-depth-min", "ms-depth-max"].forEach(function (id) { $(id).addEventListener("input", msDebounce); });
-$("ms-depth-patches").addEventListener("change", function (event) {
-  if (!depthBand || !event.target.matches("input[type=checkbox]")) return;
-  depthBand.patches[Number(event.target.value)].selected = event.target.checked;
-  depthPatchPreview(depthBand); depthOptionsChanged();
+$("ms-depth-patches").addEventListener("click", function (event) {
+  if (event.target.matches("button")) toggleDepthPatch(Number(event.target.value));
 });
 function msFree(O, x, y) { var c = msCell(O, x, y); return c < 0 || !O.block[c]; }
 function msSurveyPoint(O, x, y) { return msFree(O, x, y) && (!O.band || O.band.includes(x, y, true)); }
@@ -1836,12 +1878,23 @@ function renderMission() {
   var filterOn = $("ms-depth-filter").checked;
   if (!zoneClosed || !filterOn) depthBand = null;
   $("ms-depth-options").hidden = !filterOn;
-  $("ms-depth-patches").hidden = !depthBand || depthBand.patches.length <= 1;
+  var patchList = $("ms-depth-patches");
+  patchList.hidden = mode !== "zone" || !depthBand || depthBand.patches.length <= 1;
   if (filterOn) {
     var patchCount = depthBand ? depthBand.patches.length - 1 : 0;
-    $("ms-depth-status").textContent = !zoneClosed ? "Close a search zone to preview matching depths." :
-      (mission && mission.err ? mission.err : patchCount + (patchCount === 1 ? " matching patch." : " matching patches.") +
-        " Choose patches below. Transits may cross other depths. Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.");
+    var status = !zoneClosed ? "Close a search zone to preview matching depths." : (mission && mission.err || "");
+    if (patchCount) {
+      var selected = 0;
+      for (var id = 1; id <= patchCount; id++) {
+        var included = depthBand.patches[id].selected, button = patchList.children[id - 1];
+        if (included) selected++;
+        if (button.getAttribute("aria-pressed") !== String(included)) button.setAttribute("aria-pressed", String(included));
+      }
+      status = selected + " of " + patchCount + (patchCount === 1 ? " patch selected. " : " patches selected. ") +
+        (mode === "zone" ? "Click or tap a patch on the map to include or exclude it." : "Choose Zone to select patches on the map.") +
+        " Transits may cross other depths. Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.";
+    }
+    if ($("ms-depth-status").textContent !== status) $("ms-depth-status").textContent = status;
   }
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
@@ -2073,7 +2126,12 @@ function tapAt(xy) {
   if (simRunning) { flash("Stop the simulation to edit waypoints."); return; }
   if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
   if (mode === "zone") {
-    if (zoneClosed) { flash("The zone is closed. Drag an edge to resize it, or press Clear zone."); return; }
+    if (zoneClosed) {
+      var patch = depthPatchAtScreen(xy);
+      if (patch) toggleDepthPatch(patch);
+      else flash("The zone is closed. Drag an edge to resize it, or press Clear zone.");
+      return;
+    }
     if (zone.length >= 3) { var q0 = toScr(zone[0].mx, zone[0].my); if (Math.hypot(q0[0] - xy[0], q0[1] - xy[1]) < (touchUi ? 22 : 14)) { closeZone(); return; } }
     var gz = unmp(m[0], m[1]); zone.push({ lon: gz[0], lat: gz[1], mx: m[0], my: m[1] }); renderMission(); requestUi(); return;
   }
@@ -2111,7 +2169,7 @@ function recordEdgeTap(e, edge) {
 cvUi.addEventListener("dblclick", function (e) {
   if (e.button !== 0 || !grid || mode !== "zone" || simRunning) return;
   var xy = localXY(e), edge = zoneEdgeAt(xy);
-  if (edge < 0 || zoneHit(xy) >= 0) return;
+  if (edge < 0 || zoneHit(xy) >= 0 || (depthBand && depthPatchBadgeAt(xy, depthBand))) return;
   e.preventDefault();
   selectRulerEdge(edge);
 });
@@ -2126,10 +2184,14 @@ cvUi.addEventListener("pointerdown", function (e) {
   }
   var edge = -1;
   if (mode === "zone" && !simRunning) {
-    var xy = localXY(e), zi = zoneHit(xy);
-    if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { lastEdgeTap = null; zoneDrag = zi; return; }
-    if (zi < 0) edge = zoneEdgeAt(xy);
-    if (zoneClosed && edge >= 0) { startZoneEdge(edge, xy); return; }
+    var xy = localXY(e);
+    // The visible patch badge is above the zone handles, including at low zoom.
+    if (!depthBand || !depthPatchBadgeAt(xy, depthBand)) {
+      var zi = zoneHit(xy);
+      if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { lastEdgeTap = null; zoneDrag = zi; return; }
+      if (zi < 0) edge = zoneEdgeAt(xy);
+      if (zoneClosed && edge >= 0) { startZoneEdge(edge, xy); return; }
+    }
   }
   if (edge < 0) lastEdgeTap = null;
   drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, edge: edge };
