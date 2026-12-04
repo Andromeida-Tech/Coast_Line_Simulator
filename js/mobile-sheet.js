@@ -160,7 +160,7 @@
       if (button.id === "ms-tab-advanced") {
         setMsView("planner");
         if (!land) setSnap("half");
-      } else if (button.id === "ms-adv-fixed" || button.id === "ms-adv-opposite") {
+      } else if (button.id === "ms-adv-opposite") {
         setSnap("peek");
       }
     });

@@ -1688,7 +1688,7 @@ body:has(#sv-panel[hidden]) #legend-dock { right: 10px; }
    more room and a tighter mono face so it is not cut off on tablets */
 .stat:has(#st-along) { flex-basis: 124px; }
 #st-along { font-size: 12px; letter-spacing: -.02em; }
-#ms-depth-options { display: grid; gap: 6px; }
+#ms-depth, #ms-depth-options { display: grid; gap: 6px; }
 #ms-depth-options[hidden] { display: none; }
 #ms-depth-options .row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.5rem), 1fr)); align-items: end; gap: 8px; }
 #ms-depth-patches { display: flex; flex-wrap: wrap; gap: 4px; max-height: 9rem; overflow-y: auto; padding: 3px; }

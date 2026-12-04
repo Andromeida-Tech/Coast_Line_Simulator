@@ -383,6 +383,10 @@ function drawBase() {
   if (x1 > x0 && y1 > y0) {
     var d = toScr(x0, y0); cBase.imageSmoothingEnabled = true; cBase.imageSmoothingQuality = "high";
     cBase.drawImage(baseCv, x0, y0, x1 - x0, y1 - y0, d[0], d[1], (x1 - x0) * z, (y1 - y0) * z);
+    if (depthRangeLayer) {
+      var lastSample = mp(GEO.lonR, GEO.latBot);
+      depthRangeLayer.draw(cBase, g0, toScr(lastSample[0], lastSample[1]));
+    }
   }
   cBase.strokeStyle = T.edge; cBase.lineWidth = 1;
   cBase.strokeRect(Math.round(g0[0]) - 0.5, Math.round(g0[1]) - 0.5, Math.round(g1[0] - g0[0]) + 1, Math.round(g1[1] - g0[1]) + 1);
@@ -1291,7 +1295,21 @@ function msObstacles(F, P, vd, rMin) {
 }
 function msCell(O, x, y) { var ix = Math.floor((x - O.x0) / O.r), iy = Math.floor((y - O.y0) / O.r); return ix < 0 || iy < 0 || ix >= O.W || iy >= O.H ? -1 : iy * O.W + ix; }
 /* Connected water cells within the drawn boundary and the selected seabed depth interval. */
-var depthBand = null;
+var depthBand = null, depthRangeLayer = null, depthRangeTimer = 0;
+function depthRange() {
+  var min = $("ms-depth-min").valueAsNumber, max = $("ms-depth-max").valueAsNumber;
+  return Number.isFinite(min) && Number.isFinite(max) && min >= 0 && max > min ? { min: min, max: max } : null;
+}
+function updateDepthRangeLayer() {
+  var range = depthRange();
+  if ($("ms-depth-filter").checked && grid && range) {
+    depthRangeLayer = DepthRangeMap.get(grid, D, range.min, range.max);
+  } else {
+    depthRangeLayer = null;
+    DepthRangeMap.clear();
+  }
+  requestDraw();
+}
 function makeDepthBand(F, P, area, min, max) {
   var xs = P.map(function (p) { return p[0]; }), ys = P.map(function (p) { return p[1]; });
   var width = Math.max.apply(null, xs) - Math.min.apply(null, xs);
@@ -1404,11 +1422,12 @@ function drawDepthPatchBadges(c, band) {
   c.restore();
 }
 function syncDepthBand(F, P, area) {
-  if (!$("ms-depth-filter").checked) { depthBand = null; return ""; }
-  var min = $("ms-depth-min").valueAsNumber, max = $("ms-depth-max").valueAsNumber;
-  if (!Number.isFinite(min) || !Number.isFinite(max) || min < 0 || max <= min) {
+  if (!$("ms-depth-survey").checked) { depthBand = null; return ""; }
+  var range = depthRange();
+  if (!range) {
     depthBand = null; return "Enter a minimum depth of zero or more and a greater maximum depth.";
   }
+  var min = range.min, max = range.max;
   var key = JSON.stringify([F.lon0, F.lat0, P, min, max]);
   if (!depthBand || depthBand.grid !== grid || depthBand.key !== key) {
     depthBand = makeDepthBand(F, P, area, min, max);
@@ -1438,8 +1457,20 @@ function toggleDepthPatch(id) {
   depthPatchPreview(depthBand);
   depthOptionsChanged();
 }
-$("ms-depth-filter").addEventListener("change", depthOptionsChanged);
-["ms-depth-min", "ms-depth-max"].forEach(function (id) { $(id).addEventListener("input", msDebounce); });
+$("ms-depth-filter").addEventListener("change", function () { updateDepthRangeLayer(); renderDepthControls(); });
+$("ms-depth-survey").addEventListener("change", depthOptionsChanged);
+["ms-depth-min", "ms-depth-max"].forEach(function (id) {
+  $(id).addEventListener("input", function () {
+    clearTimeout(depthRangeTimer);
+    depthRangeTimer = setTimeout(function () {
+      updateDepthRangeLayer();
+      if (zoneClosed && $("ms-depth-survey").checked) {
+        if (!zonePlan()) msStale = true;
+        depthOptionsChanged();
+      } else renderDepthControls();
+    }, 180);
+  });
+});
 $("ms-depth-patches").addEventListener("click", function (event) {
   if (event.target.matches("button")) toggleDepthPatch(Number(event.target.value));
 });
@@ -1717,36 +1748,38 @@ function missionApply() {
   buildRoute(); renderMission();
 }
 var zoneEdgeDrag = null, rulerEdge = -1, lastEdgeTap = null;
-var widthDraft = null;
+var widthDraft = null, appliedWidthPlans = new WeakMap();
 
 // Boundary indices always follow the original drawing direction, including around vertex zero.
-function widthChain(first, last, count, closed, alternate) {
+function widthChain(first, last, count, alternate) {
   var indices = [];
-  if (!closed) {
-    for (var i = Math.min(first, last); i <= Math.max(first, last) + 1; i++) indices.push(i);
-    return indices;
-  }
   var forward = (last - first + count) % count, backward = (first - last + count) % count;
   var reversePath = first !== last && ((forward > backward) !== alternate);
   var start = reversePath ? last : first, length = reversePath ? backward : forward;
   for (var k = 0; k <= length + 1; k++) indices.push((start + k) % count);
   return indices;
 }
+// The two end-cap edges join the selected chain to the remaining boundary vertices.
+function otherWidthSide(chain, count) {
+  var other = [], next = chain[chain.length - 1] + 1;
+  for (var i = 0; i < count - chain.length; i++) other.push((next + i) % count);
+  return other;
+}
 function refreshWidthPreview() {
   var d = widthDraft;
   if (!d) return;
   var n = d.points.length, width = $("ms-adv-width").valueAsNumber;
-  if (d.whole) d.fixed = d.points.map(function (_, i) { return i; });
+  if (!d.closed) d.fixed = d.points.map(function (_, i) { return i; });
   d.preview = null; d.problemPoints = [];
   var msg;
-  if (d.pick) {
-    var which = d.pick === "fixed" ? "fixed" : "opposite";
-    msg = d.pickFirst === null ? "Pick the first edge of the " + which + " side." :
+  if (d.closed && n < 4) {
+    msg = "A closed zone needs at least four corners for two separate sides.";
+  } else if (d.pick) {
+    msg = d.pickFirst === null ? "Pick the first edge of the side to replace. The remaining side stays fixed." :
       "Pick its last edge. For a single edge, pick the same edge again.";
   } else if (d.fixed.length < 2) {
-    msg = d.closed ? "Pick the fixed side on the map." : "Click or tap the map to draw the fixed side.";
-  } else if (d.closed && d.opposite.length < 2) {
-    msg = "Check the highlighted fixed side, then pick the opposite side to replace.";
+    msg = d.closed ? "The fixed side needs at least two corners. Pick a shorter opposite side or switch paths." :
+      "Click or tap to draw the side. All its points stay fixed.";
   } else {
     var F = msFrame(d.points), fixed = d.fixed.map(function (i) { return F.pts[i]; });
     var result = d.closed ? FixedWidthZone.replaceSide(F.pts, d.fixed, d.opposite, width, d.side) :
@@ -1776,20 +1809,17 @@ function refreshWidthPreview() {
           handle: toPoint([(oa[0] + ob[0]) / 2, (oa[1] + ob[1]) / 2]), handleAxis: [normal[0], -normal[1]],
           measurement: { frame: F, normal: normal } };
         msg = width + " m to the " + d.side + " of the arrows. Drag the width handle or edit the width. " +
-          (d.whole ? "Add more points or apply the zone." : d.closed ? "Apply to replace the opposite side." : "Apply to create a zone from the selected edges.");
+          (d.closed ? "Apply to replace the opposite side." : "Add more points or apply the zone.");
       }
     }
   }
-  $("ms-adv-fixed").disabled = n < 2;
+  $("ms-adv-opposite").parentElement.hidden = !d.closed;
   $("ms-adv-opposite").hidden = !d.closed;
-  $("ms-adv-opposite").disabled = !d.closed || d.fixed.length < 2 || d.pick === "fixed";
-  $("ms-adv-whole").hidden = d.closed;
-  $("ms-adv-switch").hidden = !d.closed;
+  $("ms-adv-opposite").disabled = n < 4;
+  $("ms-adv-switch").hidden = !d.lastPick;
   $("ms-adv-switch").disabled = !d.lastPick || d.lastPick.first === d.lastPick.last || !!d.pick;
   $("ms-adv-apply").disabled = !d.preview;
-  $("ms-adv-fixed").setAttribute("aria-pressed", String(d.pick === "fixed"));
-  $("ms-adv-opposite").setAttribute("aria-pressed", String(d.pick === "opposite"));
-  $("ms-adv-whole").setAttribute("aria-pressed", String(d.whole));
+  $("ms-adv-opposite").setAttribute("aria-pressed", String(d.pick));
   $("ms-adv-left").setAttribute("aria-pressed", String(d.side === "left"));
   $("ms-adv-right").setAttribute("aria-pressed", String(d.side === "right"));
   $("ms-adv-status").textContent = msg;
@@ -1805,22 +1835,28 @@ function showWidthTab(advanced) {
   });
 }
 function endWidthEditor() {
-  widthDraft = null; showWidthTab(false); requestUi();
+  widthDraft = null; showWidthTab(false); renderDepthControls(); requestUi();
 }
 function beginWidthEditor() {
   if (widthDraft || !grid) return;
   setMode("zone");
-  widthDraft = { points: zone.slice(), closed: zoneClosed, fixed: [], opposite: [], whole: !zoneClosed,
-    pick: zoneClosed ? "fixed" : null, pickFirst: null, lastPick: null, preview: null,
-    side: zoneClosed && polyArea(msFrame().pts) < 0 ? "right" : "left" };
-  showWidthTab(true); refreshWidthPreview();
+  var prior = zoneClosed && appliedWidthPlans.get(zone);
+  widthDraft = { points: zone.slice(), closed: zoneClosed, fixed: prior ? prior.fixed : [], opposite: prior ? prior.opposite : [],
+    pick: zoneClosed && zone.length >= 4 && !prior, pickFirst: null, lastPick: null, preview: null,
+    side: prior ? prior.side : zoneClosed && polyArea(msFrame().pts) < 0 ? "right" : "left" };
+  if (prior) $("ms-adv-width").value = prior.width;
+  showWidthTab(true); renderDepthControls(); refreshWidthPreview();
 }
-function startWidthPick(target) {
+function startWidthPick() {
   var d = widthDraft;
-  d.whole = false; d.pick = target; d.pickFirst = null; d.lastPick = null;
-  d[target] = [];
-  if (target === "fixed") d.opposite = [];
+  d.pick = true; d.pickFirst = null; d.lastPick = null;
+  d.fixed = []; d.opposite = [];
   refreshWidthPreview();
+}
+function setWidthSides(d) {
+  var p = d.lastPick;
+  d.opposite = widthChain(p.first, p.last, d.points.length, p.alternate);
+  d.fixed = otherWidthSide(d.opposite, d.points.length);
 }
 function widthMapTap(xy) {
   var d = widthDraft;
@@ -1829,11 +1865,11 @@ function widthMapTap(xy) {
     if (edge < 0) { flash("Pick a point on the boundary edge."); return; }
     if (d.pickFirst === null) d.pickFirst = edge;
     else {
-      d.lastPick = { target: d.pick, first: d.pickFirst, last: edge, alternate: false };
-      d[d.pick] = widthChain(d.pickFirst, edge, d.points.length, d.closed, false);
-      d.pickFirst = null; d.pick = null;
+      d.lastPick = { first: d.pickFirst, last: edge, alternate: false };
+      setWidthSides(d);
+      d.pickFirst = null; d.pick = false;
     }
-  } else if (d.whole) {
+  } else if (!d.closed) {
     var p = pointAtScreen(xy), last = d.points[d.points.length - 1];
     if (last && Math.hypot(p.mx - last.mx, p.my - last.my) * view.z < 2) return;
     d.points.push(p);
@@ -1873,19 +1909,14 @@ $("ms-planner-tabs").addEventListener("keydown", function (e) {
   var advanced = e.key === "End" || (e.key !== "Home" && !widthDraft);
   var tab = $(advanced ? "ms-tab-advanced" : "ms-tab-standard"); tab.click(); tab.focus();
 });
-["fixed", "opposite"].forEach(function (target) {
-  $("ms-adv-" + target).addEventListener("click", function () { if (widthDraft) startWidthPick(target); });
-});
-$("ms-adv-whole").addEventListener("click", function () {
-  if (!widthDraft || widthDraft.closed) return;
-  widthDraft.whole = true; widthDraft.pick = null; widthDraft.pickFirst = null; widthDraft.lastPick = null;
-  refreshWidthPreview();
+$("ms-adv-opposite").addEventListener("click", function () {
+  if (widthDraft && widthDraft.closed) startWidthPick();
 });
 $("ms-adv-switch").addEventListener("click", function () {
   if (!widthDraft || !widthDraft.lastPick) return;
   var d = widthDraft, choice = d.lastPick;
   choice.alternate = !choice.alternate;
-  d[choice.target] = widthChain(choice.first, choice.last, d.points.length, true, choice.alternate);
+  setWidthSides(d);
   refreshWidthPreview();
 });
 ["left", "right"].forEach(function (side) {
@@ -1898,6 +1929,9 @@ $("ms-adv-cancel").addEventListener("click", function () { endWidthEditor(); $("
 $("ms-adv-apply").addEventListener("click", function () {
   if (!widthDraft || !widthDraft.preview) return;
   zone = widthDraft.preview.polygon; zoneClosed = true; rulerEdge = -1; lastEdgeTap = null;
+  var fixed = widthDraft.fixed.map(function (i) { return zone.indexOf(widthDraft.points[i]); });
+  appliedWidthPlans.set(zone, { fixed: fixed, opposite: otherWidthSide(fixed, zone.length),
+    side: widthDraft.side, width: $("ms-adv-width").valueAsNumber });
   endWidthEditor(); missionRegen(); requestUi();
   $("ms-tab-standard").focus();
   document.dispatchEvent(new Event("mbes:width-applied"));
@@ -2064,17 +2098,24 @@ var msOpen = { zone: false, pat: false, cmp: true };
 function msSection(key, title, inner) {
   return '<details class="ms-sec" data-sec="' + key + '"' + (msOpen[key] ? " open" : "") + '><summary>' + title + '</summary><div class="ms-rows">' + inner + '</div></details>';
 }
-function renderMission() {
-  updateRulerEdges();
-  var body = $("ms-body"); body.hidden = !zonePlan(); $("ms-modehint").hidden = zonePlan();
-  var filterOn = $("ms-depth-filter").checked;
-  if (!zoneClosed || !filterOn) depthBand = null;
-  $("ms-depth-options").hidden = !filterOn;
+function renderDepthControls() {
+  var highlightOn = $("ms-depth-filter").checked, survey = $("ms-depth-survey");
+  if (!zoneClosed) survey.checked = false;
+  if (!survey.checked) depthBand = null;
+  var canLimitSurvey = zoneClosed && zonePlan(), limitOn = canLimitSurvey && survey.checked;
+  $("ms-depth-survey-wrap").hidden = !canLimitSurvey;
+  $("ms-depth-options").hidden = !highlightOn && !limitOn;
   var patchList = $("ms-depth-patches");
-  patchList.hidden = mode !== "zone" || !depthBand || depthBand.patches.length <= 1;
-  if (filterOn) {
-    var patchCount = depthBand ? depthBand.patches.length - 1 : 0;
-    var status = !zoneClosed ? "Close a search zone to preview matching depths." : (mission && mission.err || "");
+  patchList.hidden = mode !== "zone" || !!widthDraft || !limitOn || !depthBand || depthBand.patches.length <= 1;
+  if (highlightOn || limitOn) {
+    var patchCount = limitOn && depthBand ? depthBand.patches.length - 1 : 0;
+    var status = [];
+    if (!depthRange()) status.push("Enter a minimum depth of zero or more and a greater maximum depth.");
+    else if (highlightOn && depthRangeLayer) {
+      var hits = depthRangeLayer.count;
+      status.push(hits ? "Magenta marks " + hits.toLocaleString() + (hits === 1 ? " matching seabed cell" : " matching seabed cells") + " across the map." :
+        "No seabed cells on this map match the depth range.");
+    }
     if (patchCount) {
       var selected = 0;
       for (var id = 1; id <= patchCount; id++) {
@@ -2082,12 +2123,21 @@ function renderMission() {
         if (included) selected++;
         if (button.getAttribute("aria-pressed") !== String(included)) button.setAttribute("aria-pressed", String(included));
       }
-      status = selected + " of " + patchCount + (patchCount === 1 ? " patch selected. " : " patches selected. ") +
-        (mode === "zone" ? "Click or tap a patch on the map to include or exclude it." : "Choose Zone to select patches on the map.") +
-        " Transits may cross other depths. Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.";
+      status.push(selected + " of " + patchCount + (patchCount === 1 ? " zone patch selected." : " zone patches selected."));
+      status.push(widthDraft ? "Return to Standard to select patches." : mode === "zone" ?
+        "Click or tap a zone patch to include or exclude it." : "Choose Zone to select survey patches.");
+      status.push("Transits may cross other depths.");
+    } else if (depthRange() && limitOn && mission && mission.err) {
+      status.push(mission.err);
     }
-    if ($("ms-depth-status").textContent !== status) $("ms-depth-status").textContent = status;
+    if (grid && depthRange()) status.push("Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.");
+    var message = status.join(" ");
+    if ($("ms-depth-status").textContent !== message) $("ms-depth-status").textContent = message;
   }
+}
+function renderMission() {
+  updateRulerEdges(); renderDepthControls();
+  var body = $("ms-body"); body.hidden = !zonePlan(); $("ms-modehint").hidden = zonePlan();
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
   $("btn-zone-close").hidden = zoneClosed;
@@ -2518,12 +2568,12 @@ $("btn-inst").addEventListener("click", instant);
 $("btn-undo").addEventListener("click", function () {
   if (simRunning) stopSim();
   if (widthDraft) {
-    if (widthDraft.whole) { widthDraft.points.pop(); refreshWidthPreview(); }
-    else startWidthPick(widthDraft.pick || (widthDraft.lastPick && widthDraft.lastPick.target) || "fixed");
+    if (widthDraft.closed) startWidthPick();
+    else { widthDraft.points.pop(); refreshWidthPreview(); }
     return;
   }
   if (zonePlan() && zone.length) {
-    zone.pop();
+    appliedWidthPlans.delete(zone); zone.pop();
     zoneClosed = false; mission = null; waypoints = []; buildRoute(); renderMission(); requestUi(); return;
   }
   if (waypoints.length) { if (zoneClosed) msStale = true; waypoints.pop(); buildRoute(); }
@@ -3027,6 +3077,7 @@ async function loadRegion() {
   stopSim(); waypoints = []; route = null; nDone = 0; curS = 0; hover = null; readoutMode = "cursor"; lastRead = null; resetMission();
   grid = { cols: E.cols, rows: E.rows, lat_top: E.latTop, lon_left: E.lonLeft, step: E.step }; D = E.data; T = TG ? TG.data : null; hasT = !!TG;
   initGeo(grid);
+  updateDepthRangeLayer(); renderDepthControls();
   var names = [chosen.elev.file.name].concat(chosen.tid ? [chosen.tid.file.name] : []).join(" + ");
   region = { name: $("in-region").value.trim() || ("N" + GEO.latTop.toFixed(1) + " S" + GEO.latBot.toFixed(1) + " W" + GEO.lonL.toFixed(1) + " E" + GEO.lonR.toFixed(1)), files: names };
   $("region-name").textContent = region.name + " · " + grid.cols + " × " + grid.rows + " cells";
