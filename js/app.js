@@ -488,11 +488,6 @@ function drawUi() {
         c.fillRect(q[0] - size / 2, q[1] - size / 2, size, size);
         c.strokeRect(q[0] - size / 2, q[1] - size / 2, size, size);
       });
-      if (zoneEdgeDrag) {
-        var pos = toScr(zoneEdgeDrag.pointer.mx, zoneEdgeDrag.pointer.my);
-        var value = "Edge offset " + Math.abs(zoneEdgeDrag.offset).toFixed(1) + " m";
-        ht(value, clamp(pos[0], 70, cssW - 70), clamp(pos[1] - 18, 18, cssH - 16), "center", "600 12px 'Geist Mono', monospace");
-      }
     }
     c.restore();
   }
@@ -1675,7 +1670,7 @@ function missionApply() {
   else waypoints = [];
   buildRoute(); renderMission();
 }
-var zoneEdgeDrag = null;
+var zoneEdgeDrag = null, rulerEdge = -1, lastEdgeTap = null;
 function pointLL(lon, lat) {
   var m = mp(lon, lat);
   return { lon: lon, lat: lat, mx: m[0], my: m[1] };
@@ -1715,24 +1710,28 @@ function validEdgeMove(points, original, kx) {
   }
   return true;
 }
-function startZoneEdge(xy) {
-  if (!zoneClosed) return false;
-  var edge = -1, near = touchUi ? 20 : 9;
-  zone.forEach(function (p, i) {
-    var next = zone[(i + 1) % zone.length];
+function zoneEdgeAt(xy) {
+  var edge = -1, near = touchUi ? 20 : 9, count = rulerEdgeCount();
+  for (var i = 0; i < count; i++) {
+    var p = zone[i], next = zone[(i + 1) % zone.length];
     var a = toScr(p.mx, p.my), b = toScr(next.mx, next.my), dx = b[0] - a[0], dy = b[1] - a[1];
-    var t = clamp(((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    if (!dx && !dy) continue;
+    var t = clamp(((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / (dx * dx + dy * dy), 0, 1);
     var distance = Math.hypot(xy[0] - a[0] - dx * t, xy[1] - a[1] - dy * t);
     if (distance < near) { edge = i; near = distance; }
-  });
-  if (edge < 0) return false;
+  }
+  return edge;
+}
+function startZoneEdge(edge, xy) {
   var start = pointAtScreen(xy);
-  zoneEdgeDrag = { edge: edge, start: start, pointer: start, original: zone.slice(),
-    kx: msFrame().kx, offset: 0 };
-  return true;
+  zoneEdgeDrag = { edge: edge, start: start, pointer: start, down: xy, moved: false,
+    original: zone.slice(), kx: msFrame().kx };
 }
 function moveZoneEdge(xy) {
-  var g = zoneEdgeDrag, points = g.original, i = g.edge, j = (i + 1) % points.length, p = pointAtScreen(xy);
+  var g = zoneEdgeDrag;
+  if (!g.moved && Math.hypot(xy[0] - g.down[0], xy[1] - g.down[1]) <= 4) return;
+  g.moved = true;
+  var points = g.original, i = g.edge, j = (i + 1) % points.length, p = pointAtScreen(xy);
   var dx = (points[j].lon - points[i].lon) * g.kx, dy = (points[j].lat - points[i].lat) * 110570;
   var len = Math.hypot(dx, dy);
   if (!len) return;
@@ -1742,9 +1741,7 @@ function moveZoneEdge(xy) {
   moved[i] = shiftPoint(points[i], nx * shift, ny * shift, g.kx);
   moved[j] = shiftPoint(points[j], nx * shift, ny * shift, g.kx);
   g.pointer = p;
-  if (validEdgeMove(moved, points, g.kx)) {
-    zone = moved; g.offset = shift;
-  }
+  if (validEdgeMove(moved, points, g.kx)) zone = moved;
   requestUi();
 }
 function closeZone() {
@@ -1757,18 +1754,20 @@ function rulerEdgeCount() {
   return zoneClosed ? zone.length : Math.max(0, zone.length - 1);
 }
 function updateRulerEdges() {
-  var select = $("ms-ruler-edge"), count = rulerEdgeCount();
+  var count = rulerEdgeCount();
   $("ms-ruler").hidden = mode !== "zone" || !count;
   $("ms-coast-distance").hidden = mode !== "zone";
-  var key = zone.length + "/" + count;
-  if (select.dataset.edges === key) return;
-  var chosen = Number(select.value);
-  select.length = 1;
-  for (var i = 0; i < count; i++) {
-    select.add(new Option("Edge " + (i + 1) + "–" + ((i + 1) % zone.length + 1), String(i)));
-  }
-  select.value = chosen >= 0 && chosen < count ? String(chosen) : "-1";
-  select.dataset.edges = key;
+  if (rulerEdge >= count) rulerEdge = -1;
+  if (!count || mode !== "zone") lastEdgeTap = null;
+  $("ms-ruler-clear").hidden = rulerEdge < 0;
+  var status = rulerEdge < 0 ? "" : "Edge " + (rulerEdge + 1) + "–" + ((rulerEdge + 1) % zone.length + 1) + " selected";
+  if ($("ms-ruler-selection").textContent !== status) $("ms-ruler-selection").textContent = status;
+}
+function selectRulerEdge(i) {
+  rulerEdge = i;
+  lastEdgeTap = null;
+  updateRulerEdges();
+  requestUi();
 }
 
 /* Perpendicular offset to the edge's supporting line, including past an end. */
@@ -1782,7 +1781,7 @@ function edgeOffset(a, b, target) {
   return { t: t, lon: a.lon + t * (b.lon - a.lon), lat: a.lat + t * (b.lat - a.lat), metres: Math.hypot(px - t * dx, py - t * dy) };
 }
 function drawEdgeRuler(ctx, label) {
-  var i = Number($("ms-ruler-edge").value), reading = $("ms-ruler-reading");
+  var i = rulerEdge, reading = $("ms-ruler-reading");
   var probe = zoneProbe();
   if (i < 0 || i >= rulerEdgeCount() || !probe) { reading.textContent = ""; return; }
   var a = zone[i], b = zone[(i + 1) % zone.length], offset = edgeOffset(a, b, probe.point);
@@ -1804,7 +1803,11 @@ function drawEdgeRuler(ctx, label) {
   label("Offset " + value, (point[0] + foot[0]) / 2, (point[1] + foot[1]) / 2 + 16, "center", "600 11px 'Geist Mono', monospace");
   ctx.restore();
 }
-$("ms-ruler-edge").addEventListener("change", requestUi);
+$("ms-ruler-clear").addEventListener("click", function () { selectRulerEdge(-1); });
+$("ms-ruler-next").addEventListener("click", function () {
+  var count = rulerEdgeCount();
+  if (count) selectRulerEdge((rulerEdge + 1) % count);
+});
 function setMode(m) {
   /* View only reads: a running simulation carries on */
   if (simRunning && m !== "view") stopSim();
@@ -2042,7 +2045,7 @@ function touchIds() { return Object.keys(touchPts); }
 function pinchGeom() { var ids = touchIds(), a = touchPts[ids[0]], b = touchPts[ids[1]]; return { d: Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])), mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 }; }
 function pinchStart() {
   var g = pinchGeom(); pinch = { d: g.d, z: view.z, anchor: fromScr(g.mx, g.my) };
-  drag = null; cvUi.classList.add("dragging");
+  drag = null; lastEdgeTap = null; cvUi.classList.add("dragging");
   if (zoneDrag >= 0 || zoneEdgeDrag) finishZoneEdit();
 }
 function pinchMove() {
@@ -2096,6 +2099,22 @@ function viewAt(m) {
     mbesNotify("View only reads the map, nothing is added. To add waypoints, choose <b>Route</b>.", { kind: "info", key: "viewhint", ms: 5000, html: true, scope: "dash" });
   }
 }
+/* Touch browsers differ on whether two taps produce a native dblclick. */
+function recordEdgeTap(e, edge) {
+  if (e.pointerType !== "touch") return;
+  var xy = localXY(e), previous = lastEdgeTap;
+  if (previous && previous.edge === edge && e.timeStamp - previous.time <= 450 &&
+      Math.hypot(xy[0] - previous.xy[0], xy[1] - previous.xy[1]) <= 20) {
+    selectRulerEdge(edge);
+  } else lastEdgeTap = { edge: edge, xy: xy, time: e.timeStamp };
+}
+cvUi.addEventListener("dblclick", function (e) {
+  if (e.button !== 0 || !grid || mode !== "zone" || simRunning) return;
+  var xy = localXY(e), edge = zoneEdgeAt(xy);
+  if (edge < 0 || zoneHit(xy) >= 0) return;
+  e.preventDefault();
+  selectRulerEdge(edge);
+});
 cvUi.addEventListener("pointerdown", function (e) {
   if (e.button !== 0 || !grid) return;
   var wasTouch = touchUi; touchUi = e.pointerType === "touch"; if (wasTouch !== touchUi) { if (zone.length) requestUi(); syncTouchWording(); }
@@ -2105,12 +2124,15 @@ cvUi.addEventListener("pointerdown", function (e) {
     var xy0 = localXY(e); touchPts[e.pointerId] = [xy0[0], xy0[1], e.clientX, e.clientY];
     if (touchIds().length >= 2) { if (!pinch) pinchStart(); return; }
   }
+  var edge = -1;
   if (mode === "zone" && !simRunning) {
     var xy = localXY(e), zi = zoneHit(xy);
-    if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { zoneDrag = zi; return; }
-    if (startZoneEdge(xy)) return;
+    if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { lastEdgeTap = null; zoneDrag = zi; return; }
+    if (zi < 0) edge = zoneEdgeAt(xy);
+    if (zoneClosed && edge >= 0) { startZoneEdge(edge, xy); return; }
   }
-  drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false };
+  if (edge < 0) lastEdgeTap = null;
+  drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, edge: edge };
 });
 cvUi.addEventListener("pointermove", function (e) {
   if (!grid) return;
@@ -2140,13 +2162,18 @@ cvUi.addEventListener("pointerleave", function () { hover = null; if (lastRead &
 cvUi.classList.toggle("mode-view", mode === "view");
 cvUi.addEventListener("pointerup", function (e) {
   if (touchUp(e)) return;
-  if (zoneEdgeDrag && !zoneEdgeDrag.offset) { zoneEdgeDrag = null; requestUi(); return; }
-  if (zoneDrag >= 0 || zoneEdgeDrag) { finishZoneEdit(); return; }
+  if (zoneEdgeDrag && !zoneEdgeDrag.moved) {
+    recordEdgeTap(e, zoneEdgeDrag.edge);
+    zoneEdgeDrag = null; requestUi(); return;
+  }
+  if (zoneDrag >= 0 || zoneEdgeDrag) { lastEdgeTap = null; finishZoneEdit(); return; }
   var d = drag; drag = null; cvUi.classList.remove("dragging");
-  if (!d || d.moved) return;
+  if (!d || d.moved) { lastEdgeTap = null; return; }
+  if (d.edge >= 0) { recordEdgeTap(e, d.edge); return; }
   tapAt(localXY(e));
 });
 cvUi.addEventListener("pointercancel", function (e) {
+  lastEdgeTap = null;
   touchUp(e);
   if (zoneEdgeDrag) zone = zoneEdgeDrag.original;
   if (zoneEdgeDrag || zoneDrag >= 0) finishZoneEdit();

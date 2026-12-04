@@ -351,6 +351,10 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 /* ── Mission panel ──────────────────────────────────────────── */
 #mission .seg { display: flex; } #mission .seg button { flex: 1; }
 #ms-body { display: flex; flex-direction: column; gap: 8px; }
+#ms-ruler-next:not(:focus) {
+  position: absolute; width: 1px; height: 1px; padding: 0; border: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
 /* Mission summary: header fixed, body scrolls vertically only. Headline
    tiles, then folding sections; patterns are a list, not a wide table. */
 #ms-summary {

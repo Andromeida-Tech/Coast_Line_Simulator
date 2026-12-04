@@ -255,10 +255,14 @@
         <div id="ms-body" hidden>
           <p class="hint" id="ms-hint"></p>
           <p class="hint" id="ms-coast-distance">Move the pointer or crosshair to measure coast distance.</p>
-          <div class="ctrl" id="ms-ruler" hidden>
-            <label for="ms-ruler-edge">Measure perpendicular to edge</label>
-            <select class="sel" id="ms-ruler-edge"><option value="-1">Ruler off</option></select>
-            <output for="ms-ruler-edge" id="ms-ruler-reading" class="hint"></output>
+          <div class="ctrl" id="ms-ruler" role="group" aria-label="Edge ruler" hidden>
+            <p class="hint">Double-click or double-tap an edge to measure from it.</p>
+            <div class="row">
+              <span id="ms-ruler-selection" class="hint" role="status"></span>
+              <button id="ms-ruler-next" class="btn" type="button">Select next edge</button>
+              <button id="ms-ruler-clear" class="btn" type="button" hidden>Clear ruler</button>
+            </div>
+            <output id="ms-ruler-reading" class="hint" aria-label="Perpendicular distance" aria-live="off"></output>
           </div>
           <div class="row">
             <button class="btn primary" id="btn-zone-close" type="button">Close zone</button>
