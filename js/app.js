@@ -861,17 +861,32 @@ function drawCoast() {
 
 /* ---------- 3D view of the surveyed patch ---------- */
 var cv3 = $("cv-3d"), v3 = { az: 205 * Math.PI / 180, el: 40 * Math.PI / 180, dist: 1, mode: "follow", queued: false, drag: null, closed: false };
+var whole3 = { az: v3.az, el: v3.el, zoom: 1, panX: 0, panY: 0, bounds: null };
+function fitWholeRoute() {
+  whole3.zoom = 1; whole3.panX = 0; whole3.panY = 0;
+  whole3.az = 205 * Math.PI / 180; whole3.el = 40 * Math.PI / 180;
+}
 /* touch screens pinch where a mouse scrolls */
 var coarse3d = window.matchMedia ? window.matchMedia("(pointer: coarse)") : { matches: false };
-function hint3d() { return coarse3d.matches ? "drag to rotate, pinch to zoom" : "drag to rotate, scroll to zoom"; }
-(function () {
+function hint3d() {
+  if (v3.mode === "whole") return coarse3d.matches ? "drag to pan, pinch to zoom, twist to rotate" : "scroll to zoom at cursor, drag to pan, Shift-drag to rotate";
+  return coarse3d.matches ? "drag to rotate, pinch to zoom" : "drag to rotate, scroll to zoom";
+}
+function update3dHelp() {
   var t = document.querySelector("#v3d .head h3 .info-text");
-  function upd() { if (t) t.textContent = coarse3d.matches ? "Drag to rotate \u00b7 pinch to zoom \u00b7 double-tap to reset." : "Drag to rotate \u00b7 scroll to zoom \u00b7 double-click to reset."; }
-  upd(); if (coarse3d.addEventListener) coarse3d.addEventListener("change", function () { upd(); request3d(); });
-})();
+  var hint = hint3d();
+  if (t) t.textContent = hint[0].toUpperCase() + hint.slice(1) + (v3.mode === "whole" ? ". Use Fit route to return to the overview." : ".");
+}
+update3dHelp();
+if (coarse3d.addEventListener) coarse3d.addEventListener("change", function () { update3dHelp(); request3d(); });
 function request3d() { if ($("v3d").hidden || v3.queued) return; v3.queued = true; requestAnimationFrame(draw3d); }
 function open3d(on) { $("v3d").hidden = !on; var b = $("btn-3d"); b.setAttribute("aria-pressed", String(on)); b.title = on ? "Hide the 3D patch view" : "3D patch view"; placeLegend(); if (on) request3d(); }
-function set3dMode(m) { v3.mode = m; $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole"); request3d(); }
+function set3dMode(m) {
+  v3.mode = m; p3 = {}; v3.pinch = null; v3.drag = null;
+  $("btn-3d-follow").setAttribute("aria-pressed", m === "follow"); $("btn-3d-whole").setAttribute("aria-pressed", m === "whole");
+  $("btn-3d-fit").hidden = m !== "whole";
+  update3dHelp(); request3d();
+}
 var LX = -0.45, LY = -0.35, LZ = 0.82;
 function shadeOf(a, b, c, d) {   // quad a,b,c,d (world xyz arrays) -> lambert 0..1
   var ux = c[0] - a[0], uy = c[1] - a[1], uz = c[2] - a[2], vx = d[0] - b[0], vy = d[1] - b[1], vz = d[2] - b[2];
@@ -950,19 +965,46 @@ function swathFill(ctx, face, lo, hi) {
   return fill;
 }
 
+function wholeRouteExtent() {
+  if (route.extent3d) return route.extent3d;
+  var west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  route.segs.forEach(function (g) {
+    west = Math.min(west, g.lon1, g.lon2); east = Math.max(east, g.lon1, g.lon2);
+    south = Math.min(south, g.lat1, g.lat2); north = Math.max(north, g.lat1, g.lat2);
+  });
+  var lon = (west + east) / 2, lat = (south + north) / 2, center = mp(lon, lat);
+  var kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110570;
+  var halfX = (east - west) * kx / 2, halfY = (north - south) * ky / 2;
+  var mx = kx / (KX * SCALE), my = ky / SCALE;
+  route.samples.forEach(function (s) {
+    if (s.sp.kind !== "ok") return;
+    var x = Math.max(Math.abs(s.x1 - center[0]), Math.abs(s.x2 - center[0])) * mx;
+    var y = Math.max(Math.abs(s.y1 - center[1]), Math.abs(s.y2 - center[1])) * my;
+    halfX = Math.max(halfX, x + Math.abs(s.nx) * s.sp.swathHalf);
+    halfY = Math.max(halfY, y + Math.abs(s.ny) * s.sp.swathHalf);
+  });
+  // The full survey footprint is fixed for the lifetime of this route.
+  route.extent3d = { bounds: [west, east, south, north], lon: lon, lat: lat,
+    halfX: halfX, halfY: halfY, span: Math.max(1000, Math.max(halfX, halfY) * 2.4) };
+  return route.extent3d;
+}
+
 function draw3d() {
   v3.queued = false;
   if (!grid || $("v3d").hidden) return;
   var w = Math.max(200, cv3.clientWidth), h = Math.max(120, cv3.clientHeight);
   var ctx = prepCanvas(cv3, w, h).ctx;
   var lab = $("lab-3d");
-  if (!route) { centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = ""; return; }
+  $("btn-3d-fit").disabled = !route;
+  if (!route) { whole3.bounds = null; centreText(ctx, w, h, "Add 2+ waypoints, then press Simulate or Instant"); lab.textContent = ""; return; }
   var vd = vehicleDepth(), vp = posAt(curS), lon0, lat0, span, i, j;
   if (v3.mode === "whole") {
-    var a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
-    route.segs.forEach(function (g) { a0 = Math.min(a0, g.lon1, g.lon2); a1 = Math.max(a1, g.lon1, g.lon2); b0 = Math.min(b0, g.lat1, g.lat2); b1 = Math.max(b1, g.lat1, g.lat2); });
-    lon0 = (a0 + a1) / 2; lat0 = (b0 + b1) / 2;
-    span = Math.max(1000, Math.max((a1 - a0) * 111320 * Math.cos(lat0 * Math.PI / 180), (b1 - b0) * 110570) * 1.2);
+    var extent = wholeRouteExtent(), bounds = extent.bounds;
+    if (bounds !== whole3.bounds) {
+      if (!whole3.bounds || bounds.some(function (n, i) { return n !== whole3.bounds[i]; })) fitWholeRoute();
+      whole3.bounds = bounds;
+    }
+    lon0 = extent.lon; lat0 = extent.lat; span = extent.span;
   } else { lon0 = vp.lon; lat0 = vp.lat; span = num("inp-span", 3, 0.2, 200) * 1000; }
   var kx0 = 111320 * Math.cos(lat0 * Math.PI / 180), ky0 = 110570, half = span / 2;
 
@@ -995,11 +1037,33 @@ function draw3d() {
 
   /* camera */
   var zlow = zOf(dmax), zhigh = Math.max(0, zOf(vd)), zT = (zlow + zhigh) / 2;
-  var D = span * 1.5 * v3.dist, ce = Math.cos(v3.el), se = Math.sin(v3.el), sa = Math.sin(v3.az), ca = Math.cos(v3.az);
-  var camx = ce * sa * D, camy = ce * ca * D, camz = zT + se * D, fx = -ce * sa, fy = -ce * ca, fz = -se;
+  var camera = v3.mode === "whole" ? whole3 : v3;
+  var ce = Math.cos(camera.el), se = Math.sin(camera.el), sa = Math.sin(camera.az), ca = Math.cos(camera.az);
+  var fx = -ce * sa, fy = -ce * ca, fz = -se;
   var rl = Math.hypot(fy, fx) || 1, rx = fy / rl, ry = -fx / rl, ux = ry * fz, uy = -rx * fz, uz = rx * fy - ry * fx, focal = Math.min(h * 1.05, w * 0.7);
+  var D = span * 1.5 * v3.dist;
+  if (v3.mode === "whole") {
+    zlow = Math.min(zlow, zOf(vd));
+    if (nL.includes(1)) zhigh = Math.max(zhigh, zOf(0));
+    zT = (zlow + zhigh) / 2;
+    var halfHeight = (zhigh - zlow) / 2, halfX = extent.halfX, halfY = extent.halfY;
+    // Keep the patch in front of the near plane, then fit the route and its
+    // swaths to the actual viewport with room for markers around the edges.
+    D = (Math.abs(fx) + Math.abs(fy)) * half + Math.abs(fz) * halfHeight + 1;
+    for (var corner = 0; corner < 8; corner++) {
+      var bx = corner & 1 ? halfX : -halfX, by = corner & 2 ? halfY : -halfY, bz = corner & 4 ? halfHeight : -halfHeight;
+      var along = bx * fx + by * fy + bz * fz;
+      var across = bx * rx + by * ry, up = bx * ux + by * uy + bz * uz;
+      D = Math.max(D, 1 - along, focal * Math.abs(across) / (0.43 * w) - along, focal * Math.abs(up) / (0.39 * h) - along);
+    }
+  }
+  var camx = ce * sa * D, camy = ce * ca * D, camz = zT + se * D;
   var o3 = [0, 0, 0];
-  function P(x, y, z) { var dx = x - camx, dy = y - camy, dz = z - camz, dd = dx * fx + dy * fy + dz * fz; if (dd < 1) dd = 1; o3[0] = w / 2 + focal * (dx * rx + dy * ry) / dd; o3[1] = h * 0.54 - focal * (dx * ux + dy * uy + dz * uz) / dd; o3[2] = dd; return o3; }
+  // Apply navigation to projected geometry so text, compass and legend keep their pixel size.
+  var wholeView = v3.mode === "whole";
+  var originX = w * (0.5 + (wholeView ? whole3.panX : 0)), originY = h * (0.54 + (wholeView ? whole3.panY : 0));
+  var lens = focal * (wholeView ? whole3.zoom : 1);
+  function P(x, y, z) { var dx = x - camx, dy = y - camy, dz = z - camz, dd = dx * fx + dy * fy + dz * fz; if (dd < 1) dd = 1; o3[0] = originX + lens * (dx * rx + dy * ry) / dd; o3[1] = originY - lens * (dx * ux + dy * uy + dz * uz) / dd; o3[2] = dd; return o3; }
 
   var cShallow = hex(SEA.dark[2]), cDeep = hex(SEA.dark[7]), cLand = [86, 94, 98], Q = [];
   var heatLo = Infinity, heatHi = -Infinity;
@@ -1029,6 +1093,9 @@ function draw3d() {
     if (land) base = cLand; else { var u = (dmax > dmin) ? clamp(((nD[a] + nD[b] + nD[c] + nD[d2]) / 4 - dmin) / (dmax - dmin), 0, 1) : 0.5; base = mix(cShallow, cDeep, u); }
     var footprints = !land && covered[j * N + i];
     var swath = footprints ? [projectSwath(footprints, i, j, 1, a, b, c), projectSwath(footprints, i, j, -1, a, c, d2)] : null;
+    // Keep the swath colour range stable while panning. Only visible faces need painting.
+    if (wholeView && (Math.max(sx[a], sx[b], sx[c], sx[d2]) < -1 || Math.min(sx[a], sx[b], sx[c], sx[d2]) > w + 1 ||
+        Math.max(sy[a], sy[b], sy[c], sy[d2]) < -1 || Math.min(sy[a], sy[b], sy[c], sy[d2]) > h + 1)) continue;
     Q.push({ s: [sx[a], sy[a], sx[b], sy[b], sx[c], sy[c], sx[d2], sy[d2]], z: (sz[a] + sz[b] + sz[c] + sz[d2]) / 4, c: "rgb(" + Math.min(255, base[0] * f | 0) + "," + Math.min(255, base[1] * f | 0) + "," + Math.min(255, base[2] * f | 0) + ")", swath: swath });
   }
   Q.sort(function (m, n) { return n.z - m.z; });
@@ -1125,25 +1192,84 @@ function draw3d() {
   lab.textContent = "Window " + (span / 1000).toFixed(1) + " km · vertical ×" + VE.toFixed(VE < 10 ? 1 : 0) + " · seabed " + dmin.toFixed(0) + "–" + dmax.toFixed(0) + " m · " + hint3d();
   lab.title = lab.textContent;
 }
-/* one finger or the mouse rotates; two fingers pinch to zoom */
 var p3 = {};
-function pinch3() { var k = Object.keys(p3); return k.length < 2 ? 0 : Math.hypot(p3[k[0]].x - p3[k[1]].x, p3[k[0]].y - p3[k[1]].y) || 1; }
+function pinch3(a, b) {
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.max(1, Math.hypot(b.x - a.x, b.y - a.y)),
+    angle: Math.atan2(b.y - a.y, b.x - a.x) };
+}
+function begin3Gesture() {
+  var points = Object.values(p3), camera = v3.mode === "whole" ? whole3 : v3;
+  v3.pinch = null; v3.drag = null;
+  if (points.length >= 2) {
+    v3.pinch = pinch3(points[0], points[1]);
+    v3.pinch.dist = v3.dist; v3.pinch.zoom = whole3.zoom;
+    v3.pinch.panX = whole3.panX; v3.pinch.panY = whole3.panY; v3.pinch.az = whole3.az;
+  } else if (points.length === 1) {
+    var p = points[0];
+    v3.drag = { x: p.x, y: p.y, rotate: p.rotate || v3.mode === "follow",
+      az: camera.az, el: camera.el, panX: whole3.panX, panY: whole3.panY };
+  }
+}
+// Keep the point under the initial cursor or pinch centre under its new position.
+function zoomWholeAt(from, to, zoom, panX, panY, targetZoom) {
+  var r = cv3.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  whole3.zoom = clamp(targetZoom, 0.25, 256);
+  var factor = whole3.zoom / zoom;
+  var x = (from.x - r.left) / r.width - 0.5, y = (from.y - r.top) / r.height - 0.54;
+  whole3.panX = x + (panX - x) * factor + (to.x - from.x) / r.width;
+  whole3.panY = y + (panY - y) * factor + (to.y - from.y) / r.height;
+}
 cv3.addEventListener("pointerdown", function (e) {
+  if (e.button !== 0 && e.button !== 2) return;
   try { cv3.setPointerCapture(e.pointerId); } catch (_) {}
-  p3[e.pointerId] = { x: e.clientX, y: e.clientY };
-  if (Object.keys(p3).length >= 2) { v3.drag = null; v3.pinch = { d: pinch3(), dist: v3.dist }; }
-  else { v3.pinch = null; v3.drag = { x: e.clientX, y: e.clientY, az: v3.az, el: v3.el }; }
+  p3[e.pointerId] = { x: e.clientX, y: e.clientY, rotate: e.shiftKey || e.button === 2 };
+  begin3Gesture();
 });
 cv3.addEventListener("pointermove", function (e) {
-  if (p3[e.pointerId]) { p3[e.pointerId].x = e.clientX; p3[e.pointerId].y = e.clientY; }
-  if (v3.pinch) { var d = pinch3(); if (d) { v3.dist = clamp(v3.pinch.dist * v3.pinch.d / d, 0.25, 4); request3d(); } return; }
-  if (!v3.drag) return; v3.az = v3.drag.az - (e.clientX - v3.drag.x) * 0.008; v3.el = clamp(v3.drag.el + (e.clientY - v3.drag.y) * 0.006, 0.12, 1.5); request3d();
+  var point = p3[e.pointerId];
+  if (!point) return;
+  point.x = e.clientX; point.y = e.clientY;
+  var g = v3.pinch;
+  if (g) {
+    var points = Object.values(p3), now = pinch3(points[0], points[1]);
+    if (v3.mode === "whole") {
+      zoomWholeAt(g, now, g.zoom, g.panX, g.panY, g.zoom * now.distance / g.distance);
+      whole3.az = g.az + now.angle - g.angle;
+    } else v3.dist = clamp(g.dist * g.distance / now.distance, 0.25, 4);
+  } else if (v3.drag) {
+    var drag = v3.drag, dx = point.x - drag.x, dy = point.y - drag.y;
+    if (drag.rotate) {
+      var camera = v3.mode === "whole" ? whole3 : v3;
+      camera.az = drag.az - dx * 0.008; camera.el = clamp(drag.el + dy * 0.006, 0.12, 1.5);
+    } else {
+      var r = cv3.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      whole3.panX = drag.panX + dx / r.width; whole3.panY = drag.panY + dy / r.height;
+    }
+  }
+  request3d();
 });
-function end3(e) { delete p3[e.pointerId]; v3.drag = null; v3.pinch = null; }
+function end3(e) { if (p3[e.pointerId]) { delete p3[e.pointerId]; begin3Gesture(); } }
 cv3.addEventListener("pointerup", end3);
 cv3.addEventListener("pointercancel", end3);
-cv3.addEventListener("wheel", function (e) { e.preventDefault(); v3.dist = clamp(v3.dist * Math.exp(e.deltaY * 0.0012), 0.25, 4); request3d(); }, { passive: false });
-cv3.addEventListener("dblclick", function () { v3.az = 205 * Math.PI / 180; v3.el = 40 * Math.PI / 180; v3.dist = 1; request3d(); });
+cv3.addEventListener("lostpointercapture", end3);
+cv3.addEventListener("contextmenu", function (e) { if (v3.mode === "whole") e.preventDefault(); });
+cv3.addEventListener("wheel", function (e) {
+  e.preventDefault();
+  if (v3.mode === "whole") {
+    var at = { x: e.clientX, y: e.clientY };
+    var delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cv3.clientHeight : 1);
+    zoomWholeAt(at, at, whole3.zoom, whole3.panX, whole3.panY, whole3.zoom * Math.exp(-delta * 0.0015));
+  } else v3.dist = clamp(v3.dist * Math.exp(e.deltaY * 0.0012), 0.25, 4);
+  request3d();
+}, { passive: false });
+cv3.addEventListener("dblclick", function () {
+  if (v3.mode === "whole") fitWholeRoute();
+  else { v3.az = 205 * Math.PI / 180; v3.el = 40 * Math.PI / 180; v3.dist = 1; }
+  request3d();
+});
+$("btn-3d-fit").addEventListener("click", function () { fitWholeRoute(); request3d(); });
 
 /* ---------- Readouts ---------- */
 function updateReadCard(lon, lat, who, name) {

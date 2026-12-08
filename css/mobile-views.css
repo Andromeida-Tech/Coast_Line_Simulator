@@ -52,7 +52,7 @@ html.msheet-on #v3d.mviews-fs .head .mviews-x { display: inline-grid; order: 99;
   /* portrait: ✕ on the title row, top-right */
   html.msheet-on #v3d.mviews-fs .head .mviews-x { order: -1; }
 }
-html.msheet-on #v3d.mviews-fs #cv-3d { flex: 1 1 0 !important; min-height: 0 !important; height: auto; }
+html.msheet-on #v3d.mviews-fs #v3d-viewport { min-height: 0; }
 html.msheet-on #v3d.mviews-fs #lab-3d { flex: none; }
 @media (min-width: 641px) {
   /* landscape: one row of settings; room for "auto" in the Vert × field */

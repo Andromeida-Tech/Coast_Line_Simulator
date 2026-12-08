@@ -108,7 +108,7 @@
       v3.setAttribute("role", "dialog"); v3.setAttribute("aria-modal", "true");
       v3.setAttribute("aria-label", "3D survey patch, full screen");
       v3.querySelector(".head").appendChild(v3X);
-      v3.insertBefore(hint, $("cv-3d"));
+      v3.insertBefore(hint, $("v3d-viewport"));
       openKind = "3d";
       root.classList.add("mviews-fs-on", "mviews-fs-3d");
       v3X.focus({ preventScroll: true });
