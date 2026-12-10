@@ -460,18 +460,29 @@ function drawUi() {
     y = clamp(y, 14, cssH - 6);
     return { pa: pa, pb: pb, text: text, font: font, x: x, y: y, box: [x - hw, y - 12, x + hw, y + 5] };
   }
-  var ct = coastTarget(), keep = [];
-  if (mode === "zone") {
-    $("ms-coast-distance").textContent = ct ? "Coast distance at " + ct.who + " · " + fmtDist(ct.d * 1000)
-      : (SEG && SEG.length ? "Move the pointer or crosshair to measure coast distance." : "Coast distance unavailable · no coastline in this grid.");
+  var ct = coastTarget(), keep = [], corner = selectedCornerIndex(), cornerLabel = null;
+  var cornerStatus = "";
+  if (corner >= 0) {
+    var caption = ct ? fmtDist(ct.d * 1000) + " from coast" : "No coastline in this grid";
+    cornerStatus = "Corner " + (corner + 1) + " · " + caption;
+    var q = toScr(zone[corner].mx, zone[corner].my);
+    var cornerFont = "600 11px 'Geist Mono', ui-monospace, monospace";
+    c.font = cornerFont;
+    var half = c.measureText(caption).width / 2 + 5;
+    if (onScr(q[0], q[1], 0)) {
+      cornerLabel = { x: clamp(q[0], half + 2, cssW - half - 2), y: q[1] < 30 ? q[1] + 25 : q[1] - 16, text: caption };
+      keep.push([cornerLabel.x - half, cornerLabel.y - 12, cornerLabel.x + half, cornerLabel.y + 4]);
+    }
   }
+  var liveReading = $("ms-corner-reading");
+  if (liveReading.textContent !== cornerStatus) liveReading.textContent = cornerStatus;
   if (showLabels) {
     c.font = "600 10px 'Geist Mono', ui-monospace, monospace";
     waypoints.forEach(function (w, k) {
       if (waypoints.length > 30 && k && k < waypoints.length - 1) return;
       var q = toScr(w.mx, w.my); keep.push([q[0] - 6, q[1] - 8, q[0] + 10 + c.measureText("WP" + (k + 1)).width, q[1] + 7]);
     });
-    if (ct) { var cl = coastLabel(ct); keep.push(cl.box); }
+    if (ct && corner < 0) { var cl = coastLabel(ct); keep.push(cl.box); }
   }
   if (showLabels) {
     var placed = keep.slice(), gate = PLACES.length > 25, zr = view.z / zFit, eL = toScr(0, 0)[0], eR = toScr(MW, 0)[0];
@@ -502,7 +513,7 @@ function drawUi() {
     zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); if (k) c.lineTo(q[0], q[1]); else c.moveTo(q[0], q[1]); });
     if (zoneClosed) { c.closePath(); c.fill(); } else if (mode === "zone" && hover) { var hm = mp(hover.lon, hover.lat), hq = toScr(hm[0], hm[1]); c.lineTo(hq[0], hq[1]); }
     c.setLineDash(zoneClosed ? [] : [5, 4]); c.stroke(); c.setLineDash([]);
-    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], touchUi ? (k === 0 ? 11 : 10) : (k === 0 ? 6 : 5), 0, 6.2832); c.fill(); c.stroke(); });
+    zone.forEach(function (z, k) { var q = toScr(z.mx, z.my); c.fillStyle = k === corner ? "#ffe14a" : (k === 0 && !zoneClosed) ? "#ffffff" : "#00d4aa"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 2; c.beginPath(); c.arc(q[0], q[1], touchUi ? (k === 0 ? 11 : 10) : (k === 0 ? 6 : 5), 0, 6.2832); c.fill(); c.stroke(); });
     if (mode === "zone" && zoneClosed) {
       zone.forEach(function (z, i) {
         var end = zone[(i + 1) % zone.length], q = toScr((z.mx + end.mx) / 2, (z.my + end.my) / 2);
@@ -552,7 +563,7 @@ function drawUi() {
     c.setLineDash([]); c.lineCap = "butt";
     c.fillStyle = "#ffe14a"; c.strokeStyle = "#0b1c2c"; c.lineWidth = 1.5; c.beginPath(); c.arc(pa[0], pa[1], 3.8, 0, Math.PI * 2); c.fill(); c.stroke();
     c.beginPath(); c.arc(pb[0], pb[1], 3.2, 0, Math.PI * 2); c.fill(); c.stroke();
-    ht(cl.text, cl.x, cl.y, "center", cl.font);
+    if (corner < 0) ht(cl.text, cl.x, cl.y, "center", cl.font);
   }
   if (widthDraft) drawFixedWidthPreview(c, widthDraft, toScr);
   else {
@@ -567,6 +578,7 @@ function drawUi() {
       }
     }
   }
+  if (cornerLabel) ht(cornerLabel.text, cornerLabel.x, cornerLabel.y, "center", cornerFont);
   var mpp = MPP / view.z, nice = niceNum(mpp * 110), len = nice / mpp, bx = 14, by = cssH - 16;
   /* scale bar: theme ink with a halo in the map background colour, so it
      reads both over the data and over the empty surroundings */
@@ -620,8 +632,14 @@ function zoneProbe() {
   }
   return null;
 }
+var selectedCorner = null, cornerPress = null, movedCorner = false;
+function selectedCornerIndex() {
+  return selectedCorner && mode === "zone" && !simRunning && !widthDraft ? zone.indexOf(selectedCorner) : -1;
+}
 function coastTarget() {
-  var probe = mode === "zone" && !simRunning ? zoneProbe() : null;
+  var i = selectedCornerIndex();
+  var probe = i >= 0 ? { point: selectedCorner, who: "corner " + (i + 1) } :
+    mode === "zone" && !simRunning && (hover || zoneEdgeDrag) ? zoneProbe() : null;
   var t = probe ? probe.point : hover || viewPin;
   var who = probe ? probe.who : hover ? hoverBy : "pin";
   if (!t && route) { t = posAt(curS); who = "vehicle"; }
@@ -1405,17 +1423,23 @@ var WP_MSG = DEFAULT_MSG, ZONE_MSG = "<b>Click</b> to place the corners of the s
    screen has no hover); setPanelHelp() picks the right one */
 var WP_MSG_TOUCH = "<b>Tap</b> the sea to add waypoints, or use the crosshair button for exact spots. <b>Drag</b> to pan, <b>pinch</b> to zoom. The yellow line runs from the nearest coast to the crosshair. Strip display × only widens strips on screen.";
 var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or more), then tap the first corner or press Close zone. <b>Drag</b> empty sea to pan; drag a corner to reshape.";
-/* the one-line hint in the Mission planner ("Zone set" starts the closed
-   text: mobile-sheet.js looks for it) */
 function msHintText() {
-  if (zoneClosed) return mode === "zone" ? "Zone set. Drag a corner to reshape it or a side to offset the edge." : "Zone set. Choose Zone to edit the outline.";
+  if (zoneClosed) {
+    var result = mission && mission.res && mission.res[msSel], status = "Zone ready";
+    if (mission && (mission.err || (result && result.err))) status = result && result.batch ? "Mission split required" : "Mission incomplete";
+    return status + " · " + zone.length + " corners";
+  }
   var t = noHover();
   if (mode === "view") return zone.length ? zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed. Choose Zone to place more." : "Choose Zone, then " + (t ? "tap" : "click") + " the map to place the corners of the survey zone.";
   if (!zone.length) return (t ? "Tap" : "Click") + " the map to place the corners of the survey zone.";
   return zone.length + " corner" + (zone.length > 1 ? "s" : "") + " placed" + (zone.length >= 3 ? (t ? ". Tap" : ". Click") + " the first corner or press Close zone." : (t ? ". Keep tapping the map." : ". Keep clicking the map."));
 }
 /* touch and mouse wording follow the last pointer used and the screen */
-function syncTouchWording() { setPanelHelp(); if ($("ms-hint")) $("ms-hint").textContent = msHintText(); if (!waypoints.length) updateWpList(); }
+function updateZoneHint() {
+  var hint = $("ms-hint"), text = msHintText();
+  if (hint.textContent !== text) hint.textContent = text;
+}
+function syncTouchWording() { setPanelHelp(); updateZoneHint(); if (!waypoints.length) updateWpList(); }
 
 function msFrame(points) {
   points = points || zone;
@@ -2285,6 +2309,7 @@ function endWidthEditor() {
 }
 function beginWidthEditor() {
   if (widthDraft || !grid) return;
+  selectedCorner = null;
   setMode("zone");
   var prior = zoneClosed && appliedWidthPlans.get(zone);
   widthDraft = { points: zone.slice(), closed: zoneClosed, fixed: prior ? prior.fixed : [], opposite: prior ? prior.opposite : [],
@@ -2463,6 +2488,7 @@ function moveZoneEdge(xy) {
 }
 function closeZone() {
   if (zone.length < 3) { flash("A zone needs at least 3 corners."); return; }
+  selectedCorner = null;
   zoneClosed = true; missionRegen();
 }
 /* corners are bigger, and easier to grab, after a touch (touchUi) */
@@ -2472,16 +2498,33 @@ function rulerEdgeCount() {
 }
 function updateRulerEdges() {
   var count = rulerEdgeCount();
-  $("ms-ruler").hidden = mode !== "zone" || !count;
-  $("ms-coast-distance").hidden = mode !== "zone";
+  var toggle = $("ms-ruler-toggle");
+  toggle.hidden = mode !== "zone" || !count;
+  if (toggle.hidden) {
+    toggle.setAttribute("aria-expanded", "false");
+    rulerEdge = -1;
+  }
+  $("ms-ruler").hidden = toggle.hidden || toggle.getAttribute("aria-expanded") !== "true";
   if (rulerEdge >= count) rulerEdge = -1;
   if (!count || mode !== "zone") lastEdgeTap = null;
   $("ms-ruler-clear").hidden = rulerEdge < 0;
+  $("ms-ruler-help").hidden = rulerEdge >= 0;
   var status = rulerEdge < 0 ? "" : "Edge " + (rulerEdge + 1) + "–" + ((rulerEdge + 1) % zone.length + 1) + " selected";
   if ($("ms-ruler-selection").textContent !== status) $("ms-ruler-selection").textContent = status;
 }
 function selectRulerEdge(i) {
   rulerEdge = i;
+  if (i >= 0) {
+    selectedCorner = null;
+    if ($("ms-standard").hidden) showWidthTab(false);
+    var sheet = window.mbesSheet && window.mbesSheet.state();
+    if (sheet && sheet.phone) {
+      if (sheet.tab !== "mission" || sheet.snap === "peek") window.mbesSheet.open("mission", "half");
+      if (sheet.missionView !== "planner") window.mbesSheet.missionView("planner");
+    } else if ($("mission").hidden) openTool("mission");
+    $("ms-ruler-toggle").setAttribute("aria-expanded", "true");
+  }
+  else $("ms-ruler-reading").textContent = "";
   lastEdgeTap = null;
   updateRulerEdges();
   requestUi();
@@ -2520,12 +2563,21 @@ function drawEdgeRuler(ctx, label) {
   label("Offset " + value, (point[0] + foot[0]) / 2, (point[1] + foot[1]) / 2 + 16, "center", "600 11px 'Geist Mono', monospace");
   ctx.restore();
 }
-$("ms-ruler-clear").addEventListener("click", function () { selectRulerEdge(-1); });
+$("ms-ruler-toggle").addEventListener("click", function () {
+  var open = this.getAttribute("aria-expanded") === "true";
+  this.setAttribute("aria-expanded", String(!open));
+  selectRulerEdge(-1);
+});
+$("ms-ruler-clear").addEventListener("click", function () {
+  selectRulerEdge(-1);
+  $("ms-ruler-toggle").focus();
+});
 $("ms-ruler-next").addEventListener("click", function () {
   var count = rulerEdgeCount();
   if (count) selectRulerEdge((rulerEdge + 1) % count);
 });
 function setMode(m) {
+  if (m !== "zone") selectedCorner = null;
   if (widthDraft && m !== "zone") endWidthEditor();
   /* View only reads: a running simulation carries on */
   if (simRunning && m !== "view") stopSim();
@@ -2558,14 +2610,16 @@ function renderDepthControls() {
   var patchList = $("ms-depth-patches");
   patchList.hidden = mode !== "zone" || !!widthDraft || !limitOn || !depthBand || depthBand.patches.length <= 1;
   if (highlightOn || limitOn) {
-    var patchCount = limitOn && depthBand ? depthBand.patches.length - 1 : 0;
-    var status = [];
-    if (!depthRange()) status.push("Enter a minimum depth of zero or more and a greater maximum depth.");
-    else if (highlightOn && depthRangeLayer) {
-      var hits = depthRangeLayer.count;
-      status.push(hits ? "Magenta marks " + hits.toLocaleString() + (hits === 1 ? " matching seabed cell" : " matching seabed cells") + " across the map." :
-        "No seabed cells on this map match the depth range.");
-    }
+    var range = depthRange(), patchCount = range && limitOn && depthBand ? depthBand.patches.length - 1 : 0;
+    var status = [], details = [], matches = range && highlightOn && depthRangeLayer;
+    $("ms-depth-swatch").hidden = !(matches && matches.count);
+    if (!range) status.push("Enter a minimum depth of zero or more and a greater maximum depth.");
+    else if (matches) {
+      var hits = matches.count;
+      status.push(hits ? hits.toLocaleString() + (hits === 1 ? " matching cell" : " matching cells") : "No matching cells on this map");
+      details.push("Magenta highlights matching seabed cells across the map.");
+    } else if (highlightOn) status.push(grid ? "Depth highlighting unavailable." : "Load a seabed grid to see matches.");
+    if (range && grid) details.push("Grid spacing ≈ " + Math.round(grid.step * 110570) + " m north–south.");
     if (patchCount) {
       var selected = 0;
       for (var id = 1; id <= patchCount; id++) {
@@ -2573,28 +2627,35 @@ function renderDepthControls() {
         if (included) selected++;
         if (button.getAttribute("aria-pressed") !== String(included)) button.setAttribute("aria-pressed", String(included));
       }
-      status.push(selected + " of " + patchCount + (patchCount === 1 ? " zone patch selected." : " zone patches selected."));
-      status.push(widthDraft ? "Return to Standard to select patches." : mode === "zone" ?
-        "Click or tap a zone patch to include or exclude it." : "Choose Zone to select survey patches.");
-      status.push("Transits may cross other depths.");
-    } else if (depthRange() && limitOn && mission && mission.err) {
+      status.push(selected + " of " + patchCount + (patchCount === 1 ? " patch selected" : " patches selected"));
+      var selectionHint = widthDraft ? "Close the width editor to select patches." : mode === "zone" ?
+        "Select patches on the map." : "Choose Zone to select patches.";
+      if (!selected) status.push(selectionHint);
+      else details.push(selectionHint);
+      details.push("Transits may cross other depths.");
+    } else if (range && limitOn && mission && mission.err) {
       status.push(mission.err);
     }
-    if (grid && depthRange()) status.push("Source grid spacing is about " + Math.round(grid.step * 110570) + " m north–south.");
-    var message = status.join(" ");
+    var tip = details.join(" "), tipText = $("ms-depth-details");
+    if (tipText.textContent !== tip) tipText.textContent = tip;
+    $("ms-depth-info").hidden = !tip;
+    var message = status.join(" · ");
     if ($("ms-depth-status").textContent !== message) $("ms-depth-status").textContent = message;
   }
 }
 function renderMission() {
+  cvUi.tabIndex = mode === "zone" && zone.length && !widthDraft ? 0 : -1;
   updateRulerEdges(); renderDepthControls();
   var body = $("ms-body"); body.hidden = !zonePlan(); $("ms-modehint").hidden = zonePlan();
   $("ms-hdg-wrap").hidden = $("ms-hdg").value !== "manual"; $("ms-space-wrap").hidden = $("ms-space").value !== "manual"; $("ms-cross-wrap").hidden = msSel !== "cross";
   $("ms-pattern").value = msSel;
   $("btn-zone-close").hidden = zoneClosed;
-  $("ms-hint").textContent = msHintText();
+  $("ms-zone-help").hidden = !zoneClosed;
+  updateZoneHint();
   var res = $("ms-res"), cmp = $("ms-cmp"); res.innerHTML = ""; cmp.innerHTML = "";
   $("ms-summary").hidden = !(zonePlan() && mission);
   var incomplete = !!(zonePlan() && mission && (mission.err || (mission.res && mission.res[msSel].err)));
+  $("ms-hint").classList.toggle("ms-attention", incomplete);
   $("btn-sim").disabled = incomplete;
   $("btn-inst").disabled = incomplete;
   if (!zonePlan() || !mission) { msWarnSync(null); return; }
@@ -2838,7 +2899,9 @@ function pinchStart() {
   cancelWidthDrag();
   var g = pinchGeom(); pinch = { d: g.d, z: view.z, anchor: fromScr(g.mx, g.my) };
   drag = null; lastEdgeTap = null; cvUi.classList.add("dragging");
+  if (zoneDrag >= 0 && !movedCorner) zoneDrag = -1;
   if (zoneDrag >= 0 || zoneEdgeDrag) finishZoneEdit();
+  selectedCorner = null; requestUi();
 }
 function pinchMove() {
   var g = pinchGeom(); view.z = clamp(pinch.z * g.d / pinch.d, zFit, MAX_ZOOM);
@@ -2866,9 +2929,16 @@ function tapAt(xy) {
   if (m[0] < 0 || m[1] < 0 || m[0] > MW || m[1] > MH) { flash("That point is outside the grid."); return; }
   if (mode === "zone") {
     if (widthDraft) { widthMapTap(xy); return; }
+    var hit = zoneHit(xy);
+    if (hit >= 0 && !(hit === 0 && !zoneClosed && zone.length >= 3) && !(depthBand && depthPatchBadgeAt(xy, depthBand))) {
+      selectedCorner = zone[hit]; requestUi(); return;
+    }
+    var clearedCorner = selectedCornerIndex() >= 0;
+    selectedCorner = null;
     if (zoneClosed) {
       var patch = depthPatchAtScreen(xy);
       if (patch) toggleDepthPatch(patch);
+      else if (clearedCorner) requestUi();
       else flash("The zone is closed. Drag an edge to resize it, or press Clear zone.");
       return;
     }
@@ -2926,16 +2996,22 @@ cvUi.addEventListener("pointerdown", function (e) {
   if (widthDraft && !simRunning && startWidthDrag(localXY(e))) return;
   if (mode === "zone" && !simRunning && !widthDraft) {
     var xy = localXY(e);
+    var wasSelected = selectedCornerIndex() >= 0;
+    selectedCorner = null;
+    if (wasSelected) requestUi();
     // The visible patch badge is above the zone handles, including at low zoom.
     if (!depthBand || !depthPatchBadgeAt(xy, depthBand)) {
       var zi = zoneHit(xy);
-      if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) { lastEdgeTap = null; zoneDrag = zi; return; }
+      if (zi >= 0 && !(zi === 0 && !zoneClosed && zone.length >= 3)) {
+        lastEdgeTap = null; zoneDrag = zi; selectedCorner = zone[zi]; cornerPress = xy; movedCorner = false;
+        requestUi(); return;
+      }
       if (zi < 0) edge = zoneEdgeAt(xy);
       if (zoneClosed && edge >= 0) { startZoneEdge(edge, xy); return; }
     }
   }
   if (edge < 0) lastEdgeTap = null;
-  drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, edge: edge };
+  drag = { x: e.clientX, y: e.clientY, cx: view.cx, cy: view.cy, moved: false, edge: edge, clearedCorner: wasSelected };
 });
 cvUi.addEventListener("pointermove", function (e) {
   if (!grid) return;
@@ -2945,7 +3021,15 @@ cvUi.addEventListener("pointermove", function (e) {
   }
   if (widthDraft && widthDraft.drag) { moveWidthDrag(localXY(e)); return; }
   if (zoneEdgeDrag) { moveZoneEdge(localXY(e)); return; }
-  if (zoneDrag >= 0) { var zxy = localXY(e), zm = fromScr(zxy[0], zxy[1]); zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH); var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag]; zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1]; requestUi(); return; }
+  if (zoneDrag >= 0) {
+    var zxy = localXY(e);
+    if (!movedCorner && Math.hypot(zxy[0] - cornerPress[0], zxy[1] - cornerPress[1]) < 4) return;
+    var zm = fromScr(zxy[0], zxy[1]);
+    zm[0] = clamp(zm[0], 0, MW); zm[1] = clamp(zm[1], 0, MH);
+    var zg = unmp(zm[0], zm[1]), zz = zone[zoneDrag];
+    zz.mx = zm[0]; zz.my = zm[1]; zz.lon = zg[0]; zz.lat = zg[1];
+    movedCorner = true; requestUi(); return;
+  }
   if (drag) {
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) > 4) { drag.moved = true; cvUi.classList.add("dragging"); if (viewPin) { viewPin = null; requestUi(); } }
@@ -2971,13 +3055,25 @@ cvUi.addEventListener("pointerup", function (e) {
     recordEdgeTap(e, zoneEdgeDrag.edge);
     zoneEdgeDrag = null; requestUi(); return;
   }
+  if (zoneDrag >= 0 && !movedCorner) { zoneDrag = -1; requestUi(); return; }
   if (zoneDrag >= 0 || zoneEdgeDrag) { lastEdgeTap = null; finishZoneEdit(); return; }
   var d = drag; drag = null; cvUi.classList.remove("dragging");
   if (!d || d.moved) { lastEdgeTap = null; return; }
   if (d.edge >= 0) { recordEdgeTap(e, d.edge); return; }
-  tapAt(localXY(e));
+  var xy = localXY(e);
+  if (!(d.clearedCorner && zoneClosed && !depthPatchAtScreen(xy))) tapAt(xy);
+});
+cvUi.addEventListener("keydown", function (e) {
+  if (mode !== "zone" || widthDraft || simRunning || !zone.length) return;
+  var i = selectedCornerIndex();
+  if (e.key === "Escape") selectedCorner = null;
+  else if (e.key === "ArrowRight") selectedCorner = zone[(i + 1) % zone.length];
+  else if (e.key === "ArrowLeft") selectedCorner = zone[(i < 0 ? zone.length - 1 : i - 1 + zone.length) % zone.length];
+  else return;
+  e.preventDefault(); requestUi();
 });
 cvUi.addEventListener("pointercancel", function (e) {
+  selectedCorner = null; requestUi();
   cancelWidthDrag();
   lastEdgeTap = null;
   touchUp(e);

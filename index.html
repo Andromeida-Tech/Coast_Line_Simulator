@@ -189,7 +189,9 @@
   <div id="map-wrap">
     <canvas id="cv-base" class="layer"></canvas>
     <canvas id="cv-cov"  class="layer"></canvas>
-    <canvas id="cv-ui"   class="layer"></canvas>
+    <canvas id="cv-ui" class="layer" aria-label="Survey map" aria-describedby="ms-corner-keys"></canvas>
+    <span id="ms-corner-keys" hidden>In Zone mode, use the left and right arrows to select a corner and read its coast distance. Escape clears the selection.</span>
+    <span id="ms-corner-reading" role="status" aria-atomic="true"></span>
 
     <!-- Mission summary floating card -->
     <div id="ms-summary" class="card" hidden>
@@ -259,17 +261,24 @@
               <div class="ctrl"><label for="ms-depth-min">Min depth (m)</label><input id="ms-depth-min" type="number" min="0" step="any" value="30"></div>
               <div class="ctrl"><label for="ms-depth-max">Max depth (m)</label><input id="ms-depth-max" type="number" min="0" step="any" value="40"></div>
             </div>
-            <p id="ms-depth-status" class="hint" role="status"></p>
+            <div class="ms-depth-result">
+              <span id="ms-depth-swatch" hidden aria-hidden="true"></span>
+              <span id="ms-depth-status" class="hint" role="status"></span>
+              <button type="button" class="info" id="ms-depth-info" aria-label="About the depth highlights" aria-expanded="false" hidden>i<span id="ms-depth-details" class="info-text" hidden></span></button>
+            </div>
             <div id="ms-depth-patches" role="group" aria-label="Survey depth patches" hidden></div>
           </div>
         </div>
         <p class="hint" id="ms-modehint">Set <b>Map click</b> to <b>Zone</b> to plan a survey area with a line pattern.</p>
         <div id="ms-body" hidden>
           <div id="ms-standard" role="tabpanel" aria-labelledby="ms-tab-standard">
-          <p class="hint" id="ms-hint"></p>
-          <p class="hint" id="ms-coast-distance">Move the pointer or crosshair to measure coast distance.</p>
+          <div class="ms-zone-tools">
+            <span class="hint" id="ms-hint" role="status"></span>
+            <button type="button" class="info" id="ms-zone-help" hidden aria-label="How to edit the zone" aria-expanded="false">i<span class="info-text" hidden>In Zone mode, drag a corner to reshape the zone or drag an edge to move that side.</span></button>
+            <button type="button" class="btn" id="ms-ruler-toggle" hidden aria-controls="ms-ruler" aria-expanded="false">Ruler</button>
+          </div>
           <div class="ctrl" id="ms-ruler" role="group" aria-label="Edge ruler" hidden>
-            <p class="hint">Double-click or double-tap an edge to measure from it.</p>
+            <p class="hint" id="ms-ruler-help">Double-click or double-tap an edge to measure from it.</p>
             <div class="row">
               <span id="ms-ruler-selection" class="hint" role="status"></span>
               <button id="ms-ruler-next" class="btn" type="button">Select next edge</button>
