@@ -306,17 +306,18 @@
           </div>
           </div>
           <div id="ms-advanced" role="tabpanel" aria-labelledby="ms-tab-advanced" hidden>
-            <h3>Survey run limits</h3>
-            <p class="hint" id="ms-limit-help">A run is one continuous survey pass. Leave either limit blank for no limit.</p>
+            <h3>Survey sections</h3>
             <div class="ctrl">
-              <label for="ms-max-run-length">Max transect length (m)</label>
+              <label for="ms-max-run-length">Tether length (m) <button type="button" class="info" aria-label="About tether reach" aria-expanded="false">i<span class="info-text" hidden>The boat is directly above the ROV at the start of each section. The planner checks the straight-line distance from that position to the ROV, including its depth, along survey lines, turns and transits.</span></button></label>
               <input type="number" id="ms-max-run-length" min="0" step="any" inputmode="decimal" placeholder="No limit" aria-describedby="ms-limit-help ms-limit-error">
             </div>
             <div class="ctrl">
-              <label for="ms-max-run-count">Max transects per mission</label>
+              <label for="ms-max-run-count">Max transects per section</label>
               <input type="number" id="ms-max-run-count" min="1" step="1" inputmode="numeric" placeholder="No limit" aria-describedby="ms-limit-help ms-limit-error">
             </div>
+            <p class="hint" id="ms-limit-help">Leave either limit blank for no limit. The ROV continues through all sections automatically.</p>
             <p class="err" id="ms-limit-error" role="status" hidden></p>
+            <p class="hint" id="ms-section-feedback" role="status" hidden></p>
             <button type="button" class="btn" id="ms-adv-begin" aria-controls="ms-width-editor">Set zone width from one side</button>
             <div id="ms-width-editor" hidden>
               <h3 id="ms-width-heading" tabindex="-1">Set zone width from one side</h3>
@@ -430,6 +431,7 @@
     <div id="sim-edge" hidden aria-hidden="true"><i></i></div>
     <div id="sim-chip" hidden role="status">
       <div class="sc-row">
+        <span id="sim-section" hidden></span>
         <span class="sc-pct">0%</span><span class="sc-left"></span>
         <button type="button" class="sc-stop" id="sim-chip-stop" title="Stop the simulation" aria-label="Stop the simulation"><svg viewBox="0 0 10 10"><rect x="1" y="1" width="8" height="8" rx="1.5" fill="currentColor"/></svg></button>
       </div>
@@ -688,6 +690,7 @@
 <script src="js/fixed-width.js"></script>
 <script src="js/fixed-width-overlay.js"></script>
 <script src="js/depth-range-map.js"></script>
+<script src="js/tether-sections.js"></script>
 <script src="js/app.js"></script>
 <script src="js/mobile-map.js"></script>
 <script src="js/mobile-sheet.js"></script>

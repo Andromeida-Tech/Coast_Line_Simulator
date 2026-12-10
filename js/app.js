@@ -312,7 +312,7 @@ function posAt(s, segment) {
   }
   var t = clamp((s - g.cum) / g.len, 0, 1);
   var lon = g.lon1 + (g.lon2 - g.lon1) * t, lat = g.lat1 + (g.lat2 - g.lat1) * t, m = mp(lon, lat);
-  return { lon: lon, lat: lat, mx: m[0], my: m[1], ux: g.fe, uy: -g.fn, nE: g.fn, nN: -g.fe, transit: g.transit };
+  return { lon: lon, lat: lat, mx: m[0], my: m[1], ux: g.fe, uy: -g.fn, nE: g.fn, nN: -g.fe, transit: g.transit, section: g.section };
 }
 function recolor() {
   if (!route) { updateCbar(); return; }
@@ -330,20 +330,29 @@ function computeHeat() {
   ["depth", "alt"].forEach(function (k) { if (lo[k] > hi[k]) { lo[k] = 0; hi[k] = 1; } if (hi[k] - lo[k] < 1) hi[k] = lo[k] + 1; });
   route.hr = { lo: lo, hi: hi };
 }
-function buildRoute() {
+function buildRoute(plannedPath) {
   route = null; nDone = 0; curS = 0;
   if (grid && waypoints.length >= 2) {
-    var segs = [], cum = 0, i;
+    var sections = plannedPath && plannedPath.plan.sections;
+    var segs = [], cum = 0, i, section = 0;
     for (i = 0; i < waypoints.length - 1; i++) {
+      if (sections && section + 1 < sections.length && i === sections[section + 1].start) section++;
       var a = waypoints[i], b = waypoints[i + 1];
       var kx = 111320 * Math.cos((a.lat + b.lat) / 2 * Math.PI / 180), ky = 110570;
-      var e = (b.lon - a.lon) * kx, nn = (b.lat - a.lat) * ky, len = Math.sqrt(e * e + nn * nn);
+      var e = (b.lon - a.lon) * kx, nn = (b.lat - a.lat) * ky;
+      if (plannedPath) {
+        e = plannedPath.pts[i + 1].x - plannedPath.pts[i].x;
+        nn = plannedPath.pts[i + 1].y - plannedPath.pts[i].y;
+      }
+      var len = Math.hypot(e, nn);
       if (len < (b.generatedRun ? 1e-8 : b.transit ? 0.001 : 1)) continue;
-      segs.push({ lon1: a.lon, lat1: a.lat, lon2: b.lon, lat2: b.lat, len: len, cum: cum, fe: e / len, fn: nn / len, transit: !!b.transit }); cum += len;
+      segs.push({ lon1: a.lon, lat1: a.lat, lon2: b.lon, lat2: b.lat, len: len, cum: cum, fe: e / len, fn: nn / len, transit: !!b.transit, section: section }); cum += len;
     }
     if (segs.length) {
       var total = cum, step = Math.max(5, total / MAX_SAMPLES), vd = vehicleDepth(), speed = vehicleSpeed();
       route = { segs: segs, total: total, n: 0, samples: [], cumArea: [0], okLen: 0, belowLen: 0, rangeLen: 0, transitLen: 0, maxSeabed: 0 };
+      route.sectionCount = sections ? sections.length : 1;
+      if (plannedPath) route.duration = msRouteSchedule(segs, speed, mission.turnRate);
       // End samples at leg boundaries so a footprint never bridges a turn or a transit.
       segs.forEach(function (g) {
         var count = Math.ceil(g.len / step), p0 = posAt(g.cum, g);
@@ -365,6 +374,7 @@ function buildRoute() {
       computeHeat(); recolor();
     }
   }
+  if (!simRunning) setSimBtn(false);
   if (!route) updateCbar();
   refreshAll();
 }
@@ -571,10 +581,19 @@ function drawUi() {
     if (zoneClosed && zonePlan() && depthBand) drawDepthPatchBadges(c, depthBand);
     if (zoneClosed && zonePlan() && mission && mission.res) {
       var selected = mission.res[msSel];
-      if (selected.err && selected.batch) {
-        drawIncompleteSurvey(c, selected.batch.path, mission.F, ht);
-      } else if (selected.err && selected.path && selected.path.gaps && selected.path.gaps.length) {
+      if (selected.err && selected.path && selected.path.gaps && selected.path.gaps.length) {
         drawIncompleteSurvey(c, selected.path, mission.F, ht);
+      } else if (selected.batch && selected.batch.preview) {
+        var section = selected.batch.plan.sections[selected.batch.index];
+        c.save();
+        c.lineWidth = 3;
+        c.strokeStyle = isDark() ? "#45efd4" : "#006b68";
+        for (var j = section.start + 1; j <= section.end; j++) {
+          var a = waypoints[j - 1], b = waypoints[j], from = toScr(a.mx, a.my), to = toScr(b.mx, b.my);
+          c.setLineDash(b.transit ? [3, 4] : []);
+          c.beginPath(); c.moveTo(from[0], from[1]); c.lineTo(to[0], to[1]); c.stroke();
+        }
+        c.restore();
       }
     }
   }
@@ -1365,14 +1384,17 @@ function updateCbar() {
 }
 function updateRouteStats() {
   if (!route) { ["st-track", "st-time", "st-area", "st-usable"].forEach(function (id) { $(id).textContent = "—"; $(id).className = "stat-val"; }); $("st-area-lab").textContent = "Swept area"; return; }
-  $("st-track").textContent = fmtDist(route.total); $("st-time").textContent = fmtTime(route.total / vehicleSpeed());
+  $("st-track").textContent = fmtDist(route.total); $("st-time").textContent = fmtTime(route.duration || route.total / vehicleSpeed());
   $("st-area").textContent = fmtArea(route.cumArea[nDone > 0 ? nDone : route.n]); $("st-area-lab").textContent = nDone > 0 ? "Swept area (so far)" : "Swept area (plan)";
   var pct = route.okLen / route.total * 100, u = $("st-usable"); u.textContent = pct.toFixed(0) + "%";
   u.className = "stat-val" + (pct < 99.5 ? (pct < 50 ? " danger" : " warn") : ""); u.title = "Below seabed: " + fmtDist(route.belowLen) + " · out of range: " + fmtDist(route.rangeLen);
   if (route.transitLen) u.title += " · sonar off during transit: " + fmtDist(route.transitLen);
 }
 /* play / stop: one round button; the icon swaps through aria-pressed (CSS) */
-function setSimBtn(on) { $("btn-sim").setAttribute("aria-pressed", String(on)); $("sim-label").textContent = on ? "Stop" : "Simulate"; }
+function setSimBtn(on) {
+  $("btn-sim").setAttribute("aria-pressed", String(on));
+  $("sim-label").textContent = on ? "Stop" : route && route.sectionCount > 1 ? "Simulate whole survey" : "Simulate";
+}
 
 /* Waypoints: the count sits in the transport strip; clicking it opens a small
    sub-card with each point's position, seabed depth there and leg length. */
@@ -1426,7 +1448,7 @@ var ZONE_MSG_TOUCH = "<b>Tap</b> to place the corners of the survey zone (3 or m
 function msHintText() {
   if (zoneClosed) {
     var result = mission && mission.res && mission.res[msSel], status = "Zone ready";
-    if (mission && (mission.err || (result && result.err))) status = result && result.batch ? "Mission split required" : "Mission incomplete";
+    if (mission && (mission.err || (result && result.err))) status = "Mission incomplete";
     return status + " · " + zone.length + " corners";
   }
   var t = noHover();
@@ -1832,8 +1854,17 @@ function msSweepBlocks(ls, limit) {
     lo = Math.min(lo, seg[0] + inset); hi = Math.max(hi, seg[1] - inset);
     longest = Math.max(longest, seg[1] - seg[0] - 2 * inset);
   }); });
-  if (longest <= limit) return [ls];
-  var blockCount = Math.ceil((hi - lo) / limit);
+  // Reserve the lateral step to the next parallel line as well as the
+  // along-track sweep. This avoids creating slivers at the end of each
+  // transect when a fresh boat anchor is one lane to the side.
+  var lateral = ls.lines.length > 1 ? Math.abs(ls.lines[1].v - ls.lines[0].v) : 0;
+  var span = lateral < limit ? limit * Math.sqrt(1 - (lateral / limit) * (lateral / limit)) : limit;
+  if (longest <= span) return [ls];
+  // Odd-lane blocks finish on alternating sides. At every second seam the
+  // next section must be able to travel one block width to its first lane
+  // and survey one more width, all from the previous endpoint.
+  if (ls.lines.length > 1 && ls.lines.length % 2 && hi - lo > 2 * span) span /= 2;
+  var blockCount = Math.ceil((hi - lo) / span);
   if (longest / limit > 3000 || !Number.isSafeInteger(blockCount)) return null;
   var width = (hi - lo) / blockCount, blocks = new Map(), pieces = 0;
   for (var line of ls.lines) {
@@ -1854,31 +1885,33 @@ function msSweepBlocks(ls, limit) {
   }
   return Array.from(blocks.keys()).sort(function (a, b) { return a - b; }).map(function (i) { return blocks.get(i); });
 }
-function sweepSet(ls, add, router, lastPt, started) {
+function sweepSet(ls, add, router, lastPt, started, entryDirection) {
   var nodes = [], byK = {}, count = 0;
   ls.lines.forEach(function (L) { L.segs.forEach(function (s) { var a = s[0], b = s[1]; if (!ls.trimmed && b - a > 6) { a += 1; b -= 1; } var nd = { L: L, a: a, b: b, prev: [], next: [] }; nodes.push(nd); (byK[L.k] = byK[L.k] || []).push(nd); }); });
   nodes.forEach(function (nd) { var nx = byK[nd.L.k + 1]; if (nx) nx.forEach(function (m) { if (nd.a < m.b - 1 && m.a < nd.b - 1) { nd.next.push(m); m.prev.push(nd); } }); });
   var chains = [];
   nodes.forEach(function (nd) { if (nd.prev.length === 1 && nd.prev[0].next.length === 1) return; var ch = [nd], c = nd; while (c.next.length === 1 && c.next[0].prev.length === 1) { c = c.next[0]; ch.push(c); } chains.push(ch); });
   function xy(u, v) { return [u * ls.dx - v * ls.dy, u * ls.dy + v * ls.dx]; }
-  var cur = lastPt;
+  var cur = lastPt, lastDirection;
   while (chains.length) {
     var best = null;
     chains.forEach(function (ch, ci) { [false, true].forEach(function (rev) { [0, 1].forEach(function (side) {
+      if (entryDirection && (side ? -1 : 1) !== entryDirection) return;
       var nd = rev ? ch[ch.length - 1] : ch[0], pt = xy(side ? nd.b : nd.a, nd.L.v), d = Math.hypot(pt[0] - cur[0], pt[1] - cur[1]);
       // Enter a neighboring lane when possible instead of immediately
       // continuing the same survey line through a block boundary.
-      if (ls.trimmed && started() && ch.length > 1 && d < 1e-7) return;
+      if (!entryDirection && ls.trimmed && started() && ch.length > 1 && d < 1e-7) return;
       if (!best || d < best.d) best = { d: d, ci: ci, rev: rev, side: side };
     }); }); });
     var ch = chains.splice(best.ci, 1)[0], order = best.rev ? ch.slice().reverse() : ch, dir = best.side ? -1 : 1;
     order.forEach(function (nd) {
       var from = xy(dir > 0 ? nd.a : nd.b, nd.L.v), to = xy(dir > 0 ? nd.b : nd.a, nd.L.v);
       router.connect(started() ? cur : null, from, add);
-      add(to[0], to[1], "line"); cur = to; dir = -dir; count++;
+      add(to[0], to[1], "line"); cur = to; lastDirection = dir; dir = -dir; count++;
     });
+    entryDirection = null;
   }
-  return { n: count, last: cur };
+  return { n: count, last: cur, lastDirection: lastDirection };
 }
 /* Follow a closed loop (a spiral ring, the zone outline) over free water:
    its free pieces in order, with routed moves between them. */
@@ -1893,12 +1926,21 @@ function msLoop(R, s0, O, router, add, minLen, previous) {
   return { pieces: pieces.length, cut: pieces.length !== 1, last: last };
 }
 function msPath(pat, P, th, sp, crossMul, O, limits) {
-  var maxLength = limits && limits.maxLength;
-  var path = msPatternPath(pat, P, th, sp, crossMul, O, maxLength);
-  if (maxLength && !path.err) msBoundSurveyLength(path, maxLength);
+  limits = limits || {};
+  var reach = Infinity;
+  if (limits.tetherLength != null) {
+    var length = limits.tetherLength, depth = limits.vehicleDepth;
+    if (!Number.isFinite(depth) || depth < 0 || !Number.isFinite(length) || length <= depth) {
+      return { pts: [], err: "The tether must be longer than the vehicle depth to leave any horizontal survey reach." };
+    }
+    var ratio = depth / length;
+    reach = length * Math.sqrt((1 - ratio) * (1 + ratio));
+  }
+  var path = msPatternPath(pat, P, th, sp, crossMul, O, reach);
+  if (!path.err) path.plan = msRunPlan(path, limits.maxRuns, reach);
   return path;
 }
-function msPatternPath(pat, P, th, sp, crossMul, O, maxLength) {
+function msPatternPath(pat, P, th, sp, crossMul, O, reach) {
   var pts = [], info = { passes: 0, nMain: 0, nCross: 0, err: "", note: "", cut: 0 };
   var loopIndex = pat === "perim" ? 0 : null, crossLine = false;
   function add(x, y, k) {
@@ -1944,11 +1986,19 @@ function msPatternPath(pat, P, th, sp, crossMul, O, maxLength) {
   info.cut += msSplitLines(ls, O, minLen);
   if (!ls.lines.length) { info.err = O.band ? "No survey line fits the selected depth patches. Adjust line spacing, heading or depth limits." : "Every survey line runs over land or shallow water."; return info; }
   function surveyBlocks(lines, from) {
-    var blocks = msSweepBlocks(lines, maxLength), result = { n: 0, last: from };
-    if (!blocks) { info.err = "This run length would generate over 3,000 survey segments in one direction. Increase the length or reduce the zone."; return result; }
+    var blocks = msSweepBlocks(lines, reach), result = { n: 0, last: from };
+    if (!blocks) { info.err = "This tether reach would generate over 3,000 survey segments in one direction. Increase the tether length or reduce the zone."; return result; }
+    // Keep the zigzag through adjoining regular blocks. Even-lane blocks
+    // start at their far side so that they finish beside the next block.
+    // Clipped or disconnected blocks retain their obstacle-aware ordering.
+    var regular = blocks.length > 1 && lines.lines.length > 1 && blocks.every(function (block) {
+      return block.lines.length === lines.lines.length && block.lines.every(function (row) { return row.segs.length === 1; });
+    });
+    var entryDirection = regular ? (lines.lines.length % 2 ? 1 : -1) : null;
     blocks.forEach(function (block) {
-      var part = sweepSet(block, add, router, result.last, started);
+      var part = sweepSet(block, add, router, result.last, started, entryDirection);
       result.n += part.n; result.last = part.last;
+      if (regular) entryDirection = -part.lastDirection;
     });
     return result;
   }
@@ -1961,74 +2011,6 @@ function msPatternPath(pat, P, th, sp, crossMul, O, maxLength) {
     else { info.cut += msSplitLines(lc, O, minLen); info.nCross = lc.lines.length ? surveyBlocks(lc, r1.last).n : 0; }
   }
   info.passes = info.nMain + info.nCross; checkConnections(); return info;
-}
-/* Measure only uninterrupted survey travel. Adjacent collinear pieces
-   separated by a zero-distance link are still a single run. */
-function msRunPlan(path, maxRuns) {
-  var runs = [], sorties = [], current = null, newMission = false, longest = 0;
-  var pts = path.pts || [];
-  for (var i = 1; i < pts.length; i++) {
-    var a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (a.stopAfter) { current = null; newMission = true; }
-    if (b.k === "gap") { current = null; continue; }
-    if (len <= 1e-8) continue;
-    if (b.k !== "line") { current = null; continue; }
-    if (!current) {
-      current = { start: i - 1, end: i, length: 0, newMission: newMission, cross: !!b.cross, loop: b.loop };
-      runs.push(current); newMission = false;
-    }
-    current.end = i; current.length += len; longest = Math.max(longest, current.length);
-  }
-  runs.forEach(function (run, index) {
-    var sortie = sorties[sorties.length - 1];
-    if (!sortie || run.newMission || (maxRuns && index - sortie.first >= maxRuns)) {
-      sorties.push({ first: index, last: index });
-    } else sortie.last = index;
-  });
-  return { runs: runs, longest: longest, sorties: sorties };
-}
-/* A loop (or an isolated long line) may have no real transit at which to
-   interrupt it. Keep the whole track and mark the end of a separate mission
-   at each arc boundary; the caller requires acceptance before simulation. */
-function msBoundSurveyLength(path, limit) {
-  var runs = msRunPlan(path).runs, original = path.pts, pts = [], cursor = 0, extra = 0;
-  for (var run of runs) {
-    if (run.length <= limit + 1e-8) continue;
-    var count = Math.ceil((run.length - 1e-8) / limit);
-    extra += count - 1;
-    if (extra > 3000) { path.err = "This run length would require over 3,000 mission breaks. Increase the length or reduce the zone."; return; }
-    var width = run.length / count, traveled = 0, seam = 1;
-    while (cursor <= run.start) pts.push(original[cursor++]);
-    for (; cursor <= run.end; cursor++) {
-      var a = original[cursor - 1], b = original[cursor], len = Math.hypot(b.x - a.x, b.y - a.y), end = traveled + len;
-      var endpoint = b;
-      while (seam < count && seam * width <= end + 1e-8) {
-        var offset = seam++ * width - traveled;
-        if (Math.abs(offset - len) <= 1e-8) endpoint = Object.assign({}, b, { stopAfter: true });
-        else {
-          var t = offset / len;
-          pts.push(Object.assign({}, b, {x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, stopAfter: true}));
-        }
-      }
-      pts.push(endpoint); traveled = end;
-    }
-  }
-  if (!extra) return;
-  while (cursor < original.length) pts.push(original[cursor++]);
-  path.pts = pts;
-}
-function msSortiePath(path, plan, index) {
-  var group = plan.sorties[index], runs = plan.runs.slice(group.first, group.last + 1);
-  var pts = path.pts.slice(runs[0].start, runs[runs.length - 1].end + 1);
-  pts[0] = { x: pts[0].x, y: pts[0].y, k: "start" };
-  var loops = new Set(), main = 0, cross = 0;
-  runs.forEach(function (run) {
-    if (run.loop !== undefined) loops.add(run.loop);
-    else if (run.cross) cross++;
-    else main++;
-  });
-  main += loops.size;
-  return Object.assign({}, path, { pts: pts, passes: main + cross, nMain: main, nCross: cross });
 }
 function drawIncompleteSurvey(ctx, path, frame, label) {
   function screen(p) {
@@ -2093,12 +2075,38 @@ function msRaster(P, r) {
   }
   return { r: r, W: W, H: H, x0: x0, y0: y0, mask: mask, n: n };
 }
+function msTurnDegrees(previous, heading) {
+  if (previous == null) return 0;
+  var delta = Math.abs(((heading - previous + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
+  return delta > 10 * D2R ? delta / D2R : 0;
+}
+function msRouteSchedule(segments, speed, turnRate) {
+  var time = 0, previous = null;
+  segments.forEach(function (leg) {
+    var heading = Math.atan2(leg.fe, leg.fn);
+    leg.moveAt = time + msTurnDegrees(previous, heading) / turnRate;
+    leg.finishAt = leg.moveAt + leg.len / speed;
+    time = leg.finishAt; previous = heading;
+  });
+  return time;
+}
+function msPlaybackDistance(segments, elapsed) {
+  var lo = 0, hi = segments.length - 1;
+  while (lo < hi) {
+    var mid = (lo + hi) >>> 1;
+    if (segments[mid].finishAt <= elapsed) lo = mid + 1; else hi = mid;
+  }
+  var leg = segments[lo];
+  var fraction = clamp((elapsed - leg.moveAt) / (leg.finishAt - leg.moveAt), 0, 1);
+  return leg.cum + leg.len * fraction;
+}
 function msMetrics(path, F, M) {
-  var pts = path.pts, R = M.R, r = R.r, cov = new Uint8Array(R.W * R.H), lineLen = 0, linkLen = 0, gross = 0, turnDeg = 0, corners = 0, prevH = null, ds = 0.7 * r;
+  var pts = path.pts, R = M.R, r = R.r, cov = new Uint8Array(R.W * R.H), lineLen = 0, linkLen = 0, gross = 0, turnDeg = 0, corners = 0, prevH = path.entryHeading, ds = 0.7 * r;
   for (var i = 1; i < pts.length; i++) {
     var a = pts[i - 1], b = pts[i], dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy); if (L < 1e-8) continue;
     var hd = Math.atan2(dx, dy);
-    if (prevH !== null) { var dh = Math.abs(((hd - prevH + 3 * Math.PI) % (2 * Math.PI)) - Math.PI); if (dh > 10 * D2R) { turnDeg += dh / D2R; corners++; } }
+    var turn = msTurnDegrees(prevH, hd);
+    if (turn) { turnDeg += turn; corners++; }
     prevH = hd; if (b.k === "line") lineLen += L; else linkLen += L;
     if (M.linksAreTransit && b.k !== "line") continue;
     var ux = dx / L, uy = dy / L, nx = -uy, ny = ux, ns = Math.max(1, Math.ceil(L / ds)), sl = L / ns;
@@ -2118,48 +2126,56 @@ function msMetrics(path, F, M) {
 }
 function msRunLimits() {
   var length = $("ms-max-run-length"), count = $("ms-max-run-count");
-  var maxLength = length.value === "" ? null : length.valueAsNumber;
+  var tetherLength = length.value === "" ? null : length.valueAsNumber;
   var maxRuns = count.value === "" ? null : count.valueAsNumber;
-  var invalidLength = length.validity.badInput || (maxLength !== null && !(Number.isFinite(maxLength) && maxLength > 0));
+  var invalidLength = length.validity.badInput || (tetherLength !== null && !(Number.isFinite(tetherLength) && tetherLength > 0));
   var invalidCount = count.validity.badInput || (maxRuns !== null && !(Number.isSafeInteger(maxRuns) && maxRuns >= 1));
   length.setAttribute("aria-invalid", String(invalidLength));
   count.setAttribute("aria-invalid", String(invalidCount));
   var errors = [];
-  if (invalidLength) errors.push("Enter a transect length greater than zero metres.");
+  if (invalidLength) errors.push("Enter a tether length greater than zero metres.");
   if (invalidCount) errors.push("Enter a whole number of transects greater than zero.");
   var error = errors.join(" "), status = $("ms-limit-error");
   status.hidden = !error;
   if (status.textContent !== error) status.textContent = error;
-  return { maxLength: maxLength, maxRuns: maxRuns, error: error };
+  return { tetherLength: tetherLength, maxRuns: maxRuns, error: error };
 }
-function msPatternResult(path, frame, metrics, limits) {
+function msPatternResult(path, frame, metrics) {
   if (path.err) return { err: path.err, path: path };
-  var plan = msRunPlan(path, limits.maxRuns);
-  if (plan.sorties.length > 1) {
-    return {
-      err: "The full pattern needs " + plan.runs.length + " survey runs across " + plan.sorties.length + " missions with these limits.",
-      batch: { path: path, plan: plan, metrics: metrics, index: -1 }
-    };
-  }
+  var plan = path.plan;
   var result = msMetrics(path, frame, metrics);
+  if (plan.sections.length > 1) result.batch = { plan: plan, metrics: metrics, index: -1, preview: null };
   result.cut = path.cut;
   result.runCount = plan.runs.length;
   result.longestRun = plan.longest;
   return result;
 }
 function msSelectMissionPart(index) {
-  var batch = mission && mission.res && mission.res[msSel].batch;
-  if (!batch || index < 0 || index >= batch.plan.sorties.length) return;
-  var part = msSortiePath(batch.path, batch.plan, index);
-  var result = msMetrics(part, mission.F, batch.metrics);
-  var group = batch.plan.sorties[index];
-  result.runCount = group.last - group.first + 1;
-  result.longestRun = 0;
-  for (var i = group.first; i <= group.last; i++) result.longestRun = Math.max(result.longestRun, batch.plan.runs[i].length);
-  result.batch = batch;
+  var result = mission && mission.res && mission.res[msSel], batch = result && result.batch;
+  if (!batch || simRunning || index < -1 || index >= batch.plan.sections.length) return;
   batch.index = index;
-  mission.res[msSel] = result;
-  missionApply();
+  batch.preview = null;
+  if (index >= 0) {
+    var group = batch.plan.sections[index], part = msSortiePath(result.path, batch.plan, index);
+    // The incoming turn belongs to the section that makes the connecting move.
+    for (var j = group.start; j > 0; j--) {
+      var a = result.path.pts[j - 1], b = result.path.pts[j];
+      if (Math.hypot(b.x - a.x, b.y - a.y) < 1e-8) continue;
+      part.entryHeading = Math.atan2(b.x - a.x, b.y - a.y);
+      break;
+    }
+    var preview = msMetrics(part, mission.F, batch.metrics);
+    preview.runCount = group.last - group.first + 1;
+    preview.longestRun = 0;
+    for (var i = group.first; i <= group.last; i++) preview.longestRun = Math.max(preview.longestRun, batch.plan.runs[i].length);
+    batch.preview = preview;
+  }
+  renderMission();
+  requestUi();
+}
+function clearSectionPreview() {
+  var result = mission && mission.res && mission.res[msSel];
+  if (result && result.batch && result.batch.preview) msSelectMissionPart(-1);
 }
 function missionRegen() {
   clearTimeout(msTimer); msStale = false;
@@ -2194,12 +2210,15 @@ function missionRegen() {
   var O = msObstacles(F, P, vd, Math.max(r, spacing / 4));
   O.band = depthBand;
   if (O.blockedArea > 0) warn.push("The zone contains " + fmtArea(O.blockedArea) + " of land or water shallower than " + (vd + MS_CLEAR) + " m (vehicle depth + " + MS_CLEAR + " m). Survey lines stop there. The planner looks for detours through deeper water.");
-  M.linksAreTransit = !!(depthBand || runLimits.maxLength || runLimits.maxRuns);
+  runLimits.vehicleDepth = vd;
+  M.linksAreTransit = !!(depthBand || runLimits.tetherLength || runLimits.maxRuns);
   Object.keys(PAT).forEach(function (k) {
-    res[k] = msPatternResult(msPath(k, P, th, spacing, crossMul, O, runLimits), F, M, runLimits);
+    res[k] = msPatternResult(msPath(k, P, th, spacing, crossMul, O, runLimits), F, M);
   });
   mission = { F: F, P: P, A: A, targetArea: M.R.n * r * r, band: depthBand, vd: vd, speed: speed, samp: samp, spacing: spacing, theta: th, ov: ov, basis: basis, refSw: refSw, res: res, warn: warn, r: r, blocked: O.blockedArea };
   mission.linksAreTransit = M.linksAreTransit;
+  mission.hasSectionLimits = !!(runLimits.tetherLength || runLimits.maxRuns);
+  mission.turnRate = M.turnRate;
   missionApply();
 }
 function missionApply() {
@@ -2213,7 +2232,7 @@ function missionApply() {
     });
   }
   else waypoints = [];
-  buildRoute(); renderMission();
+  buildRoute(R && !R.err && mission.hasSectionLimits ? R.path : null); renderMission();
 }
 var zoneEdgeDrag = null, rulerEdge = -1, lastEdgeTap = null;
 var widthDraft = null, appliedWidthPlans = new WeakMap();
@@ -2643,6 +2662,31 @@ function renderDepthControls() {
     if ($("ms-depth-status").textContent !== message) $("ms-depth-status").textContent = message;
   }
 }
+function msSectionControls(batch) {
+  var count = batch.plan.sections.length, i = batch.index;
+  var scope = i < 0 ? "Whole survey · " + count + " sections" : "Section " + (i + 1) + " of " + count;
+  var progress = $("sim-section").textContent;
+  var buttons = i < 0
+    ? '<button type="button" class="btn" id="ms-inspect-sections" data-section-index="0">Inspect sections</button>'
+    : '<button type="button" class="btn" data-section-index="-1">Whole survey</button>' +
+      '<button type="button" class="btn" aria-label="Previous section"' + (i === 0 ? ' disabled' : ' data-section-index="' + (i - 1) + '"') + '>Previous</button>' +
+      '<button type="button" class="btn" aria-label="Next section"' + (i + 1 === count ? ' disabled' : ' data-section-index="' + (i + 1) + '"') + '>Next</button>';
+  return '<div class="ms-parts"><strong id="ms-section-scope" tabindex="-1" data-scope="' + scope + '">' +
+    (simRunning && progress ? "Whole survey · " + progress : scope) + '</strong>' +
+    '<fieldset id="ms-section-nav" aria-label="Inspect survey sections"' + (simRunning ? ' disabled' : '') + '>' + buttons + '</fieldset>' +
+    (i >= 0 ? '<p class="hint">Simulate runs the whole survey.</p>' : '') + '</div>';
+}
+function msUpdateSectionProgress(index, count) {
+  var label = $("sim-section"), text = index >= 0 && count > 1 ? "Section " + (index + 1) + " of " + count : "";
+  if (label.textContent !== text) label.textContent = text;
+  label.hidden = !text;
+  var nav = $("ms-section-nav");
+  if (nav) {
+    nav.disabled = !!text;
+    var scope = $("ms-section-scope"), heading = text ? "Whole survey · " + text : scope.dataset.scope;
+    if (scope.textContent !== heading) scope.textContent = heading;
+  }
+}
 function renderMission() {
   cvUi.tabIndex = mode === "zone" && zone.length && !widthDraft ? 0 : -1;
   updateRulerEdges(); renderDepthControls();
@@ -2658,25 +2702,32 @@ function renderMission() {
   $("ms-hint").classList.toggle("ms-attention", incomplete);
   $("btn-sim").disabled = incomplete;
   $("btn-inst").disabled = incomplete;
+  var feedback = $("ms-section-feedback"), activeResult = mission && mission.res && mission.res[msSel];
+  var hasLimits = $("ms-max-run-length").value !== "" || $("ms-max-run-count").value !== "";
+  var feedbackText = "";
+  if (zonePlan() && mission && hasLimits && $("ms-limit-error").hidden) {
+    if (incomplete) feedbackText = mission.err || activeResult.err;
+    else if (activeResult) {
+      var sectionCount = activeResult.batch ? activeResult.batch.plan.sections.length : 1;
+      feedbackText = sectionCount + (sectionCount === 1 ? " section" : " sections") + " · " + activeResult.runCount + (activeResult.runCount === 1 ? " transect" : " transects");
+    }
+  }
+  if (feedback.textContent !== feedbackText) feedback.textContent = feedbackText;
+  feedback.hidden = !feedbackText;
+  feedback.classList.toggle("err", incomplete);
   if (!zonePlan() || !mission) { msWarnSync(null); return; }
   if (mission.err) { res.innerHTML = '<div class="ms-warn">' + mission.err + '</div>'; msWarnSync([]); return; }
-  var m = mission, s = m.samp, R = m.res[msSel], h = "";
+  var m = mission, s = m.samp, batch = activeResult.batch, preview = batch && batch.preview, R = preview || activeResult, h = "";
   var okPct = s.n ? s.ok / s.n * 100 : 0, hdg = Math.round((m.theta / D2R % 180 + 180) % 180);
-  if (R && R.batch && !R.err) {
-    var partNumber = R.batch.index + 1, partCount = R.batch.plan.sorties.length;
-    h += '<div class="row ms-parts" role="group" aria-label="Planned missions"><strong>Mission ' + partNumber + ' of ' + partCount + '</strong>' +
-      '<button type="button" class="btn" data-mission-step="-1"' + (partNumber === 1 ? ' disabled' : '') + '>Previous</button>' +
-      '<button type="button" class="btn" data-mission-step="1"' + (partNumber === partCount ? ' disabled' : '') + '>Next</button></div>';
-  }
+  if (batch && !R.err) h += msSectionControls(batch);
   if (R && !R.err) {
     var grossPerRun = R.runCount ? R.gross / R.runCount : 0, netPerRun = R.runCount ? R.covered / R.runCount : 0;
-    h += '<div class="tiles">' + tile("Total time", msTime(R.tTotal), "at " + m.speed + " m/s") +
+    h += '<div class="tiles">' + tile(preview ? "Section time" : "Total time", msTime(R.tTotal), "at " + m.speed + " m/s") +
       tile("Survey runs", R.runCount, "longest " + msDist(R.longestRun)) +
       tile("Area per run", fmtArea(grossPerRun), "net new " + fmtArea(netPerRun)) +
       tile("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "track " + msDist(R.total)) + '</div>';
   }
   else if (R) h += '<div class="ms-warn">' + R.err + '</div>';
-  if (R && R.batch && R.err) h += '<button type="button" class="btn primary" id="ms-split-missions">Split into ' + R.batch.plan.sorties.length + ' missions</button>';
   var z = row("Zone area", fmtArea(m.A)) + (m.band ? row("Selected depth patches", fmtArea(m.targetArea)) : "") + row("Can be surveyed", okPct.toFixed(0) + (m.band ? "% of selected area" : "% of zone"));
   if (m.blocked > 0) z += row("Land / too shallow", fmtArea(m.blocked) + " (avoided)");
   z += row("Seabed depth", s.nsea ? s.dmin.toFixed(0) + " – " + (s.dsum / s.nsea).toFixed(0) + " – " + s.dmax.toFixed(0) + " m" : "—");
@@ -2686,13 +2737,13 @@ function renderMission() {
   var pt = "";
   if (R && !R.err) {
     if (msSel === "cross") pt += row("Sweep directions", R.nMain + " main + " + R.nCross + " cross");
-    else if (msSel === "spiral" || msSel === "perim") pt += row(R.batch ? "Loops visited" : "Pattern loops", R.passes);
+    else if (msSel === "spiral" || msSel === "perim") pt += row(preview ? "Loops visited" : "Pattern loops", R.passes);
     if (msSel === "lawn" || msSel === "cross") pt += row("Heading", hdg + "° / " + ((hdg + 180) % 360) + "°");
     pt += row("Survey lines", msDist(R.lineLen)) + row("Turns and links", msDist(R.linkLen) + " · " + R.corners.toLocaleString("en-US") + " corners");
     if (R.cut) pt += row(msSel === "spiral" ? "Loops cut by obstacles" : msSel === "perim" ? "Outline cut by obstacles" : "Lines cut by obstacles", msSel === "perim" ? "yes" : R.cut.toLocaleString("en-US"));
     pt += row("Track length", msDist(R.total));
     pt += row("Track travel time", msTime(R.tSurvey)) + row("Turn time", msTime(R.tTurn));
-    pt += row("Total mission time", msTime(R.tTotal), "big");
+    pt += row(preview ? "Section time" : "Total mission time", msTime(R.tTotal), "big");
     pt += row("Avg area per run", fmtArea(grossPerRun)) + row("Net new per run", fmtArea(netPerRun));
     pt += row("Coverage rate", (R.avgSwath * m.speed * 0.0036).toFixed(3) + " km²/h");
     pt += row("Zone coverage", (R.covPct * 100).toFixed(0) + "%", "big") + row("Of surveyable part", (R.covSurv * 100).toFixed(0) + "%");
@@ -2704,10 +2755,10 @@ function renderMission() {
   Object.keys(PAT).forEach(function (k) {
     var q = m.res[k], nm = PAT[k].replace("Lawnmower + cross-lines", "Lawn + cross").replace(" inward", "").replace(" only", "");
     var description = "Not possible for this zone", coverage = "—";
-    if (q.batch) description = q.batch.plan.runs.length + " runs across " + q.batch.plan.sorties.length + " missions";
-    else if (!q.err) {
+    if (!q.err) {
       coverage = (q.covPct * 100).toFixed(0) + "%";
       description = q.runCount.toLocaleString("en-US") + " runs · " + msDist(q.total) + " · " + msTime(q.tTotal).replace(/ \d+ s$/, "");
+      if (q.batch) description += " · " + q.batch.plan.sections.length + " sections";
     }
     c += '<button type="button" class="ms-pat' + (k === msSel ? " pick" : "") + '" data-p="' + k + '" aria-pressed="' + (k === msSel) + '">' +
       '<span class="mp-top"><span class="mp-name">' + nm + '</span><span class="mp-cov">' + coverage + '</span></span>' +
@@ -2717,14 +2768,15 @@ function renderMission() {
   h += msSection("zone", "Zone", z);
   if (pt) h += msSection("pat", PAT[msSel] + " details", pt);
   res.innerHTML = h;
-  var split = $("ms-split-missions");
-  if (split) split.addEventListener("click", function () { msSelectMissionPart(0); });
-  res.querySelectorAll("[data-mission-step]").forEach(function (button) {
-    button.addEventListener("click", function () { msSelectMissionPart(R.batch.index + Number(button.dataset.missionStep)); });
+  res.querySelectorAll("[data-section-index]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      msSelectMissionPart(Number(button.dataset.sectionIndex));
+      $("ms-section-scope").focus({ preventScroll: true });
+    });
   });
   var warns = m.warn.slice();
   if (okPct < 50) warns.push("Over half of the zone is land, shallower than the vehicle depth, or beyond sonar range. Check the Depth setting.");
-  else if (R && !R.err && !R.batch && R.covSurv < 0.9 && (msSel === "lawn" || msSel === "cross")) warns.push("Gaps remain where the seabed is shallow and the swath narrows. Try Narrow swath (P10) or lower the overlap target to raise coverage.");
+  else if (activeResult && !activeResult.err && activeResult.covSurv < 0.9 && (msSel === "lawn" || msSel === "cross")) warns.push("Gaps remain where the seabed is shallow and the swath narrows. Try Narrow swath (P10) or lower the overlap target to raise coverage.");
   msWarnSync(warns);
   Array.prototype.forEach.call(res.querySelectorAll(".ms-pat"), function (b) { b.addEventListener("click", function () { msSel = b.getAttribute("data-p"); missionApply(); }); });
   Array.prototype.forEach.call(res.querySelectorAll("details.ms-sec"), function (d) { d.addEventListener("toggle", function () { msOpen[d.getAttribute("data-sec")] = d.open; msFade(); }); });
@@ -2800,28 +2852,38 @@ function simProgStart() {
   mbesNotifyDrop("sim");
   $("sim-edge").hidden = false; $("sim-chip").hidden = false; $("sim-chip").classList.remove("open");
   $("btn-sim").classList.add("running");
-  simProg = { last: 0 };
+  simProg = { last: 0, elapsed: 0 };
   simProgUpdate(true);
 }
-function simProgUpdate(force) {
+function simProgUpdate(force, currentPosition) {
   if (!simProg || !route) return;
+  if (route.sectionCount > 1) {
+    var section = (currentPosition || posAt(curS)).section;
+    if (simProg.section !== section) {
+      simProg.section = section;
+      msUpdateSectionProgress(section, route.sectionCount);
+    }
+  }
   var now = performance.now(); if (!force && now - simProg.last < 120) return; simProg.last = now;
-  var f = route.total ? curS / route.total : 0, v = vehicleSpeed(), mult = simMult(), pct = Math.floor(f * 100) + "%";
-  var left = (route.total - curS) / v / mult, leftTxt = left < 1 ? "finishing" : fmtTime(left) + " left";
+  var v = vehicleSpeed(), mult = simMult(), duration = route.duration || route.total / v;
+  var elapsed = route.duration ? simProg.elapsed : curS / v;
+  var f = elapsed / duration, pct = Math.floor(f * 100) + "%";
+  var left = (duration - elapsed) / mult, leftTxt = left < 1 ? "finishing" : fmtTime(left) + " left";
   $("sim-edge").firstElementChild.style.width = (f * 100).toFixed(2) + "%";
   var chip = $("sim-chip");
   chip.querySelector(".sc-pct").textContent = pct;
   chip.querySelector(".sc-left").textContent = leftTxt;
   chip.querySelector(".sc-dist").textContent = fmtDist(curS) + " of " + fmtDist(route.total);
-  chip.querySelector(".sc-time").textContent = "Mission time " + msTime(curS / v) + " of " + msTime(route.total / v) + " \u00b7 " + mult + "\u00d7";
+  chip.querySelector(".sc-time").textContent = "Mission time " + msTime(elapsed) + " of " + msTime(duration) + " \u00b7 " + mult + "\u00d7";
   var b = $("btn-sim"); b.style.setProperty("--p", f.toFixed(4)); $("sim-pct").textContent = pct;
   b.title = "Stop \u00b7 " + fmtDist(curS) + " of " + fmtDist(route.total) + " \u00b7 " + leftTxt;
 }
 function simProgEnd(done) {
   if (!simProg) return; simProg = null;
+  msUpdateSectionProgress(-1, 0);
   $("sim-edge").hidden = true; $("sim-chip").hidden = true; $("sim-chip").classList.remove("open");
   var b = $("btn-sim"); b.classList.remove("running"); b.style.removeProperty("--p"); b.title = ""; $("sim-pct").textContent = "";
-  if (done) mbesNotify("Simulation complete \u2713 " + fmtDist(route.total) + " \u00b7 mission time " + msTime(route.total / vehicleSpeed()), { kind: "ok", key: "sim", ms: 6000, scope: "dash" });
+  if (done) mbesNotify("Simulation complete \u2713 " + fmtDist(route.total) + " \u00b7 mission time " + msTime(route.duration || route.total / vehicleSpeed()), { kind: "ok", key: "sim", ms: 6000, scope: "dash" });
   else mbesNotify("Simulation stopped at " + Math.floor(route && route.total ? curS / route.total * 100 : 0) + "%. Press Simulate to start again.", { kind: "info", key: "sim", ms: 4000, scope: "dash" });
 }
 $("sim-chip-stop").addEventListener("click", function (e) { e.stopPropagation(); stopSim(); });
@@ -2858,16 +2920,20 @@ function noRouteMsg() {
 function startSim() {
   if (msStale && zonePlan() && zoneClosed) missionRegen();
   if (!route) { flash(noRouteMsg()); return; }
-  stopSim(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true); simProgStart();
+  stopSim(); clearSectionPreview(); nDone = 0; curS = 0; simRunning = true; setSimBtn(true); simProgStart();
   if (!v3.closed) open3d(true);
   var last = null;
   function step(ts) {
     if (!simRunning) return;
     if (last === null) last = ts;
     var dt = Math.min((ts - last) / 1000, 0.1); last = ts;
-    curS = Math.min(route.total, curS + vehicleSpeed() * dt * simMult());
+    var advance = dt * simMult();
+    if (route.duration) {
+      simProg.elapsed = Math.min(route.duration, simProg.elapsed + advance);
+      curS = msPlaybackDistance(route.segs, simProg.elapsed);
+    } else curS = Math.min(route.total, curS + vehicleSpeed() * advance);
     while (nDone < route.n && route.samples[nDone].s1 <= curS) nDone++;
-    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); queueLayers(COVERAGE_LAYER | UI_LAYER); simProgUpdate();
+    var p = posAt(curS); readoutAt(p.lon, p.lat, "vehicle"); refreshPanels(); queueLayers(COVERAGE_LAYER | UI_LAYER); simProgUpdate(false, p);
     if (curS >= route.total) { simProgUpdate(true); stopSim(); return; }
     animId = requestAnimationFrame(step);
   }
@@ -2876,7 +2942,7 @@ function startSim() {
 function instant() {
   if (msStale && zonePlan() && zoneClosed) missionRegen();
   if (!route) { flash(noRouteMsg()); return; }
-  nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle";
+  clearSectionPreview(); nDone = route.n; curS = route.total; stopSim(); readoutMode = "vehicle";
   if (!v3.closed) open3d(true);
   refreshAll();
 }

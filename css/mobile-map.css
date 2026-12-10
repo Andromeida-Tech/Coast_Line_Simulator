@@ -228,6 +228,12 @@
    notifications still appear when a run ends. */
 @media (max-width: 640px), (pointer: coarse) and (orientation: portrait) and (max-width: 1100px), (pointer: coarse) and (orientation: landscape) and (max-height: 500px), (max-width: 950px) and (orientation: landscape) and (max-height: 500px) {
   #sim-edge, #sim-chip { display: none !important; }
+  .mmap-on #sim-chip:not([hidden]):has(#sim-section:not([hidden])) {
+    display: flex !important;
+    padding: 2px 2px 2px 10px;
+  }
+  .mmap-on #sim-chip:has(#sim-section:not([hidden])) .sc-stop { width: 44px; height: 44px; }
+  .mmap-on #sim-chip:has(#sim-section:not([hidden])) .sc-left { display: none; }
 }
 
 /* ── Phone landscape (a phone on its side, at most 500 px tall) ──────
