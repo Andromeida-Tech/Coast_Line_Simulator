@@ -1393,7 +1393,7 @@ function updateRouteStats() {
 /* play / stop: one round button; the icon swaps through aria-pressed (CSS) */
 function setSimBtn(on) {
   $("btn-sim").setAttribute("aria-pressed", String(on));
-  $("sim-label").textContent = on ? "Stop" : route && route.sectionCount > 1 ? "Simulate whole survey" : "Simulate";
+  $("sim-label").textContent = on ? "Stop" : "Simulate";
 }
 
 /* Waypoints: the count sits in the transport strip; clicking it opens a small
