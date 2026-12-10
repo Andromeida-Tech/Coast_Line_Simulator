@@ -297,26 +297,40 @@
           </div>
           </div>
           <div id="ms-advanced" role="tabpanel" aria-labelledby="ms-tab-advanced" hidden>
-            <h3>Set zone width from one side</h3>
-            <div class="row ms-adv-selection">
-              <button type="button" class="btn" id="ms-adv-opposite" aria-pressed="false" hidden>Pick opposite side</button>
-              <button type="button" class="btn" id="ms-adv-switch" hidden>Switch path</button>
+            <h3>Survey run limits</h3>
+            <p class="hint" id="ms-limit-help">A run is one continuous survey pass. Leave either limit blank for no limit.</p>
+            <div class="ctrl">
+              <label for="ms-max-run-length">Max transect length (m)</label>
+              <input type="number" id="ms-max-run-length" min="0" step="any" inputmode="decimal" placeholder="No limit" aria-describedby="ms-limit-help ms-limit-error">
             </div>
             <div class="ctrl">
-              <label for="ms-adv-width">Zone width (m)</label>
-              <input type="number" id="ms-adv-width" min="0" step="any" value="50" inputmode="decimal" required>
+              <label for="ms-max-run-count">Max transects per mission</label>
+              <input type="number" id="ms-max-run-count" min="1" step="1" inputmode="numeric" placeholder="No limit" aria-describedby="ms-limit-help ms-limit-error">
             </div>
-            <div class="ctrl">
-              <span class="ms-adv-label" id="ms-adv-direction">Side relative to drawing direction</span>
-              <div class="seg" role="group" aria-labelledby="ms-adv-direction">
-                <button type="button" id="ms-adv-left" aria-pressed="true">Left</button>
-                <button type="button" id="ms-adv-right" aria-pressed="false">Right</button>
+            <p class="err" id="ms-limit-error" role="status" hidden></p>
+            <button type="button" class="btn" id="ms-adv-begin" aria-controls="ms-width-editor">Set zone width from one side</button>
+            <div id="ms-width-editor" hidden>
+              <h3 id="ms-width-heading" tabindex="-1">Set zone width from one side</h3>
+              <div class="row ms-adv-selection">
+                <button type="button" class="btn" id="ms-adv-opposite" aria-pressed="false" hidden>Pick opposite side</button>
+                <button type="button" class="btn" id="ms-adv-switch" hidden>Switch path</button>
               </div>
-            </div>
-            <p class="hint" role="status" id="ms-adv-status">Draw the whole side you want to keep fixed.</p>
-            <div class="row ms-adv-actions">
-              <button type="button" class="btn primary" id="ms-adv-apply" disabled>Apply</button>
-              <button type="button" class="btn" id="ms-adv-cancel">Cancel</button>
+              <div class="ctrl">
+                <label for="ms-adv-width">Zone width (m)</label>
+                <input type="number" id="ms-adv-width" min="0" step="any" value="50" inputmode="decimal" required>
+              </div>
+              <div class="ctrl">
+                <span class="ms-adv-label" id="ms-adv-direction">Side relative to drawing direction</span>
+                <div class="seg" role="group" aria-labelledby="ms-adv-direction">
+                  <button type="button" id="ms-adv-left" aria-pressed="true">Left</button>
+                  <button type="button" id="ms-adv-right" aria-pressed="false">Right</button>
+                </div>
+              </div>
+              <p class="hint" role="status" id="ms-adv-status">Draw the whole side you want to keep fixed.</p>
+              <div class="row ms-adv-actions">
+                <button type="button" class="btn primary" id="ms-adv-apply" disabled>Apply</button>
+                <button type="button" class="btn" id="ms-adv-cancel">Cancel</button>
+              </div>
             </div>
           </div>
         </div>

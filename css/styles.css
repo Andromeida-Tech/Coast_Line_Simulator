@@ -367,7 +367,8 @@ select.sel { width: 100%; padding: 5px 6px; border: 1px solid var(--border); bor
 
 /* ── Mission panel ──────────────────────────────────────────── */
 #mission .seg { display: flex; } #mission .seg button { flex: 1; }
-#ms-body, #ms-standard, #ms-advanced { display: flex; flex-direction: column; gap: 8px; }
+#ms-body, #ms-standard, #ms-advanced, #ms-width-editor { display: flex; flex-direction: column; gap: 8px; }
+#ms-advanced input[aria-invalid="true"] { border-color: var(--danger); }
 #ms-planner-tabs button[aria-selected="true"],
 #ms-advanced .ms-adv-selection button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
 #ms-advanced .ms-adv-label { font-size: 11px; color: var(--fg2); }
